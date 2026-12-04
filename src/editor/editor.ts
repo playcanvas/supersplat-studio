@@ -1,9 +1,10 @@
 // The edit viewport's widgets, drawn by the viewer's own engine over the scene: a frustum for each
 // camera, each animated camera's path, the splat's bounds, a ground grid, and move and rotate
-// gizmos on the selection. Studio's editor camera places the view. None of it shows while the
-// experience plays.
+// gizmos on the selection. Studio's editor camera places the view. A click selects what's under the
+// pointer (a camera's frustum, else the splat's node), and a double-click focuses on it. None of it
+// shows while the experience plays.
 
-import { getEditorScene, sampleTrack, setEditView } from '@playcanvas/supersplat-viewer/authoring';
+import { getEditorScene, pick, sampleTrack, setEditView } from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraPose, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
@@ -27,12 +28,34 @@ type ViewportEdit =
     | { kind: 'camera'; index: number; pose: CameraPose };
 
 type EditorCallbacks = {
-    select: (target: EditorTarget) => void;
+    /** A click in the viewport chose this, or nothing. */
+    select: (target: EditorTarget | null) => void;
     commit: (edit: ViewportEdit) => void;
 };
 
 // samples along an animated camera's path
 const PATH_SAMPLES = 240;
+
+// how recently a widget must have taken a press for a double-click to be on it, ms
+const WIDGET_PRESS_MS = 600;
+
+// a click: a press that moves less than this, px, and lets go within this, ms
+const CLICK_SLOP = 4;
+const CLICK_MS = 500;
+
+// how near a frustum's line a click must be to choose its camera, px
+const LINE_HIT_PX = 6;
+
+// a camera frustum's edges, as pairs of the corners getFrustumCorners gives
+const FRUSTUM_EDGES = [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7];
+
+// how far a point is from a segment, on the screen
+const segmentDistance = (px: number, py: number, a: Vec3, b: Vec3) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+};
 
 const COLORS = {
     grid: new Color(1, 1, 1, 0.08),
@@ -110,6 +133,38 @@ class Editor {
 
     private dragging = false;
 
+    // the last press a widget took, so a double-click on it isn't taken as one on the scene
+    private widgetPress: { at: number; kind: 'icon' | 'handle' } | null = null;
+
+    private canvas: HTMLCanvasElement;
+
+    // the left press in progress, to tell a click from a drag
+    private press: { id: number; x: number; y: number; at: number; widget: boolean } | null = null;
+
+    // counts clicks, so a pick that comes back after a newer click is dropped
+    private clicks = 0;
+
+    private onDoubleClick = (e: MouseEvent) => {
+        this.doubleClick(e);
+    };
+
+    private onPointerDown = (e: PointerEvent) => {
+        // a gizmo listening first has taken a press it hit
+        this.press =
+            e.button === 0 && !e.shiftKey
+                ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), widget: e.defaultPrevented }
+                : null;
+    };
+
+    private onPointerUp = (e: PointerEvent) => {
+        const { press } = this;
+        this.press = null;
+        if (!press || e.pointerId !== press.id || !this.editing) return;
+        const widget = press.widget || (this.widgetPress !== null && this.widgetPress.at >= press.at - 50);
+        const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+        if (!widget && moved < CLICK_SLOP && performance.now() - press.at < CLICK_MS) this.click(e);
+    };
+
     constructor(viewer: ViewerHandle, callbacks: EditorCallbacks) {
         this.viewer = viewer;
         this.callbacks = callbacks;
@@ -117,11 +172,13 @@ class Editor {
         this.app = viewer.app;
         const { app } = this;
         const cameraComponent = this.scene.camera.camera!;
+        this.canvas = app.graphicsDevice.canvas as HTMLCanvasElement;
 
-        this.camera = new EditorCamera(app.graphicsDevice.canvas as HTMLCanvasElement, () => {
+        this.camera = new EditorCamera(this.canvas, () => {
             this.placeView();
         });
         this.camera.attach();
+        this.canvas.addEventListener('dblclick', this.onDoubleClick);
 
         // one layer over the scene, keeping its depth, for the gizmos and lines
         this.layer = Gizmo.createLayer(app, 'Studio overlay', undefined, true);
@@ -135,10 +192,14 @@ class Editor {
         this.startFrustum.setTheme({ base: COLORS.start });
         for (const gizmo of [this.frustums, this.startFrustum]) {
             gizmo.on('icon:select', (entity: Entity) => {
+                this.widgetPress = { at: performance.now(), kind: 'icon' };
                 const index = this.proxies.indexOf(entity);
                 if (index >= 0) callbacks.select({ kind: 'camera', index });
             });
-            gizmo.on('handle:start', () => this.camera.release());
+            gizmo.on('handle:start', () => {
+                this.widgetPress = { at: performance.now(), kind: 'handle' };
+                this.camera.release();
+            });
             gizmo.on('handle:end', (entity: Entity, name: string) => this.commitCamera(entity, name));
         }
 
@@ -146,6 +207,7 @@ class Editor {
         this.rotate = new RotateGizmo(cameraComponent, this.layer);
         for (const gizmo of [this.translate, this.rotate] as TransformGizmo[]) {
             gizmo.on('transform:start', () => {
+                this.widgetPress = { at: performance.now(), kind: 'handle' };
                 this.camera.release();
                 this.dragging = true;
             });
@@ -168,6 +230,10 @@ class Editor {
             }),
             app.on('prerender', () => this.drawLines())
         );
+
+        // after the gizmos' own listeners, so a press one of them takes shows as taken
+        this.canvas.addEventListener('pointerdown', this.onPointerDown);
+        this.canvas.addEventListener('pointerup', this.onPointerUp);
     }
 
     /** Takes the document, and redraws what depends on it. */
@@ -236,12 +302,85 @@ class Editor {
 
     destroy() {
         this.handles.forEach((h) => h.off());
+        this.canvas.removeEventListener('dblclick', this.onDoubleClick);
+        this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+        this.canvas.removeEventListener('pointerup', this.onPointerUp);
         this.camera.detach();
         for (const gizmo of [this.frustums, this.startFrustum, this.translate, this.rotate] as Gizmo[]) {
             gizmo.destroy();
         }
         this.proxyRoot.destroy();
         this.app.scene.layers.remove(this.layer);
+    }
+
+    // A click chooses a camera whose frustum it is on, else the node of the splat under the
+    // pointer, else nothing
+    private async click(e: MouseEvent) {
+        const clicked = ++this.clicks;
+        const camera = this.cameraAt(e);
+        if (camera >= 0) {
+            this.callbacks.select({ kind: 'camera', index: camera });
+            return;
+        }
+        const point = await this.pickAt(e);
+        if (clicked !== this.clicks || !this.editing) return;
+        // the picker finds a point, not which splat; the viewer shows one splat for now
+        const node = point ? this.doc?.elements?.splat?.[0]?.node : undefined;
+        this.callbacks.select(node !== undefined ? { kind: 'node', index: node } : null);
+    }
+
+    // A double-click on a camera's icon or frustum frames it (the first click selected it); on a
+    // gizmo's handle, nothing; elsewhere, the view glides to orbit the point of the splats under
+    // the pointer, keeping its distance, or stays where it is if there are none there
+    private async doubleClick(e: MouseEvent) {
+        if (!this.editing || e.button !== 0) return;
+        const press = this.widgetPress;
+        if (press && performance.now() - press.at < WIDGET_PRESS_MS) {
+            if (press.kind === 'icon') this.focus();
+            return;
+        }
+        if (this.cameraAt(e) >= 0) {
+            this.focus();
+            return;
+        }
+        const point = await this.pickAt(e);
+        if (point && this.editing) this.camera.focus(point);
+    }
+
+    // The point of the splats under the pointer, or null
+    private pickAt(e: MouseEvent) {
+        const rect = this.canvas.getBoundingClientRect();
+        return pick(this.viewer, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    }
+
+    // The camera whose frustum's lines pass nearest the pointer, within a few pixels, or -1
+    private cameraAt(e: MouseEvent) {
+        const view = this.scene.camera.camera!;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const transform = new Mat4();
+        let best = -1;
+        let bestDistance = LINE_HIT_PX;
+        this.proxies.forEach((proxy, index) => {
+            transform.setTRS(proxy.getPosition(), proxy.getRotation(), Vec3.ONE);
+            const screen = proxy.camera!.camera.getFrustumCorners().map((corner) => {
+                const world = transform.transformPoint(corner, new Vec3());
+                return view.worldToScreen(world, new Vec3());
+            });
+            for (let i = 0; i < FRUSTUM_EDGES.length; i += 2) {
+                const a = screen[FRUSTUM_EDGES[i]];
+                const b = screen[FRUSTUM_EDGES[i + 1]];
+                // an edge reaching behind the eye doesn't draw where it projects
+                if (a.z <= 0 || b.z <= 0) continue;
+                const distance = segmentDistance(x, y, a, b);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            }
+        });
+        return best;
     }
 
     // The view goes to the viewer, with the clipping planes reaching every widget

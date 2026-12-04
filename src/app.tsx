@@ -314,9 +314,13 @@ const App = () => {
         [targetKind, index]
     );
 
-    // a camera clicked in the viewport
+    // a camera or node clicked in the viewport, or nothing (the scene)
     const onViewportSelect = useCallback(
-        (picked: EditorTarget) => {
+        (picked: EditorTarget | null) => {
+            if (!picked) {
+                setSelection({ kind: 'scene' });
+                return;
+            }
             const id =
                 picked.kind === 'camera' ? scene?.ids.elements.camera?.[picked.index] : scene?.ids.nodes[picked.index];
             if (!id) return;

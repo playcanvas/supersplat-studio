@@ -6,6 +6,9 @@ const right = new Vec3();
 const up = new Vec3();
 const move = new Vec3();
 
+// how long focusing takes to glide to its point
+const GLIDE_SECONDS = 0.25;
+
 // keys that fly the camera while the right button looks around
 const FLY_KEYS: Record<string, [number, number, number]> = {
     KeyW: [0, 0, 1],
@@ -19,8 +22,8 @@ const FLY_KEYS: Record<string, [number, number, number]> = {
 /**
  * Studio's own view of the scene while editing, apart from any camera in the document. It orbits
  * a target point: left drag orbits, right drag looks around from where the camera is (and W A S D,
- * Q E fly while it is held), middle or shift-left drag pans, the wheel dollies. It reports each
- * change; the viewer is given the view and draws it.
+ * Q E fly while it is held), middle or shift-left drag pans, the wheel dollies. Focusing glides to
+ * its point. It reports each change; the viewer is given the view and draws it.
  */
 class EditorCamera {
     /** The point orbited, world space. */
@@ -47,6 +50,9 @@ class EditorCamera {
     private drag: { mode: 'orbit' | 'look' | 'pan'; id: number; x: number; y: number } | null = null;
 
     private keys = new Set<string>();
+
+    // a focus under way: the target and distance it glides between, and how far along (0 to 1)
+    private glide: { from: Vec3; to: Vec3; fromDistance: number; toDistance: number; t: number } | null = null;
 
     private listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
 
@@ -94,6 +100,7 @@ class EditorCamera {
         for (const [target, name, fn, options] of this.listeners) target.removeEventListener(name, fn, options);
         this.listeners = [];
         this.drag = null;
+        this.glide = null;
         this.keys.clear();
     }
 
@@ -118,6 +125,7 @@ class EditorCamera {
         dir.mulScalar(1 / this.distance);
         this.pitch = Math.asin(math.clamp(dir.y, -1, 1)) * math.RAD_TO_DEG;
         this.yaw = Math.atan2(-dir.x, -dir.z) * math.RAD_TO_DEG;
+        this.glide = null;
         this.target.copy(target);
         this.fov = fov;
         this.onChange();
@@ -130,17 +138,34 @@ class EditorCamera {
      * @param radius - Its radius.
      */
     frame(center: Vec3, radius: number) {
-        this.target.copy(center);
-        this.distance = Math.max(radius, 1e-3) / Math.sin((this.fov * math.DEG_TO_RAD) / 2);
-        this.onChange();
+        this.focus(center, Math.max(radius, 1e-3) / Math.sin((this.fov * math.DEG_TO_RAD) / 2));
     }
 
     /**
-     * Flies while the right button looks around.
+     * Glides to orbit a point, keeping the direction of view.
+     *
+     * @param target - The point.
+     * @param distance - How far the eye ends up from it; kept when omitted.
+     */
+    focus(target: Vec3, distance = this.distance) {
+        this.glide = { from: this.target.clone(), to: target.clone(), fromDistance: this.distance, toDistance: distance, t: 0 };
+    }
+
+    /**
+     * Moves a focus along, and flies while the right button looks around.
      *
      * @param dt - Seconds since the last update.
      */
     update(dt: number) {
+        const { glide } = this;
+        if (glide) {
+            glide.t = Math.min(1, glide.t + dt / GLIDE_SECONDS);
+            const eased = 1 - (1 - glide.t) ** 3;
+            this.target.lerp(glide.from, glide.to, eased);
+            this.distance = glide.fromDistance + (glide.toDistance - glide.fromDistance) * eased;
+            if (glide.t === 1) this.glide = null;
+            this.onChange();
+        }
         if (this.drag?.mode !== 'look' || this.keys.size === 0) return;
         move.set(0, 0, 0);
         for (const code of this.keys) {
@@ -178,6 +203,7 @@ class EditorCamera {
         if (this.drag || e.defaultPrevented) return;
         const mode = e.button === 2 ? 'look' : e.button === 1 || e.shiftKey ? 'pan' : e.button === 0 ? 'orbit' : null;
         if (!mode) return;
+        this.glide = null;
         this.drag = { mode, id: e.pointerId, x: e.clientX, y: e.clientY };
         this.canvas.setPointerCapture(e.pointerId);
     }
@@ -214,6 +240,7 @@ class EditorCamera {
 
     private wheel(e: WheelEvent) {
         e.preventDefault();
+        this.glide = null;
         const min = this.sceneRadius * 0.01;
         this.distance = Math.max(min, this.distance * Math.exp(e.deltaY * 0.001));
         this.onChange();

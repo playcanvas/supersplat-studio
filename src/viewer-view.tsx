@@ -20,7 +20,7 @@ type ViewerViewProps = {
     /** What the move and rotate gizmos are on. */
     target: EditorTarget | null;
     tool: Tool;
-    onSelect: (target: EditorTarget) => void;
+    onSelect: (target: EditorTarget | null) => void;
     onCommit: (edit: ViewportEdit) => void;
     onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
 };
