@@ -9,7 +9,7 @@ Studio has no renderer of its own. It edits a v3 settings document and passes ea
 Early development. Today Studio:
 
 - opens a scene folder (`settings.json` in v1, v2 or v3), or a recent one, from the start screen; Close goes back there, asking first if there are unsaved changes, as does leaving the page;
-- starts a new experience from a folder with a splat in it, or a splat file it copies in, with a start camera from the view;
+- starts a new experience from a splat and a folder to keep it in (the splat file is copied in, or the folder's own is used), with a start camera from the view;
 - shows the scene as a tree (nodes, and the splat, cameras and other elements on them) beside an inspector for the selection;
 - edits in a viewport of its own: an editor camera (left drag orbits, right drag looks around and W A S D Q E fly while it's held, middle or shift drag pans, the wheel dollies, F frames the selection), a frustum for each camera (the start camera in green; click one to select it), each animated camera's path with its keys, the splat's bounds and a ground grid;
 - moves and rotates the selected node or camera with gizmos (W move, E rotate), one undo step per drag;

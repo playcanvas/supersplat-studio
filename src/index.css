@@ -467,3 +467,38 @@ button.primary {
     border-color: var(--accent);
     color: #fff;
 }
+
+.new-dialog {
+    width: 460px;
+}
+
+.new-step {
+    display: grid;
+    grid-template-columns: 56px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.new-label {
+    color: var(--muted);
+}
+
+.new-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dialog p.new-hint {
+    margin: 4px 0 0 66px;
+    font-size: 12px;
+}
+
+.dialog p.dialog-note {
+    margin: 8px 0 0 66px;
+}
+
+.dialog-note button.link {
+    margin-left: 4px;
+}

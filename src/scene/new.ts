@@ -1,6 +1,6 @@
-// A new experience: a folder with a splat in it and no settings yet. Studio writes the document
-// with every value explicit: one node, the splat on it, and once the viewer has framed the splat,
-// a start camera from that view.
+// A new experience: a folder and a splat, and no settings yet. Studio writes the document with
+// every value explicit: one node, the splat on it, and once the viewer has framed the splat, a
+// start camera from that view.
 
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { defaultSettings, importSettings } from '@playcanvas/supersplat-viewer/settings';
@@ -19,6 +19,40 @@ const SPLAT_TYPES = [
     }
 ];
 
+/** What a folder chosen for a new experience already holds. */
+type FolderContents = {
+    /** It has a settings.json: an experience already, to open rather than create. */
+    hasSettings: boolean;
+    /** The splat it has (a streamed SOG's lod-meta.json first), or null. */
+    splat: string | null;
+};
+
+/**
+ * Looks at what a folder already holds.
+ *
+ * @param folder - The folder.
+ * @returns Whether it has settings, and the splat it has.
+ */
+const inspectFolder = async (folder: FileSystemDirectoryHandle): Promise<FolderContents> => {
+    const names = await listFiles(folder);
+    return { hasSettings: names.includes('settings.json'), splat: migrationInputs(names).contentUrl ?? null };
+};
+
+/**
+ * Asks for a splat file.
+ *
+ * @returns The file, or null if the user cancelled.
+ */
+const pickSplat = async (): Promise<FileSystemFileHandle | null> => {
+    try {
+        const [file] = await window.showOpenFilePicker({ types: SPLAT_TYPES });
+        return file;
+    } catch (err) {
+        if ((err as Error).name === 'AbortError') return null;
+        throw err;
+    }
+};
+
 // Copies a file into the folder under its own name
 const copyIn = async (folder: FileSystemDirectoryHandle, source: FileSystemFileHandle) => {
     const file = await source.getFile();
@@ -28,29 +62,23 @@ const copyIn = async (folder: FileSystemDirectoryHandle, source: FileSystemFileH
 };
 
 /**
- * Starts a new experience in a folder. The folder's own splat is used if it has one (a streamed
- * SOG's lod-meta.json first); otherwise the user picks a file, which is copied in.
+ * Starts a new experience in a folder: with a splat file, copied in, or else the folder's own.
  *
  * @param folder - The folder, opened for writing.
- * @returns The scene, unsaved. Null if the user cancelled the file picker.
+ * @param splat - A splat file to copy in, or null to use the one in the folder.
+ * @returns The scene, unsaved.
  */
-const createExperience = async (folder: FileSystemDirectoryHandle): Promise<OpenScene | null> => {
+const createExperience = async (
+    folder: FileSystemDirectoryHandle,
+    splat: FileSystemFileHandle | null
+): Promise<OpenScene> => {
     const names = await listFiles(folder);
     if (names.includes('settings.json')) {
         throw new Error(`${folder.name} already has a settings.json: open it instead`);
     }
-    const { skyboxUrl, collisionUrl, ...found } = migrationInputs(names);
-    let { contentUrl } = found;
-    if (!contentUrl) {
-        let picked: FileSystemFileHandle[];
-        try {
-            picked = await window.showOpenFilePicker({ types: SPLAT_TYPES });
-        } catch (err) {
-            if ((err as Error).name === 'AbortError') return null;
-            throw err;
-        }
-        contentUrl = await copyIn(folder, picked[0]);
-    }
+    const { skyboxUrl, collisionUrl, contentUrl: found } = migrationInputs(names);
+    const contentUrl = splat ? await copyIn(folder, splat) : found;
+    if (!contentUrl) throw new Error(`${folder.name} has no splat: choose one to copy in`);
 
     // the viewer's defaults for the look, with no camera: the viewer frames the splat, and the
     // start camera is taken from there
@@ -80,4 +108,5 @@ const createExperience = async (folder: FileSystemDirectoryHandle): Promise<Open
     };
 };
 
-export { createExperience };
+export type { FolderContents };
+export { createExperience, inspectFolder, pickSplat };

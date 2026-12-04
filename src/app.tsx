@@ -9,6 +9,7 @@ import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
 import { ElementInspector } from './panels/element-inspector';
 import { LookPanel } from './panels/look-panel';
+import { NewExperienceDialog } from './panels/new-experience-dialog';
 import { NodeInspector } from './panels/node-inspector';
 import { Outliner } from './panels/outliner';
 import { writeText } from './scene/folder';
@@ -71,6 +72,8 @@ const App = () => {
     const [recent, setRecent] = useState<RecentFolder[]>([]);
     // asking whether to save before closing a project with unsaved changes
     const [closing, setClosing] = useState(false);
+    // the New experience dialog is open
+    const [creating, setCreating] = useState(false);
 
     const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
 
@@ -128,15 +131,27 @@ const App = () => {
         }
     };
 
-    const onNew = async () => {
+    const onNew = () => {
+        setMessage(null);
+        setCreating(true);
+    };
+
+    const onCreated = (created: OpenScene) => {
+        setCreating(false);
+        open(created);
+    };
+
+    // the folder chosen for a new experience holds one already
+    const onOpenExisting = async (handle: FileSystemDirectoryHandle) => {
+        setCreating(false);
         try {
-            const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-            const created = await createExperience(handle);
-            if (created) open(created);
+            open(await openFolder(handle));
         } catch (err) {
-            if ((err as Error).name !== 'AbortError') fail(err);
+            fail(err);
         }
     };
+
+    const onCancelNew = useCallback(() => setCreating(false), []);
 
     // development: ?scene=<served folder>/&content=<splat file, for v1 and v2 settings>
     useEffect(() => {
@@ -151,10 +166,7 @@ const App = () => {
         if (!import.meta.env.DEV) return;
         const hooks = window as unknown as Record<string, unknown>;
         hooks.studioOpenFolder = async (handle: FileSystemDirectoryHandle) => open(await openFolder(handle));
-        hooks.studioNew = async (handle: FileSystemDirectoryHandle) => {
-            const created = await createExperience(handle);
-            if (created) open(created);
-        };
+        hooks.studioNew = async (handle: FileSystemDirectoryHandle) => open(await createExperience(handle, null));
         hooks.studioDocument = () => doc;
         hooks.studioViewer = () => viewer;
         hooks.studioEditor = () => editor;
@@ -192,6 +204,8 @@ const App = () => {
                 if (e.key === 'Escape') setClosing(false);
                 return;
             }
+            // the New experience dialog handles its own keys
+            if (creating) return;
             if (playing || typingIn(e.target) || e.target instanceof HTMLSelectElement) return;
             const key = e.key.toLowerCase();
             if (e.metaKey || e.ctrlKey) {
@@ -213,7 +227,7 @@ const App = () => {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo, playing, editor, closing]);
+    }, [undo, redo, playing, editor, closing, creating]);
 
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
@@ -477,6 +491,10 @@ const App = () => {
                     </>
                 )}
             </header>
+
+            {creating && (
+                <NewExperienceDialog onCreate={onCreated} onOpenExisting={onOpenExisting} onCancel={onCancelNew} />
+            )}
 
             {closing && opened && (
                 <div className="dialog-backdrop">
