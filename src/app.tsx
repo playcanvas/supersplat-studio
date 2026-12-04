@@ -91,6 +91,27 @@ const App = () => {
         hooks.studioViewer = () => viewer;
     }, [open, doc, viewer]);
 
+    // A v1 or v2 scene is migrated again once the splat loads, with its bounds: they give it the
+    // camera and animation the v2 viewer made up, so what Studio edits and saves replays as v2
+    // did. The viewer takes the completed document and starts its animation, as on load
+    useEffect(() => {
+        const complete = scene?.complete;
+        if (!viewer || !complete) return;
+        let done = false;
+        const run = () => {
+            const bounds = viewer.sceneBounds;
+            if (done || !bounds || !viewer.state.loaded) return;
+            done = true;
+            const completed = complete(bounds);
+            viewer.applySettings(completed);
+            for (const index of completed.start?.animations ?? []) viewer.playAnimation(index);
+            setDoc(completed);
+        };
+        run();
+        const loaded = viewer.events.on('loaded:changed', run);
+        return () => loaded.off();
+    }, [viewer, scene]);
+
     const edit = useCallback((path: Path, value: unknown) => {
         setDoc((current) => (current ? setIn(current, path, value) : current));
     }, []);

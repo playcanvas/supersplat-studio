@@ -1,5 +1,5 @@
 import { importSettings } from '@playcanvas/supersplat-viewer/settings';
-import type { ExperienceSettingsV3, MigrationInputs } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, MigrationInputs, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
 
 import { listFiles, readText, serveFolder } from './folder';
 
@@ -14,6 +14,12 @@ type OpenScene = {
     document: ExperienceSettingsV3;
     /** The version of the settings file as loaded: 1 and 2 were migrated. */
     loadedVersion: number;
+    /**
+     * For a v1 or v2 file: migrates it again with the splat's bounds, which the viewer measures
+     * once the splat loads. The v2 viewer used them to place a camera and make up an animation
+     * when the file had none; with them the document replays as v2 did.
+     */
+    complete?: (bounds: SceneBounds) => ExperienceSettingsV3;
 };
 
 // v1 and v2 settings name no assets: the page that showed them passed the splat, skybox and
@@ -51,6 +57,17 @@ const versionOf = (json: unknown) => {
     return typeof version === 'number' ? version : 1;
 };
 
+// the scene as opened, and for v1 and v2 the step that completes its migration
+const opened = (source: SceneSource, json: unknown, inputs: MigrationInputs): OpenScene => {
+    const loadedVersion = versionOf(json);
+    return {
+        source,
+        document: importSettings(json, inputs),
+        loadedVersion,
+        complete: loadedVersion < 3 ? (bounds) => importSettings(json, { ...inputs, bounds }) : undefined
+    };
+};
+
 /**
  * Opens a scene folder: its `settings.json` (any version), migrated to v3 with the asset files
  * found beside it.
@@ -65,11 +82,7 @@ const openFolder = async (handle: FileSystemDirectoryHandle): Promise<OpenScene>
     }
     const json = JSON.parse(await readText(handle, 'settings.json'));
     const base = await serveFolder(handle, 'settings.json');
-    return {
-        source: { kind: 'folder', name: handle.name, handle, base },
-        document: importSettings(json, migrationInputs(names)),
-        loadedVersion: versionOf(json)
-    };
+    return opened({ kind: 'folder', name: handle.name, handle, base }, json, migrationInputs(names));
 };
 
 /**
@@ -86,11 +99,7 @@ const openUrl = async (base: string, content?: string): Promise<OpenScene> => {
     if (!response.ok) throw new Error(`${url}settings.json: ${response.status}`);
     const json = await response.json();
     const name = url.split('/').filter(Boolean).pop() ?? url;
-    return {
-        source: { kind: 'url', name, base: url },
-        document: importSettings(json, { contentUrl: content }),
-        loadedVersion: versionOf(json)
-    };
+    return opened({ kind: 'url', name, base: url }, json, { contentUrl: content });
 };
 
 export type { OpenScene, SceneSource };
