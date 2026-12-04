@@ -376,3 +376,37 @@ input[type='color'] {
     margin-bottom: 4px;
     text-align: left;
 }
+
+.mode-tools {
+    display: flex;
+    gap: 4px;
+}
+
+.tool.active {
+    border-color: var(--accent);
+}
+
+.play {
+    min-width: 76px;
+    background: #1d3a26;
+}
+
+.play.playing {
+    background: #4a2323;
+}
+
+/* a playing experience is outlined, so it reads as not the editor */
+.viewer-view.playing {
+    outline: 2px solid #3d8a55;
+    outline-offset: -2px;
+}
+
+.inspector-fields {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+}

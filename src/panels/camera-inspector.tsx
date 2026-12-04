@@ -30,11 +30,13 @@ type CameraInspectorProps = {
     index: number;
     edit: Edit;
     viewer: ViewerHandle | null;
+    /** Moves the view to look through the camera. */
+    onGoTo: () => void;
     onDelete: () => void;
 };
 
 /** One camera: its pose (which can be taken from the view), whether it is the start camera, and its constraints. */
-const CameraInspector = ({ doc, index, edit, viewer, onDelete }: CameraInspectorProps) => {
+const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraInspectorProps) => {
     const camera = doc.elements?.camera?.[index];
     if (!camera) return null;
     const loaded = !!viewer?.state.loaded;
@@ -100,7 +102,7 @@ const CameraInspector = ({ doc, index, edit, viewer, onDelete }: CameraInspector
                     >
                         Set from view
                     </button>
-                    <button type="button" disabled={!loaded} onClick={() => viewer?.setCamera(index)}>
+                    <button type="button" disabled={!loaded} onClick={onGoTo}>
                         Go to camera
                     </button>
                 </Row>

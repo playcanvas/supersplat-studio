@@ -1,0 +1,223 @@
+import { math, Quat, Vec3 } from 'playcanvas';
+
+const rotation = new Quat();
+const forward = new Vec3();
+const right = new Vec3();
+const up = new Vec3();
+const move = new Vec3();
+
+// keys that fly the camera while the right button looks around
+const FLY_KEYS: Record<string, [number, number, number]> = {
+    KeyW: [0, 0, 1],
+    KeyS: [0, 0, -1],
+    KeyA: [-1, 0, 0],
+    KeyD: [1, 0, 0],
+    KeyE: [0, 1, 0],
+    KeyQ: [0, -1, 0]
+};
+
+/**
+ * Studio's own view of the scene while editing, apart from any camera in the document. It orbits
+ * a target point: left drag orbits, right drag looks around from where the camera is (and W A S D,
+ * Q E fly while it is held), middle or shift-left drag pans, the wheel dollies. It reports each
+ * change; the viewer is given the view and draws it.
+ */
+class EditorCamera {
+    /** The point orbited, world space. */
+    readonly target = new Vec3();
+
+    /** Degrees about the vertical. */
+    yaw = 45;
+
+    /** Degrees, negative looking down. */
+    pitch = -25;
+
+    distance = 5;
+
+    fov = 60;
+
+    /** The scene's size, which sets the speeds and the nearest the camera comes. */
+    sceneRadius = 1;
+
+    private canvas: HTMLCanvasElement;
+
+    private onChange: () => void;
+
+    // the drag in progress: which kind, and where the pointer was
+    private drag: { mode: 'orbit' | 'look' | 'pan'; id: number; x: number; y: number } | null = null;
+
+    private keys = new Set<string>();
+
+    private listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
+
+    constructor(canvas: HTMLCanvasElement, onChange: () => void) {
+        this.canvas = canvas;
+        this.onChange = onChange;
+    }
+
+    /** Whether the right button is looking around, when W A S D Q E fly. */
+    get flying() {
+        return this.drag?.mode === 'look';
+    }
+
+    /** The eye, world space. */
+    get position() {
+        return this.target.clone().sub(this.forward().mulScalar(this.distance));
+    }
+
+    /** Starts listening to the pointer, the wheel and the keyboard. */
+    attach() {
+        if (this.listeners.length) return;
+        const on = (target: EventTarget, name: string, fn: EventListener, options?: AddEventListenerOptions) => {
+            target.addEventListener(name, fn, options);
+            this.listeners.push([target, name, fn, options]);
+        };
+        on(this.canvas, 'pointerdown', (e) => this.pointerDown(e as PointerEvent));
+        on(this.canvas, 'pointermove', (e) => this.pointerMove(e as PointerEvent));
+        on(this.canvas, 'pointerup', (e) => this.pointerUp(e as PointerEvent));
+        on(this.canvas, 'pointercancel', (e) => this.pointerUp(e as PointerEvent));
+        on(this.canvas, 'wheel', (e) => this.wheel(e as WheelEvent), { passive: false });
+        on(this.canvas, 'contextmenu', (e) => e.preventDefault());
+        on(window, 'keydown', (e) => {
+            const { code } = e as KeyboardEvent;
+            if (this.drag?.mode === 'look' && FLY_KEYS[code]) {
+                this.keys.add(code);
+                e.preventDefault();
+            }
+        });
+        on(window, 'keyup', (e) => this.keys.delete((e as KeyboardEvent).code));
+        on(window, 'blur', () => this.keys.clear());
+    }
+
+    /** Stops listening, as when the experience plays. */
+    detach() {
+        for (const [target, name, fn, options] of this.listeners) target.removeEventListener(name, fn, options);
+        this.listeners = [];
+        this.drag = null;
+        this.keys.clear();
+    }
+
+    /** Lets go of a drag that something else (a gizmo) has taken. */
+    release() {
+        if (this.drag && this.canvas.hasPointerCapture(this.drag.id)) {
+            this.canvas.releasePointerCapture(this.drag.id);
+        }
+        this.drag = null;
+    }
+
+    /**
+     * Places the view.
+     *
+     * @param position - The eye.
+     * @param target - The point to orbit.
+     * @param fov - Degrees; kept when omitted.
+     */
+    look(position: Vec3, target: Vec3, fov = this.fov) {
+        const dir = target.clone().sub(position);
+        this.distance = Math.max(dir.length(), 1e-4);
+        dir.mulScalar(1 / this.distance);
+        this.pitch = Math.asin(math.clamp(dir.y, -1, 1)) * math.RAD_TO_DEG;
+        this.yaw = Math.atan2(-dir.x, -dir.z) * math.RAD_TO_DEG;
+        this.target.copy(target);
+        this.fov = fov;
+        this.onChange();
+    }
+
+    /**
+     * Frames a sphere, keeping the direction of view.
+     *
+     * @param center - Its center.
+     * @param radius - Its radius.
+     */
+    frame(center: Vec3, radius: number) {
+        this.target.copy(center);
+        this.distance = Math.max(radius, 1e-3) / Math.sin((this.fov * math.DEG_TO_RAD) / 2);
+        this.onChange();
+    }
+
+    /**
+     * Flies while the right button looks around.
+     *
+     * @param dt - Seconds since the last update.
+     */
+    update(dt: number) {
+        if (this.drag?.mode !== 'look' || this.keys.size === 0) return;
+        move.set(0, 0, 0);
+        for (const code of this.keys) {
+            const [x, y, z] = FLY_KEYS[code];
+            move.x += x;
+            move.y += y;
+            move.z += z;
+        }
+        this.axes();
+        const speed = this.sceneRadius * 0.6 * dt;
+        const delta = forward
+            .clone()
+            .mulScalar(move.z * speed)
+            .add(right.clone().mulScalar(move.x * speed))
+            .add(Vec3.UP.clone().mulScalar(move.y * speed));
+        this.target.add(delta);
+        this.onChange();
+    }
+
+    private forward() {
+        rotation.setFromEulerAngles(this.pitch, this.yaw, 0);
+        return rotation.transformVector(Vec3.FORWARD, new Vec3());
+    }
+
+    // the view's forward, right and up
+    private axes() {
+        rotation.setFromEulerAngles(this.pitch, this.yaw, 0);
+        rotation.transformVector(Vec3.FORWARD, forward);
+        rotation.transformVector(Vec3.RIGHT, right);
+        rotation.transformVector(Vec3.UP, up);
+    }
+
+    private pointerDown(e: PointerEvent) {
+        // a gizmo listening first has taken the press
+        if (this.drag || e.defaultPrevented) return;
+        const mode = e.button === 2 ? 'look' : e.button === 1 || e.shiftKey ? 'pan' : e.button === 0 ? 'orbit' : null;
+        if (!mode) return;
+        this.drag = { mode, id: e.pointerId, x: e.clientX, y: e.clientY };
+        this.canvas.setPointerCapture(e.pointerId);
+    }
+
+    private pointerMove(e: PointerEvent) {
+        const { drag } = this;
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        if (drag.mode === 'orbit') {
+            this.yaw -= dx * 0.3;
+            this.pitch = math.clamp(this.pitch - dy * 0.3, -89, 89);
+        } else if (drag.mode === 'look') {
+            // turn about the eye: the target swings round it
+            const eye = this.position;
+            this.yaw -= dx * 0.2;
+            this.pitch = math.clamp(this.pitch - dy * 0.2, -89, 89);
+            this.target.copy(eye).add(this.forward().mulScalar(this.distance));
+        } else {
+            this.axes();
+            const scale = (2 * this.distance * Math.tan((this.fov * math.DEG_TO_RAD) / 2)) / this.canvas.clientHeight;
+            this.target.add(right.mulScalar(-dx * scale)).add(up.mulScalar(dy * scale));
+        }
+        this.onChange();
+    }
+
+    private pointerUp(e: PointerEvent) {
+        if (!this.drag || e.pointerId !== this.drag.id) return;
+        this.release();
+        this.keys.clear();
+    }
+
+    private wheel(e: WheelEvent) {
+        e.preventDefault();
+        const min = this.sceneRadius * 0.01;
+        this.distance = Math.max(min, this.distance * Math.exp(e.deltaY * 0.001));
+        this.onChange();
+    }
+}
+
+export { EditorCamera };

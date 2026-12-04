@@ -1,9 +1,12 @@
+import { setMode } from '@playcanvas/supersplat-viewer/authoring';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { createViewer } from '@playcanvas/supersplat-viewer/viewer';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useEffect, useRef, useState } from 'react';
 import '@playcanvas/supersplat-viewer/viewer.css';
 
+import { Editor } from './editor/editor';
+import type { EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import type { SceneSource } from './scene/load';
 
 type ViewerViewProps = {
@@ -12,26 +15,51 @@ type ViewerViewProps = {
     initial: ExperienceSettingsV3;
     /** The document as edited. */
     document: ExperienceSettingsV3;
-    onViewer?: (viewer: ViewerHandle | null) => void;
+    /** Whether the experience plays, rather than being edited. */
+    playing: boolean;
+    /** What the move and rotate gizmos are on. */
+    target: EditorTarget | null;
+    tool: Tool;
+    onSelect: (target: EditorTarget) => void;
+    onCommit: (edit: ViewportEdit) => void;
+    onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
 };
 
 /**
- * The viewer, showing the document. Studio has no renderer of its own: the viewer is created
- * once per open scene with the document as its settings, and every edit after that goes to
- * `applySettings`, the path loading takes too.
+ * The viewport: the viewer, showing the document. The viewer is created once per open scene with
+ * the document as its settings, and every edit after that goes to `applySettings`, the path
+ * loading takes too. While editing, Studio's editor places the view and draws its widgets with the
+ * viewer's engine; playing, the viewer runs the experience as a visitor gets it.
  */
-const ViewerView = ({ source, initial, document, onViewer }: ViewerViewProps) => {
+const ViewerView = ({
+    source,
+    initial,
+    document,
+    playing,
+    target,
+    tool,
+    onSelect,
+    onCommit,
+    onViewer
+}: ViewerViewProps) => {
     const container = useRef<HTMLDivElement>(null);
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
+    const [editor, setEditor] = useState<Editor | null>(null);
     const [error, setError] = useState<string | null>(null);
     // the document the viewer was created with or last given
     const applied = useRef<ExperienceSettingsV3 | null>(null);
+    // the latest callbacks, for the editor made once per viewer
+    const callbacks = useRef({ onSelect, onCommit });
+    useEffect(() => {
+        callbacks.current = { onSelect, onCommit };
+    }, [onSelect, onCommit]);
 
     // one viewer per open scene. It reads the document's relative asset urls through the scene's
     // base: a folder's are served by Studio's service worker
     useEffect(() => {
         let cancelled = false;
         let handle: ViewerHandle | null = null;
+        let made: Editor | null = null;
         applied.current = initial;
         createViewer({
             container: container.current!,
@@ -46,7 +74,14 @@ const ViewerView = ({ source, initial, document, onViewer }: ViewerViewProps) =>
                     return;
                 }
                 handle = created;
+                // editing from the start: nothing plays until Play
+                setMode(created, 'edit');
+                made = new Editor(created, {
+                    select: (t) => callbacks.current.onSelect(t),
+                    commit: (e) => callbacks.current.onCommit(e)
+                });
                 setViewer(created);
+                setEditor(made);
                 setError(null);
             },
             (err: Error) => {
@@ -55,12 +90,14 @@ const ViewerView = ({ source, initial, document, onViewer }: ViewerViewProps) =>
         );
         return () => {
             cancelled = true;
+            made?.destroy();
             handle?.destroy();
             setViewer(null);
+            setEditor(null);
         };
     }, [source, initial]);
 
-    useEffect(() => onViewer?.(viewer), [viewer, onViewer]);
+    useEffect(() => onViewer?.(viewer, editor), [viewer, editor, onViewer]);
 
     // every edit after creation
     useEffect(() => {
@@ -69,8 +106,19 @@ const ViewerView = ({ source, initial, document, onViewer }: ViewerViewProps) =>
         viewer.applySettings(document);
     }, [viewer, document]);
 
+    useEffect(() => editor?.setDocument(document), [editor, document]);
+    useEffect(() => editor?.setSelection(target), [editor, target]);
+    useEffect(() => editor?.setTool(tool), [editor, tool]);
+
+    // play starts the experience over; stop comes back to editing where it was left
+    useEffect(() => {
+        if (!viewer || !editor) return;
+        setMode(viewer, playing ? 'play' : 'edit');
+        editor.setEditing(!playing);
+    }, [viewer, editor, playing]);
+
     return (
-        <div className="viewer-view">
+        <div className={playing ? 'viewer-view playing' : 'viewer-view'}>
             <div className="viewer-container" ref={container} />
             {error && <div className="viewer-error">{error}</div>}
         </div>

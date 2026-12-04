@@ -4,6 +4,7 @@ import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/setting
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
 import { ElementInspector } from './panels/element-inspector';
@@ -62,6 +63,10 @@ const App = () => {
     const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
     const [tab, setTab] = useState<Tab>('look');
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
+    const [editor, setEditor] = useState<Editor | null>(null);
+    // playing the experience, rather than editing it
+    const [playing, setPlaying] = useState(false);
+    const [tool, setTool] = useState<Tool>('translate');
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
 
@@ -74,6 +79,7 @@ const App = () => {
     const open = useCallback(
         (next: OpenScene) => {
             setOpened(next);
+            setPlaying(false);
             reset(next.document);
             setSelection({ kind: 'scene' });
             setSaved(next.loadedVersion === 3 && !next.unsaved ? next.document : null);
@@ -149,14 +155,16 @@ const App = () => {
         };
         hooks.studioDocument = () => doc;
         hooks.studioViewer = () => viewer;
+        hooks.studioEditor = () => editor;
         hooks.studioStore = () => store;
         hooks.studioSelect = setSelection;
         hooks.studioRecent = () => recent;
-    }, [open, doc, viewer, store, recent]);
+        hooks.studioPlay = setPlaying;
+    }, [open, doc, viewer, editor, store, recent]);
 
     // Once the splat loads, the opened scene may finish its document: a v1 or v2 one is migrated
     // again with the splat's bounds, a new one takes its start camera from the view. The viewer
-    // takes the finished document and starts its animations, as on load
+    // takes the finished document; its animations play when the experience does
     useEffect(() => {
         const complete = opened?.complete;
         if (!viewer || !complete) return;
@@ -167,7 +175,6 @@ const App = () => {
             if (!completed) return;
             done = true;
             viewer.applySettings(completed);
-            for (const index of completed.start?.animations ?? []) viewer.playAnimation(index);
             replace(completed);
         };
         run();
@@ -175,19 +182,31 @@ const App = () => {
         return () => loaded.off();
     }, [viewer, opened, replace]);
 
-    // undo and redo from the keyboard
+    // undo and redo from the keyboard, and while editing: W move, E rotate, F frame the selection
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (!(e.metaKey || e.ctrlKey) || typingIn(e.target)) return;
+            if (playing || typingIn(e.target) || e.target instanceof HTMLSelectElement) return;
             const key = e.key.toLowerCase();
-            if (key === 'z' && !e.shiftKey) undo();
-            else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
-            else return;
+            if (e.metaKey || e.ctrlKey) {
+                if (key === 'z' && !e.shiftKey) undo();
+                else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
+                else return;
+            } else if (e.altKey || editor?.camera.flying) {
+                return;
+            } else if (key === 'w') {
+                setTool('translate');
+            } else if (key === 'e') {
+                setTool('rotate');
+            } else if (key === 'f') {
+                editor?.focus();
+            } else {
+                return;
+            }
             e.preventDefault();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo]);
+    }, [undo, redo, playing, editor]);
 
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
@@ -229,6 +248,44 @@ const App = () => {
     const index = scene ? indexOf(scene.ids, selection) : -1;
     const current: Selection = index >= 0 ? selection : { kind: 'scene' };
     const loaded = !!viewer?.state.loaded;
+
+    // what the viewport's gizmos are on: a node or a camera
+    const targetKind =
+        current.kind === 'node' ? 'node' : current.kind === 'element' && current.type === 'camera' ? 'camera' : null;
+    const target = useMemo<EditorTarget | null>(
+        () => (targetKind ? { kind: targetKind, index } : null),
+        [targetKind, index]
+    );
+
+    // a camera clicked in the viewport
+    const onViewportSelect = useCallback(
+        (picked: EditorTarget) => {
+            const id =
+                picked.kind === 'camera' ? scene?.ids.elements.camera?.[picked.index] : scene?.ids.nodes[picked.index];
+            if (!id) return;
+            setSelection(picked.kind === 'camera' ? { kind: 'element', type: 'camera', id } : { kind: 'node', id });
+        },
+        [scene]
+    );
+
+    // a move or turn in the viewport, as one edit
+    const onViewportCommit = useCallback(
+        (change: ViewportEdit) => {
+            if (!doc) return;
+            if (change.kind === 'node') {
+                edit(['nodes', change.index, 'transform'], change.transform);
+            } else {
+                const camera = doc.elements?.camera?.[change.index];
+                if (camera) edit(['elements', 'camera', change.index], { ...camera, ...change.pose });
+            }
+        },
+        [doc, edit]
+    );
+
+    const onViewer = useCallback((next: ViewerHandle | null, nextEditor: Editor | null) => {
+        setViewer(next);
+        setEditor(nextEditor);
+    }, []);
 
     const inspector = () => {
         if (!scene || !doc) return null;
@@ -286,6 +343,7 @@ const App = () => {
                     index={index}
                     edit={edit}
                     viewer={viewer}
+                    onGoTo={() => (playing ? viewer?.setCamera(index) : editor?.lookThrough(index))}
                     onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}
                 />
             );
@@ -335,10 +393,10 @@ const App = () => {
                     </select>
                 )}
                 <span className="toolbar-gap" />
-                <button type="button" disabled={!store.canUndo} title="Undo (⌘Z)" onClick={undo}>
+                <button type="button" disabled={playing || !store.canUndo} title="Undo (⌘Z)" onClick={undo}>
                     Undo
                 </button>
-                <button type="button" disabled={!store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
+                <button type="button" disabled={playing || !store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
                     Redo
                 </button>
                 <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
@@ -349,6 +407,40 @@ const App = () => {
                         {opened.source.name}
                         {dirty && ' •'}
                     </span>
+                )}
+                <span className="spacer" />
+                {doc && (
+                    <div className="mode-tools">
+                        <button
+                            type="button"
+                            className={tool === 'translate' ? 'tool active' : 'tool'}
+                            disabled={playing}
+                            title="Move (W)"
+                            onClick={() => setTool('translate')}
+                        >
+                            Move
+                        </button>
+                        <button
+                            type="button"
+                            className={tool === 'rotate' ? 'tool active' : 'tool'}
+                            disabled={playing}
+                            title="Rotate (E)"
+                            onClick={() => setTool('rotate')}
+                        >
+                            Rotate
+                        </button>
+                        <button
+                            type="button"
+                            className={playing ? 'play playing' : 'play'}
+                            disabled={!loaded}
+                            title={
+                                playing ? 'Stop, and go back to editing' : 'Play the experience as a visitor gets it'
+                            }
+                            onClick={() => setPlaying(!playing)}
+                        >
+                            {playing ? '■ Stop' : '▶ Play'}
+                        </button>
+                    </div>
                 )}
                 <span className="spacer" />
                 {doc && (
@@ -387,7 +479,12 @@ const App = () => {
                             source={opened.source}
                             initial={opened.document}
                             document={doc}
-                            onViewer={setViewer}
+                            playing={playing}
+                            target={target}
+                            tool={tool}
+                            onSelect={onViewportSelect}
+                            onCommit={onViewportCommit}
+                            onViewer={onViewer}
                         />
                     ) : (
                         <div className="welcome">
@@ -424,7 +521,14 @@ const App = () => {
                     )}
                 </div>
 
-                {doc && <aside className="inspector">{inspector()}</aside>}
+                {doc && (
+                    <aside className="inspector">
+                        {/* edits wait while the experience plays */}
+                        <fieldset className="inspector-fields" disabled={playing}>
+                            {inspector()}
+                        </fieldset>
+                    </aside>
+                )}
             </main>
         </div>
     );

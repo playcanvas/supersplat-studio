@@ -2,7 +2,7 @@
 
 Set up gaussian splat experiences for the [SuperSplat viewer](https://github.com/playcanvas/supersplat-viewer): the look, the background, cameras, node transforms and animation, saved as the viewer's v3 `settings.json`.
 
-Studio has no renderer of its own. It edits a v3 settings document and passes each edit to the viewer's `applySettings`, so what you see while editing is exactly what visitors see.
+Studio has no renderer of its own. It edits a v3 settings document and passes each edit to the viewer's `applySettings`, so the scene you edit has exactly the look visitors see. While editing, Studio places the view with its own camera and draws its widgets (cameras, paths, gizmos) with the viewer's engine; Play runs the experience in the same viewport, as visitors get it, and Stop comes back to editing.
 
 ## Status
 
@@ -11,6 +11,9 @@ Early development. Today Studio:
 - opens a scene folder (`settings.json` in v1, v2 or v3), or a recent one from the welcome screen or the toolbar;
 - starts a new experience from a folder with a splat in it, or a splat file it copies in, with a start camera from the view;
 - shows the scene as a tree (nodes, and the splat, cameras and other elements on them) beside an inspector for the selection;
+- edits in a viewport of its own: an editor camera (left drag orbits, right drag looks around and W A S D Q E fly while it's held, middle or shift drag pans, the wheel dollies, F frames the selection), a frustum for each camera (the start camera in green; click one to select it), each animated camera's path with its keys, the splat's bounds and a ground grid;
+- moves and rotates the selected node or camera with gizmos (W move, E rotate), one undo step per drag;
+- plays the experience in the viewport (▶ Play), from its start camera and start animations, with the inspector read-only until Stop;
 - adds, deletes and reparents nodes, adds cameras from the view, and live-edits the look, background, cameras and node transforms, with undo and redo (⌘Z, ⇧⌘Z);
 - saves v3. A v1 or v2 scene saves as viewer 1.44.0 showed it, including the camera and animation that viewer made up.
 
