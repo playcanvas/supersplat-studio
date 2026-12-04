@@ -69,6 +69,8 @@ const App = () => {
     const [tool, setTool] = useState<Tool>('translate');
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
+    // asking whether to save before closing a project with unsaved changes
+    const [closing, setClosing] = useState(false);
 
     const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
 
@@ -185,6 +187,11 @@ const App = () => {
     // undo and redo from the keyboard, and while editing: W move, E rotate, F frame the selection
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
+            // the close dialog takes the keyboard: Escape cancels it
+            if (closing) {
+                if (e.key === 'Escape') setClosing(false);
+                return;
+            }
             if (playing || typingIn(e.target) || e.target instanceof HTMLSelectElement) return;
             const key = e.key.toLowerCase();
             if (e.metaKey || e.ctrlKey) {
@@ -206,7 +213,7 @@ const App = () => {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo, playing, editor]);
+    }, [undo, redo, playing, editor, closing]);
 
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
@@ -221,8 +228,9 @@ const App = () => {
     const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
     const dirty = doc !== saved;
 
+    // Saves the document; false if it wasn't (invalid, declined or failed)
     const onSave = async () => {
-        if (!opened || !doc || error) return;
+        if (!opened || !doc || error) return false;
         try {
             const text = serialize(doc);
             if (opened.source.kind === 'folder') {
@@ -230,7 +238,7 @@ const App = () => {
                     const replace = window.confirm(
                         `Replace ${opened.source.name}/settings.json (v${opened.loadedVersion}) with v3? Released viewers can't read v3 yet.`
                     );
-                    if (!replace) return;
+                    if (!replace) return false;
                 }
                 await writeText(opened.source.handle, 'settings.json', text);
                 setMessage(`Saved ${opened.source.name}/settings.json`);
@@ -239,10 +247,45 @@ const App = () => {
                 setMessage('Downloaded settings.json');
             }
             setSaved(doc);
+            return true;
         } catch (err) {
             fail(err);
+            return false;
         }
     };
+
+    // Back to the start screen, where another project is opened or started
+    const closeProject = () => {
+        setClosing(false);
+        setOpened(null);
+        // the viewport unmounts with its viewer, which is destroyed
+        setViewer(null);
+        setEditor(null);
+        reset(null);
+        setSaved(null);
+        setSelection({ kind: 'scene' });
+        setPlaying(false);
+        setMessage(null);
+        // a development url's scene stays closed on reload
+        if (location.search) history.replaceState(null, '', location.pathname);
+    };
+
+    const onClose = () => {
+        if (dirty) setClosing(true);
+        else closeProject();
+    };
+
+    // leaving the page with unsaved changes asks first
+    useEffect(() => {
+        if (!opened || !dirty) return;
+        const onBeforeUnload = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+            // older browsers ask only when this is set
+            e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    }, [opened, dirty]);
 
     // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
     const index = scene ? indexOf(scene.ids, selection) : -1;
@@ -366,89 +409,103 @@ const App = () => {
         <div className="studio">
             <header className="toolbar">
                 <span className="title">SuperSplat Studio</span>
-                <button type="button" onClick={onOpenFolder}>
-                    Open folder…
-                </button>
-                <button type="button" onClick={onNew}>
-                    New experience…
-                </button>
-                {recent.length > 0 && (
-                    <select
-                        className="recent-select"
-                        value=""
-                        aria-label="Open a recent folder"
-                        onChange={(e) => {
-                            const folder = recent[Number(e.target.value)];
-                            if (folder) onOpenRecent(folder);
-                        }}
-                    >
-                        <option value="" disabled>
-                            Recent…
-                        </option>
-                        {recent.map((f, i) => (
-                            <option key={`${f.name}-${f.openedAt}`} value={i}>
-                                {f.name}
-                            </option>
-                        ))}
-                    </select>
-                )}
-                <span className="toolbar-gap" />
-                <button type="button" disabled={playing || !store.canUndo} title="Undo (⌘Z)" onClick={undo}>
-                    Undo
-                </button>
-                <button type="button" disabled={playing || !store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
-                    Redo
-                </button>
-                <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
-                    {opened?.source.kind === 'url' ? 'Download settings.json' : 'Save'}
-                </button>
                 {opened && (
-                    <span className="scene-name">
-                        {opened.source.name}
-                        {dirty && ' •'}
+                    <span className="project">
+                        <span className="scene-name">
+                            {opened.source.name}
+                            {dirty && ' •'}
+                        </span>
+                        <button type="button" title="Close, and go back to the start screen" onClick={onClose}>
+                            Close
+                        </button>
                     </span>
                 )}
-                <span className="spacer" />
-                {doc && (
-                    <div className="mode-tools">
-                        <button
-                            type="button"
-                            className={tool === 'translate' ? 'tool active' : 'tool'}
-                            disabled={playing}
-                            title="Move (W)"
-                            onClick={() => setTool('translate')}
-                        >
-                            Move
+                {opened && <span className="toolbar-gap" />}
+                {opened && (
+                    <>
+                        <button type="button" disabled={playing || !store.canUndo} title="Undo (⌘Z)" onClick={undo}>
+                            Undo
                         </button>
-                        <button
-                            type="button"
-                            className={tool === 'rotate' ? 'tool active' : 'tool'}
-                            disabled={playing}
-                            title="Rotate (E)"
-                            onClick={() => setTool('rotate')}
-                        >
-                            Rotate
+                        <button type="button" disabled={playing || !store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
+                            Redo
                         </button>
-                        <button
-                            type="button"
-                            className={playing ? 'play playing' : 'play'}
-                            disabled={!loaded}
-                            title={
-                                playing ? 'Stop, and go back to editing' : 'Play the experience as a visitor gets it'
-                            }
-                            onClick={() => setPlaying(!playing)}
-                        >
-                            {playing ? '■ Stop' : '▶ Play'}
+                        <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
+                            {opened?.source.kind === 'url' ? 'Download settings.json' : 'Save'}
                         </button>
-                    </div>
-                )}
-                <span className="spacer" />
-                {doc && (
-                    <span className={error ? 'status invalid' : 'status valid'} title={error ?? undefined}>
-                        {error ? `Invalid: ${error}` : 'Valid v3'}
-                    </span>
+                        <span className="spacer" />
+                        {doc && (
+                            <div className="mode-tools">
+                                <button
+                                    type="button"
+                                    className={tool === 'translate' ? 'tool active' : 'tool'}
+                                    disabled={playing}
+                                    title="Move (W)"
+                                    onClick={() => setTool('translate')}
+                                >
+                                    Move
+                                </button>
+                                <button
+                                    type="button"
+                                    className={tool === 'rotate' ? 'tool active' : 'tool'}
+                                    disabled={playing}
+                                    title="Rotate (E)"
+                                    onClick={() => setTool('rotate')}
+                                >
+                                    Rotate
+                                </button>
+                                <button
+                                    type="button"
+                                    className={playing ? 'play playing' : 'play'}
+                                    disabled={!loaded}
+                                    title={
+                                        playing
+                                            ? 'Stop, and go back to editing'
+                                            : 'Play the experience as a visitor gets it'
+                                    }
+                                    onClick={() => setPlaying(!playing)}
+                                >
+                                    {playing ? '■ Stop' : '▶ Play'}
+                                </button>
+                            </div>
+                        )}
+                        <span className="spacer" />
+                        {doc && (
+                            <span className={error ? 'status invalid' : 'status valid'} title={error ?? undefined}>
+                                {error ? `Invalid: ${error}` : 'Valid v3'}
+                            </span>
+                        )}
+                    </>
                 )}
             </header>
+
+            {closing && opened && (
+                <div className="dialog-backdrop">
+                    <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="close-title">
+                        <h2 id="close-title">Save changes to {opened.source.name}?</h2>
+                        <p className="muted">Closing without saving loses them.</p>
+                        {error && <p className="dialog-error">{`This document can't be saved: ${error}`}</p>}
+                        <div className="dialog-actions">
+                            <button type="button" onClick={() => setClosing(false)}>
+                                Cancel
+                            </button>
+                            <button type="button" onClick={closeProject}>
+                                {"Don't save"}
+                            </button>
+                            <button
+                                type="button"
+                                className="primary"
+                                disabled={!!error}
+                                onClick={async () => {
+                                    if (await onSave()) closeProject();
+                                    else setClosing(false);
+                                }}
+                            >
+                                {opened.source.kind === 'url' ? 'Download' : 'Save'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {message && (
                 <div className="message">

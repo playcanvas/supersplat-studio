@@ -410,3 +410,60 @@ input[type='color'] {
     padding: 0;
     border: none;
 }
+
+.toolbar .project {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+}
+
+.toolbar .project .scene-name {
+    color: var(--text);
+}
+
+.dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(0 0 0 / 50%);
+}
+
+.dialog {
+    width: 380px;
+    padding: 18px 20px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 50%);
+}
+
+.dialog h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+}
+
+.dialog p {
+    margin: 0 0 12px;
+}
+
+.dialog-error {
+    color: #f77;
+}
+
+.dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
