@@ -6,7 +6,13 @@ Studio has no renderer of its own. It edits a v3 settings document and passes ea
 
 ## Status
 
-Early development. Today Studio opens a scene folder, loads its `settings.json` (v2 or v3), shows it in the viewer, live-edits the look, cameras and node transforms, and saves v3.
+Early development. Today Studio:
+
+- opens a scene folder (`settings.json` in v1, v2 or v3), or a recent one from the welcome screen or the toolbar;
+- starts a new experience from a folder with a splat in it, or a splat file it copies in, with a start camera from the view;
+- shows the scene as a tree (nodes, and the splat, cameras and other elements on them) beside an inspector for the selection;
+- adds, deletes and reparents nodes, adds cameras from the view, and live-edits the look, background, cameras and node transforms, with undo and redo (⌘Z, ⇧⌘Z);
+- saves v3. A v1 or v2 scene saves as viewer 1.44.0 showed it, including the camera and animation that viewer made up.
 
 Opening a folder uses the File System Access API, so it needs a Chromium-based browser.
 

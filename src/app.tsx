@@ -1,26 +1,31 @@
+import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { BackgroundPanel } from './panels/background-panel';
-import { CamerasPanel } from './panels/cameras-panel';
+import { CameraInspector } from './panels/camera-inspector';
+import { ElementInspector } from './panels/element-inspector';
 import { LookPanel } from './panels/look-panel';
-import { NodesPanel } from './panels/nodes-panel';
-import { setIn } from './scene/edit';
-import type { Path } from './scene/edit';
+import { NodeInspector } from './panels/node-inspector';
+import { Outliner } from './panels/outliner';
 import { writeText } from './scene/folder';
 import { openFolder, openUrl } from './scene/load';
 import type { OpenScene } from './scene/load';
+import { createExperience } from './scene/new';
+import { addCamera, addNode, deleteElement, deleteNode, indexOf, setParent } from './scene/ops';
+import type { Scene, Selection } from './scene/ops';
+import { addRecent, listRecent, removeRecent, requestAccess } from './scene/recent';
+import type { RecentFolder } from './scene/recent';
+import { useDocumentStore } from './scene/store';
 import { ViewerView } from './viewer-view';
 
-type Tab = 'look' | 'background' | 'cameras' | 'nodes';
+type Tab = 'look' | 'background';
 
 const TABS: { id: Tab; label: string }[] = [
     { id: 'look', label: 'Look' },
-    { id: 'background', label: 'Background' },
-    { id: 'cameras', label: 'Cameras' },
-    { id: 'nodes', label: 'Nodes' }
+    { id: 'background', label: 'Background' }
 ];
 
 // What Studio saves must load in this viewer, so it passes the strict check
@@ -44,26 +49,49 @@ const download = (name: string, text: string) => {
     URL.revokeObjectURL(url);
 };
 
+// a keydown in a text field undoes the text, not the document
+const typingIn = (target: EventTarget | null) =>
+    target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text');
+
 const App = () => {
-    const [scene, setScene] = useState<OpenScene | null>(null);
-    const [doc, setDoc] = useState<ExperienceSettingsV3 | null>(null);
+    const store = useDocumentStore();
+    const { scene, edit, reset, replace, undo, redo } = store;
+    const doc = scene?.doc ?? null;
+    const [opened, setOpened] = useState<OpenScene | null>(null);
     const [saved, setSaved] = useState<ExperienceSettingsV3 | null>(null);
+    const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
     const [tab, setTab] = useState<Tab>('look');
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
     const [message, setMessage] = useState<string | null>(null);
+    const [recent, setRecent] = useState<RecentFolder[]>([]);
 
-    const open = useCallback((opened: OpenScene) => {
-        setScene(opened);
-        setDoc(opened.document);
-        setSaved(opened.loadedVersion === 3 ? opened.document : null);
-        setMessage(
-            opened.loadedVersion === 3
-                ? null
-                : `Migrated from v${opened.loadedVersion}. Saving writes v3, which released viewers can't read yet.`
-        );
+    const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
+
+    useEffect(() => {
+        listRecent().then(setRecent, () => setRecent([]));
     }, []);
 
-    const fail = (err: unknown) => setMessage((err as Error).message);
+    const open = useCallback(
+        (next: OpenScene) => {
+            setOpened(next);
+            reset(next.document);
+            setSelection({ kind: 'scene' });
+            setSaved(next.loadedVersion === 3 && !next.unsaved ? next.document : null);
+            setMessage(
+                next.unsaved
+                    ? 'New experience. Save writes its settings.json.'
+                    : next.loadedVersion === 3
+                      ? null
+                      : `Migrated from v${next.loadedVersion}. Saving writes v3, which released viewers can't read yet.`
+            );
+            if (next.source.kind === 'folder') {
+                addRecent(next.source.handle).then(setRecent, (err: Error) =>
+                    console.warn('Studio could not remember the folder:', err)
+                );
+            }
+        },
+        [reset]
+    );
 
     const onOpenFolder = async () => {
         try {
@@ -74,64 +102,119 @@ const App = () => {
         }
     };
 
+    const onOpenRecent = async (folder: RecentFolder) => {
+        try {
+            if (!(await requestAccess(folder.handle))) {
+                setMessage(`Studio needs permission to open ${folder.name}`);
+                return;
+            }
+            open(await openFolder(folder.handle));
+        } catch (err) {
+            // a folder that has gone, or lost its settings, leaves the list
+            if ((err as Error).name === 'NotFoundError') {
+                setRecent(await removeRecent(folder.handle));
+                setMessage(`${folder.name} is no longer there`);
+            } else {
+                fail(err);
+            }
+        }
+    };
+
+    const onNew = async () => {
+        try {
+            const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            const created = await createExperience(handle);
+            if (created) open(created);
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
+    };
+
     // development: ?scene=<served folder>/&content=<splat file, for v1 and v2 settings>
     useEffect(() => {
         const params = new URLSearchParams(location.search);
         const base = params.get('scene');
         if (base) openUrl(base, params.get('content') ?? undefined).then(open, fail);
-    }, [open]);
+    }, [open, fail]);
 
-    // a development hook, for opening a folder without the picker (such as one in the origin's
-    // private file system)
+    // development hooks, for driving Studio without the pickers (such as with a folder in the
+    // origin's private file system)
     useEffect(() => {
         if (!import.meta.env.DEV) return;
         const hooks = window as unknown as Record<string, unknown>;
         hooks.studioOpenFolder = async (handle: FileSystemDirectoryHandle) => open(await openFolder(handle));
+        hooks.studioNew = async (handle: FileSystemDirectoryHandle) => {
+            const created = await createExperience(handle);
+            if (created) open(created);
+        };
         hooks.studioDocument = () => doc;
         hooks.studioViewer = () => viewer;
-    }, [open, doc, viewer]);
+        hooks.studioStore = () => store;
+        hooks.studioSelect = setSelection;
+        hooks.studioRecent = () => recent;
+    }, [open, doc, viewer, store, recent]);
 
-    // A v1 or v2 scene is migrated again once the splat loads, with its bounds: they give it the
-    // camera and animation the v2 viewer made up, so what Studio edits and saves replays as v2
-    // did. The viewer takes the completed document and starts its animation, as on load
+    // Once the splat loads, the opened scene may finish its document: a v1 or v2 one is migrated
+    // again with the splat's bounds, a new one takes its start camera from the view. The viewer
+    // takes the finished document and starts its animations, as on load
     useEffect(() => {
-        const complete = scene?.complete;
+        const complete = opened?.complete;
         if (!viewer || !complete) return;
         let done = false;
         const run = () => {
-            const bounds = viewer.sceneBounds;
-            if (done || !bounds || !viewer.state.loaded) return;
+            if (done || !viewer.state.loaded) return;
+            const completed = complete(viewer);
+            if (!completed) return;
             done = true;
-            const completed = complete(bounds);
             viewer.applySettings(completed);
             for (const index of completed.start?.animations ?? []) viewer.playAnimation(index);
-            setDoc(completed);
+            replace(completed);
         };
         run();
         const loaded = viewer.events.on('loaded:changed', run);
         return () => loaded.off();
-    }, [viewer, scene]);
+    }, [viewer, opened, replace]);
 
-    const edit = useCallback((path: Path, value: unknown) => {
-        setDoc((current) => (current ? setIn(current, path, value) : current));
-    }, []);
+    // undo and redo from the keyboard
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey) || typingIn(e.target)) return;
+            const key = e.key.toLowerCase();
+            if (key === 'z' && !e.shiftKey) undo();
+            else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
+            else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [undo, redo]);
+
+    // a structural edit: applied, or its reason for refusing shown
+    const apply = (result: Scene | string, select?: Selection) => {
+        if (typeof result === 'string') {
+            setMessage(result);
+            return;
+        }
+        store.apply(result);
+        if (select) setSelection(select);
+    };
 
     const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
     const dirty = doc !== saved;
 
     const onSave = async () => {
-        if (!scene || !doc || error) return;
+        if (!opened || !doc || error) return;
         try {
             const text = serialize(doc);
-            if (scene.source.kind === 'folder') {
-                if (scene.loadedVersion !== 3 && !saved) {
+            if (opened.source.kind === 'folder') {
+                if (opened.loadedVersion !== 3 && !saved) {
                     const replace = window.confirm(
-                        `Replace ${scene.source.name}/settings.json (v${scene.loadedVersion}) with v3? Released viewers can't read v3 yet.`
+                        `Replace ${opened.source.name}/settings.json (v${opened.loadedVersion}) with v3? Released viewers can't read v3 yet.`
                     );
                     if (!replace) return;
                 }
-                await writeText(scene.source.handle, 'settings.json', text);
-                setMessage(`Saved ${scene.source.name}/settings.json`);
+                await writeText(opened.source.handle, 'settings.json', text);
+                setMessage(`Saved ${opened.source.name}/settings.json`);
             } else {
                 download('settings.json', text);
                 setMessage('Downloaded settings.json');
@@ -142,6 +225,85 @@ const App = () => {
         }
     };
 
+    // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
+    const index = scene ? indexOf(scene.ids, selection) : -1;
+    const current: Selection = index >= 0 ? selection : { kind: 'scene' };
+    const loaded = !!viewer?.state.loaded;
+
+    const inspector = () => {
+        if (!scene || !doc) return null;
+        const selected = selectedInspector(scene, doc);
+        if (selected) return <div className="panel">{selected}</div>;
+        return (
+            <>
+                <nav className="tabs">
+                    {TABS.map((t) => (
+                        <button
+                            key={t.id}
+                            type="button"
+                            className={t.id === tab ? 'tab active' : 'tab'}
+                            onClick={() => setTab(t.id)}
+                        >
+                            {t.label}
+                        </button>
+                    ))}
+                </nav>
+                <div className="panel">
+                    {tab === 'look' && <LookPanel doc={doc} edit={edit} />}
+                    {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
+                </div>
+            </>
+        );
+    };
+
+    // the inspector for a selected node or element, or null for the scene
+    const selectedInspector = (scene: Scene, doc: ExperienceSettingsV3) => {
+        if (current.kind === 'node') {
+            return (
+                <NodeInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    canAddCamera={loaded}
+                    onParent={(parent) => apply(setParent(scene, index, parent))}
+                    onAddChild={() => {
+                        const added = addNode(scene, index);
+                        apply(added.scene, { kind: 'node', id: added.id });
+                    }}
+                    onAddCamera={() => {
+                        if (!viewer) return;
+                        const added = addCamera(scene, index, getViewPose(viewer, index));
+                        apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                    }}
+                    onDelete={() => apply(deleteNode(scene, index), { kind: 'scene' })}
+                />
+            );
+        }
+        if (current.kind === 'element' && current.type === 'camera') {
+            return (
+                <CameraInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    viewer={viewer}
+                    onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}
+                />
+            );
+        }
+        if (current.kind === 'element') {
+            return (
+                <ElementInspector
+                    doc={doc}
+                    type={current.type}
+                    index={index}
+                    edit={edit}
+                    onDelete={() => apply(deleteElement(scene, current.type, index), { kind: 'scene' })}
+                />
+            );
+        }
+        return null;
+    };
+
     return (
         <div className="studio">
             <header className="toolbar">
@@ -149,12 +311,42 @@ const App = () => {
                 <button type="button" onClick={onOpenFolder}>
                     Open folder…
                 </button>
-                <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
-                    {scene?.source.kind === 'url' ? 'Download settings.json' : 'Save'}
+                <button type="button" onClick={onNew}>
+                    New experience…
                 </button>
-                {scene && (
+                {recent.length > 0 && (
+                    <select
+                        className="recent-select"
+                        value=""
+                        aria-label="Open a recent folder"
+                        onChange={(e) => {
+                            const folder = recent[Number(e.target.value)];
+                            if (folder) onOpenRecent(folder);
+                        }}
+                    >
+                        <option value="" disabled>
+                            Recent…
+                        </option>
+                        {recent.map((f, i) => (
+                            <option key={`${f.name}-${f.openedAt}`} value={i}>
+                                {f.name}
+                            </option>
+                        ))}
+                    </select>
+                )}
+                <span className="toolbar-gap" />
+                <button type="button" disabled={!store.canUndo} title="Undo (⌘Z)" onClick={undo}>
+                    Undo
+                </button>
+                <button type="button" disabled={!store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
+                    Redo
+                </button>
+                <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
+                    {opened?.source.kind === 'url' ? 'Download settings.json' : 'Save'}
+                </button>
+                {opened && (
                     <span className="scene-name">
-                        {scene.source.name}
+                        {opened.source.name}
                         {dirty && ' •'}
                     </span>
                 )}
@@ -176,47 +368,63 @@ const App = () => {
             )}
 
             <main className="workspace">
+                {scene && doc && (
+                    <Outliner
+                        doc={doc}
+                        ids={scene.ids}
+                        selection={current}
+                        onSelect={setSelection}
+                        onAddNode={() => {
+                            const added = addNode(scene, -1);
+                            apply(added.scene, { kind: 'node', id: added.id });
+                        }}
+                    />
+                )}
+
                 <div className="stage">
-                    {scene && doc ? (
+                    {opened && doc ? (
                         <ViewerView
-                            source={scene.source}
-                            initial={scene.document}
+                            source={opened.source}
+                            initial={opened.document}
                             document={doc}
                             onViewer={setViewer}
                         />
                     ) : (
                         <div className="welcome">
                             <h1>SuperSplat Studio</h1>
-                            <p>Open a scene folder: a settings.json (v1, v2 or v3) and the files it uses.</p>
-                            <button type="button" onClick={onOpenFolder}>
-                                Open folder…
-                            </button>
+                            <p>
+                                Open a scene folder (a settings.json, v1, v2 or v3, and the files it uses), or start a
+                                new experience from a splat.
+                            </p>
+                            <div className="welcome-actions">
+                                <button type="button" onClick={onOpenFolder}>
+                                    Open folder…
+                                </button>
+                                <button type="button" onClick={onNew}>
+                                    New experience…
+                                </button>
+                            </div>
+                            {recent.length > 0 && (
+                                <div className="recent">
+                                    <h3>Recent</h3>
+                                    {recent.map((f) => (
+                                        <button
+                                            key={`${f.name}-${f.openedAt}`}
+                                            type="button"
+                                            className="recent-item"
+                                            onClick={() => onOpenRecent(f)}
+                                        >
+                                            <span>{f.name}</span>
+                                            <span className="muted">{new Date(f.openedAt).toLocaleString()}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
 
-                {doc && (
-                    <aside className="inspector">
-                        <nav className="tabs">
-                            {TABS.map((t) => (
-                                <button
-                                    key={t.id}
-                                    type="button"
-                                    className={t.id === tab ? 'tab active' : 'tab'}
-                                    onClick={() => setTab(t.id)}
-                                >
-                                    {t.label}
-                                </button>
-                            ))}
-                        </nav>
-                        <div className="panel">
-                            {tab === 'look' && <LookPanel doc={doc} edit={edit} />}
-                            {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
-                            {tab === 'cameras' && <CamerasPanel doc={doc} edit={edit} viewer={viewer} />}
-                            {tab === 'nodes' && <NodesPanel doc={doc} edit={edit} />}
-                        </div>
-                    </aside>
-                )}
+                {doc && <aside className="inspector">{inspector()}</aside>}
             </main>
         </div>
     );

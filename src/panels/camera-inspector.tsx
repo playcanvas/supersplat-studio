@@ -1,6 +1,6 @@
+import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { useState } from 'react';
 
 import type { Path } from '../scene/edit';
 import { NumberField, Row, Section, Select, Slider, Toggle, Vec3Field } from '../ui/fields';
@@ -24,21 +24,20 @@ const RANGE_LABELS: Record<RangeKey, string> = {
     distance: 'Distance'
 };
 
-type CamerasPanelProps = {
+type CameraInspectorProps = {
     doc: ExperienceSettingsV3;
+    /** The camera's index in `elements.camera`. */
+    index: number;
     edit: Edit;
     viewer: ViewerHandle | null;
+    onDelete: () => void;
 };
 
-const CamerasPanel = ({ doc, edit, viewer }: CamerasPanelProps) => {
-    const cameras = doc.elements?.camera ?? [];
-    const [selected, setSelected] = useState(0);
-    const index = Math.min(selected, cameras.length - 1);
-    const camera = cameras[index];
-
-    if (!camera) {
-        return <p className="empty">This scene has no cameras.</p>;
-    }
+/** One camera: its pose (which can be taken from the view), whether it is the start camera, and its constraints. */
+const CameraInspector = ({ doc, index, edit, viewer, onDelete }: CameraInspectorProps) => {
+    const camera = doc.elements?.camera?.[index];
+    if (!camera) return null;
+    const loaded = !!viewer?.state.loaded;
 
     const cp = (...keys: (string | number)[]) => ['elements', 'camera', index, ...keys];
     const constraints: CameraConstraints = camera.constraints ?? {};
@@ -62,28 +61,6 @@ const CamerasPanel = ({ doc, edit, viewer }: CamerasPanelProps) => {
 
     return (
         <>
-            <Section title="Cameras">
-                <div className="list">
-                    {cameras.map((c, i) => (
-                        <button
-                            key={i}
-                            type="button"
-                            className={i === index ? 'list-item selected' : 'list-item'}
-                            onClick={() => setSelected(i)}
-                        >
-                            {c.name ?? `Camera ${i}`}
-                            {doc.start?.camera === i && <span className="badge">start</span>}
-                        </button>
-                    ))}
-                </div>
-                <Select
-                    label="Start camera"
-                    value={String(doc.start?.camera ?? 0)}
-                    options={cameras.map((c, i) => ({ value: String(i), label: c.name ?? `Camera ${i}` }))}
-                    onChange={(v) => edit(['start', 'camera'], Number(v))}
-                />
-            </Section>
-
             <Section title={camera.name ?? `Camera ${index}`}>
                 <Row label="Name">
                     <input
@@ -110,8 +87,33 @@ const CamerasPanel = ({ doc, edit, viewer }: CamerasPanelProps) => {
                     onChange={(v) => edit(cp('fov'), v)}
                 />
                 <Row label="">
-                    <button type="button" disabled={!viewer?.state.loaded} onClick={() => viewer?.setCamera(index)}>
+                    <button
+                        type="button"
+                        disabled={!loaded}
+                        title="Set the position, look-at point and fov from the current view"
+                        onClick={() => {
+                            if (!viewer) return;
+                            // one edit, so one undo step
+                            const pose = getViewPose(viewer, camera.node);
+                            edit(cp(), { ...camera, ...pose, fov: Math.round(pose.fov * 100) / 100 });
+                        }}
+                    >
+                        Set from view
+                    </button>
+                    <button type="button" disabled={!loaded} onClick={() => viewer?.setCamera(index)}>
                         Go to camera
+                    </button>
+                </Row>
+                <Toggle
+                    label="Start camera"
+                    value={doc.start?.camera === index}
+                    onChange={(on) => {
+                        if (on) edit(['start', 'camera'], index);
+                    }}
+                />
+                <Row label="">
+                    <button type="button" onClick={onDelete}>
+                        Delete camera
                     </button>
                 </Row>
             </Section>
@@ -183,4 +185,4 @@ const CamerasPanel = ({ doc, edit, viewer }: CamerasPanelProps) => {
     );
 };
 
-export { CamerasPanel };
+export { CameraInspector };

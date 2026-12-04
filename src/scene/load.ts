@@ -1,5 +1,6 @@
 import { importSettings } from '@playcanvas/supersplat-viewer/settings';
-import type { ExperienceSettingsV3, MigrationInputs, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, MigrationInputs } from '@playcanvas/supersplat-viewer/settings';
+import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
 import { listFiles, readText, serveFolder } from './folder';
 
@@ -14,12 +15,15 @@ type OpenScene = {
     document: ExperienceSettingsV3;
     /** The version of the settings file as loaded: 1 and 2 were migrated. */
     loadedVersion: number;
+    /** A new experience, not yet saved. */
+    unsaved?: boolean;
     /**
-     * For a v1 or v2 file: migrates it again with the splat's bounds, which the viewer measures
-     * once the splat loads. The v2 viewer used them to place a camera and make up an animation
-     * when the file had none; with them the document replays as v2 did.
+     * Finishes the document once the viewer has loaded the splat, or returns null while it can't
+     * yet. A v1 or v2 file is migrated again with the splat's bounds: the v2 viewer used them to
+     * place a camera and make up an animation when the file had none, so with them the document
+     * replays as v2 did. A new experience takes its start camera from the view.
      */
-    complete?: (bounds: SceneBounds) => ExperienceSettingsV3;
+    complete?: (viewer: ViewerHandle) => ExperienceSettingsV3 | null;
 };
 
 // v1 and v2 settings name no assets: the page that showed them passed the splat, skybox and
@@ -37,6 +41,7 @@ const CONTENT_NAMES = [
 const SKYBOX_NAMES = ['skybox.webp', 'skybox.jpg', 'skybox.png'];
 const COLLISION_NAMES = [(n: string) => n.endsWith('.voxel.json'), (n: string) => n.endsWith('.glb')];
 
+/** The splat, skybox and collision files a folder has, by name. */
 const migrationInputs = (names: string[]): MigrationInputs => {
     const pick = (tests: ((n: string) => boolean)[]) => {
         for (const test of tests) {
@@ -64,7 +69,13 @@ const opened = (source: SceneSource, json: unknown, inputs: MigrationInputs): Op
         source,
         document: importSettings(json, inputs),
         loadedVersion,
-        complete: loadedVersion < 3 ? (bounds) => importSettings(json, { ...inputs, bounds }) : undefined
+        complete:
+            loadedVersion < 3
+                ? (viewer) => {
+                      const bounds = viewer.sceneBounds;
+                      return bounds ? importSettings(json, { ...inputs, bounds }) : null;
+                  }
+                : undefined
     };
 };
 
@@ -103,4 +114,4 @@ const openUrl = async (base: string, content?: string): Promise<OpenScene> => {
 };
 
 export type { OpenScene, SceneSource };
-export { openFolder, openUrl };
+export { migrationInputs, openFolder, openUrl };
