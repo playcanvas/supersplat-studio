@@ -406,6 +406,8 @@ input[type='color'] {
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    /* a fieldset is at least as wide as its content otherwise, and pushes the window wider */
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: none;
