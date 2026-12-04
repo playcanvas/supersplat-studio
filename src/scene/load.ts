@@ -1,0 +1,97 @@
+import { importSettings } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, MigrationInputs } from '@playcanvas/supersplat-viewer/settings';
+
+import { listFiles, readText, serveFolder } from './folder';
+
+/** Where a scene's files live, and how Studio saves it. */
+type SceneSource =
+    | { kind: 'folder'; name: string; handle: FileSystemDirectoryHandle; base: string }
+    | { kind: 'url'; name: string; base: string };
+
+/** An open scene: its v3 document, where it came from, and the version it was saved in. */
+type OpenScene = {
+    source: SceneSource;
+    document: ExperienceSettingsV3;
+    /** The version of the settings file as loaded: 1 and 2 were migrated. */
+    loadedVersion: number;
+};
+
+// v1 and v2 settings name no assets: the page that showed them passed the splat, skybox and
+// collision urls. Studio finds them in the folder, in this order of preference, and migration
+// writes them into the v3 document, where they are explicit from then on
+const CONTENT_NAMES = [
+    (n: string) => n === 'lod-meta.json',
+    (n: string) => n.endsWith('.sog'),
+    (n: string) => n === 'meta.json',
+    (n: string) => n.endsWith('.ply'),
+    (n: string) => n.endsWith('.spz'),
+    (n: string) => n.endsWith('.lcc2'),
+    (n: string) => n.endsWith('.gsaf')
+];
+const SKYBOX_NAMES = ['skybox.webp', 'skybox.jpg', 'skybox.png'];
+const COLLISION_NAMES = [(n: string) => n.endsWith('.voxel.json'), (n: string) => n.endsWith('.glb')];
+
+const migrationInputs = (names: string[]): MigrationInputs => {
+    const pick = (tests: ((n: string) => boolean)[]) => {
+        for (const test of tests) {
+            const found = names.filter(test).sort()[0];
+            if (found) return found;
+        }
+        return undefined;
+    };
+    return {
+        contentUrl: pick(CONTENT_NAMES),
+        skyboxUrl: SKYBOX_NAMES.find((n) => names.includes(n)),
+        collisionUrl: pick(COLLISION_NAMES)
+    };
+};
+
+const versionOf = (json: unknown) => {
+    const version = (json as { version?: unknown }).version;
+    return typeof version === 'number' ? version : 1;
+};
+
+/**
+ * Opens a scene folder: its `settings.json` (any version), migrated to v3 with the asset files
+ * found beside it.
+ *
+ * @param handle - The folder.
+ * @returns The open scene.
+ */
+const openFolder = async (handle: FileSystemDirectoryHandle): Promise<OpenScene> => {
+    const names = await listFiles(handle);
+    if (!names.includes('settings.json')) {
+        throw new Error(`${handle.name} has no settings.json`);
+    }
+    const json = JSON.parse(await readText(handle, 'settings.json'));
+    const base = await serveFolder(handle, 'settings.json');
+    return {
+        source: { kind: 'folder', name: handle.name, handle, base },
+        document: importSettings(json, migrationInputs(names)),
+        loadedVersion: versionOf(json)
+    };
+};
+
+/**
+ * Opens a scene served over http, for development: `settings.json` at `base`. A served folder
+ * can't be listed, so v1 and v2 settings take their splat from `content`.
+ *
+ * @param base - The folder's url, ending in a slash.
+ * @param content - The splat's file name, for v1 and v2 settings.
+ * @returns The open scene.
+ */
+const openUrl = async (base: string, content?: string): Promise<OpenScene> => {
+    const url = new URL(base, location.href).href;
+    const response = await fetch(new URL('settings.json', url));
+    if (!response.ok) throw new Error(`${url}settings.json: ${response.status}`);
+    const json = await response.json();
+    const name = url.split('/').filter(Boolean).pop() ?? url;
+    return {
+        source: { kind: 'url', name, base: url },
+        document: importSettings(json, { contentUrl: content }),
+        loadedVersion: versionOf(json)
+    };
+};
+
+export type { OpenScene, SceneSource };
+export { openFolder, openUrl };

@@ -1,0 +1,46 @@
+{
+  "name": "@playcanvas/supersplat-studio",
+  "version": "0.0.1",
+  "private": true,
+  "author": "PlayCanvas <support@playcanvas.com>",
+  "homepage": "https://github.com/playcanvas/supersplat-studio#readme",
+  "description": "Set up gaussian splat experiences for the SuperSplat viewer",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/playcanvas/supersplat-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/playcanvas/supersplat-studio/issues"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "develop": "vite",
+    "fmt": "prettier --check src eslint.config.mjs prettier.config.mjs vite.config.ts",
+    "fmt:fix": "prettier --write src eslint.config.mjs prettier.config.mjs vite.config.ts",
+    "lint": "eslint src eslint.config.mjs prettier.config.mjs vite.config.ts",
+    "lint:fix": "eslint src eslint.config.mjs prettier.config.mjs vite.config.ts --fix",
+    "preview": "vite preview",
+    "type:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@playcanvas/supersplat-viewer": "file:../supersplat-viewer-v3",
+    "playcanvas": "2.24.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playcanvas/eslint-config": "3.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "9.39.5",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

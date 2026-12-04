@@ -1,0 +1,266 @@
+:root {
+    color-scheme: dark;
+    font-family: system-ui, sans-serif;
+    font-size: 13px;
+    --bg: #16171a;
+    --panel: #1f2125;
+    --line: #2e3137;
+    --text: #d8dadf;
+    --muted: #8a8f99;
+    --accent: #f60;
+    background: var(--bg);
+    color: var(--text);
+}
+
+html,
+body,
+#root {
+    margin: 0;
+    height: 100%;
+}
+
+button,
+select,
+input {
+    font: inherit;
+    color: var(--text);
+}
+
+button {
+    padding: 4px 10px;
+    background: #2c2f35;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+button.link {
+    margin-left: 12px;
+    padding: 0;
+    background: none;
+    border: none;
+    text-decoration: underline;
+}
+
+.studio {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+}
+
+.toolbar .title {
+    font-weight: 600;
+    margin-right: 8px;
+}
+
+.toolbar .scene-name {
+    color: var(--muted);
+}
+
+.toolbar .spacer {
+    flex: 1;
+}
+
+.status {
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.status.valid {
+    color: #6c6;
+}
+
+.status.invalid {
+    color: #f66;
+}
+
+.message {
+    padding: 6px 10px;
+    background: #2a2618;
+    border-bottom: 1px solid var(--line);
+}
+
+.workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+
+.stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.viewer-view,
+.viewer-container {
+    position: absolute;
+    inset: 0;
+}
+
+.viewer-error {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    padding: 8px 12px;
+    background: #4a1c1c;
+    border-radius: 4px;
+}
+
+.welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--muted);
+}
+
+.inspector {
+    display: flex;
+    flex-direction: column;
+    width: 340px;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+}
+
+.tabs {
+    display: flex;
+    border-bottom: 1px solid var(--line);
+}
+
+.tab {
+    flex: 1;
+    padding: 8px 0;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+}
+
+.tab.active {
+    border-bottom-color: var(--accent);
+}
+
+.panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 10px 20px;
+}
+
+.section h3 {
+    margin: 14px 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+}
+
+.row-label {
+    flex: 0 0 104px;
+    color: var(--muted);
+}
+
+.row-value {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+}
+
+.row-value input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+input.number {
+    width: 58px;
+    min-width: 0;
+    flex: 1;
+    max-width: 72px;
+    padding: 2px 4px;
+    background: #15161a;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+}
+
+input.text,
+select {
+    flex: 1;
+    padding: 2px 4px;
+    background: #15161a;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+}
+
+input[type='color'] {
+    width: 40px;
+    height: 22px;
+    padding: 0;
+    background: none;
+    border: 1px solid var(--line);
+}
+
+.list {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+
+.list-item {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: 0;
+}
+
+.list-item.selected {
+    background: #33363d;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.badge {
+    padding: 0 6px;
+    font-size: 11px;
+    color: var(--bg);
+    background: var(--accent);
+    border-radius: 8px;
+}
+
+.empty {
+    color: var(--muted);
+}
