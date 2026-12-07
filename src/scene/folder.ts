@@ -123,4 +123,27 @@ const writeText = async (handle: FileSystemDirectoryHandle, name: string, text: 
     await writable.close();
 };
 
-export { listFiles, readText, serveFolder, writeText };
+/** Removes a file or folder from a folder; one already gone is no error. */
+const removeEntry = async (handle: FileSystemDirectoryHandle, name: string) => {
+    try {
+        await handle.removeEntry(name, { recursive: true });
+    } catch (err) {
+        if ((err as Error).name !== 'NotFoundError') throw err;
+    }
+};
+
+/** The size in bytes of a file or folder in a folder, or 0 when it has gone. */
+const entryBytes = async (handle: FileSystemDirectoryHandle, name: string): Promise<number> => {
+    for await (const [entryName, entry] of handle.entries()) {
+        if (entryName !== name) continue;
+        if (entry.kind === 'file') return (await (entry as FileSystemFileHandle).getFile()).size;
+        let bytes = 0;
+        for await (const [child] of (entry as FileSystemDirectoryHandle).entries()) {
+            bytes += await entryBytes(entry as FileSystemDirectoryHandle, child);
+        }
+        return bytes;
+    }
+    return 0;
+};
+
+export { entryBytes, listFiles, readText, removeEntry, serveFolder, writeText };

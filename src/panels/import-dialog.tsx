@@ -36,8 +36,8 @@ const firstChoice = (name: string): ImportChoice => {
 
 /**
  * Splats coming into a project: each used as is (copied into the folder), or converted to SOG or
- * streamed SOG. Converting needs the whole machine, so the project saves, closes for it, and
- * reopens with the results.
+ * streamed SOG. Converting needs the whole machine, so the project closes for it, and reopens
+ * with the results.
  */
 const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps) => {
     const usable = files.filter(({ file }) => choicesFor(file.name).length > 0);
@@ -122,7 +122,7 @@ const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps)
                 )}
                 {converting && (
                     <p className="dialog-note">
-                        {`Converting needs the whole machine: Studio saves ${project}, closes it to convert, and reopens it with the results. A streamed SOG of a large scene can take many minutes.`}
+                        {`Converting needs the whole machine: Studio closes ${project} to convert, and reopens it with the results. A streamed SOG of a large scene can take many minutes.`}
                     </p>
                 )}
                 <div className="dialog-actions">
@@ -135,7 +135,7 @@ const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps)
                         disabled={usable.length === 0}
                         onClick={() => onImport(usable.map((f, i) => ({ ...f, choice: choices[i] })))}
                     >
-                        {converting ? 'Save, close and convert' : 'Import'}
+                        {converting ? 'Close and convert' : 'Import'}
                     </button>
                 </div>
             </div>

@@ -17,6 +17,10 @@ type OpenScene = {
     loadedVersion: number;
     /** A new experience, not yet saved. */
     unsaved?: boolean;
+    /** A folder's settings.json as it was when opened, or null when it had none (a new experience). */
+    original?: string | null;
+    /** The files Studio put in the folder to open it, such as a new experience's splat. */
+    created?: string[];
     /**
      * Finishes the document once the viewer has loaded the splat, or returns null while it can't
      * yet. A v1 or v2 file is migrated again with the splat's bounds: the v2 viewer used them to
@@ -91,9 +95,12 @@ const openFolder = async (handle: FileSystemDirectoryHandle): Promise<OpenScene>
     if (!names.includes('settings.json')) {
         throw new Error(`${handle.name} has no settings.json`);
     }
-    const json = JSON.parse(await readText(handle, 'settings.json'));
+    const text = await readText(handle, 'settings.json');
     const base = await serveFolder(handle, 'settings.json');
-    return opened({ kind: 'folder', name: handle.name, handle, base }, json, migrationInputs(names));
+    return {
+        ...opened({ kind: 'folder', name: handle.name, handle, base }, JSON.parse(text), migrationInputs(names)),
+        original: text
+    };
 };
 
 /**

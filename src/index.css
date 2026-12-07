@@ -470,6 +470,11 @@ button.primary {
     color: #fff;
 }
 
+.discard-files {
+    margin: 0 0 12px;
+    padding-left: 18px;
+}
+
 .new-dialog {
     width: 460px;
 }

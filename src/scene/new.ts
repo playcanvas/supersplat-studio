@@ -141,6 +141,8 @@ const createExperience = async (
         document,
         loadedVersion: 3,
         unsaved: true,
+        original: null,
+        created: splat ? [contentUrl] : [],
         complete: (viewer) => {
             const pose = getViewPose(viewer);
             return {

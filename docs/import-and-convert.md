@@ -1,6 +1,6 @@
 # Importing and converting splats: layout and flow
 
-Status: layout agreed (2026-12-07), with the decisions at the end. Built: the import dialog (+ Splat and dropping files on a project), the Convert screen (from the start screen, or handed a project's files), and resume on the start screen. One change from the layout below: in an import with conversions, files used as is are copied in straight away but added when the project reopens, so the project closes saved.
+Status: layout agreed (2026-12-07), with the decisions at the end. Built: the import dialog (+ Splat and dropping files on a project), the Convert screen (from the start screen, or handed a project's files), and resume on the start screen. One change from the layout below: in an import with conversions, files used as is are copied in straight away but added when the project reopens, so the project closes with its folder in step. Since then, folder projects write each change as it's made (no Save), so "the project saves" below means its last changes are written.
 
 ## The problem
 

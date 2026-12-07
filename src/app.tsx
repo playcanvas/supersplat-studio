@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ACCEPTED, discardConversion, queue, unfinishedConversions } from './convert/queue';
 import type { ConvertItem, ConvertKind } from './convert/queue';
 import type { SavedJob } from './convert/streamed-sog/job-persistence';
+import { formatBytes } from './convert/streamed-sog/progress-model';
 import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
@@ -18,7 +19,7 @@ import { LookPanel } from './panels/look-panel';
 import { NewExperienceDialog } from './panels/new-experience-dialog';
 import { NodeInspector } from './panels/node-inspector';
 import { Outliner } from './panels/outliner';
-import { writeText } from './scene/folder';
+import { entryBytes, removeEntry, writeText } from './scene/folder';
 import { openFolder, openUrl } from './scene/load';
 import type { OpenScene } from './scene/load';
 import { copyIn, createExperience, pickSplats, splatFormat } from './scene/new';
@@ -48,6 +49,31 @@ const validate = (doc: ExperienceSettingsV3) => {
 
 const serialize = (doc: ExperienceSettingsV3) => `${JSON.stringify(doc, null, 4)}\n`;
 
+// a folder project's settings.json is written this long after the last edit, so a drag is one write
+const AUTOSAVE_MS = 500;
+
+// The files and folders directly in the project folder that a document uses: the first part of
+// each asset's url
+const usedEntries = (doc: ExperienceSettingsV3 | null) =>
+    new Set(
+        Object.values(doc?.assets ?? {}).flatMap((list) =>
+            (Array.isArray(list) ? list : []).flatMap((asset: { url?: unknown }) =>
+                typeof asset?.url === 'string' ? [asset.url.split('/')[0]] : []
+            )
+        )
+    );
+
+/**
+ * A folder project's session: the folder as it was when the project opened, which Discard puts
+ * back, and the files Studio has put in it since.
+ */
+type Session = {
+    /** settings.json as it was, or null when there was none (a new experience). */
+    original: string | null;
+    /** Files and folders directly in the project folder that Studio created. */
+    created: string[];
+};
+
 const download = (name: string, text: string) => {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
@@ -71,7 +97,16 @@ const App = () => {
         sceneRef.current = scene;
     }, [scene]);
     const [opened, setOpened] = useState<OpenScene | null>(null);
+    // the document the folder's settings.json holds: written, or as opened
     const [saved, setSaved] = useState<ExperienceSettingsV3 | null>(null);
+    // why the document can't be written, or null
+    const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
+    // changes the folder (or a download) doesn't have yet
+    const dirty = doc !== saved;
+    // a folder project's session, for Close and Discard
+    const [session, setSession] = useState<Session | null>(null);
+    // the document is finished (a new or migrated one completes once the splat loads), so may be written
+    const [settled, setSettled] = useState(false);
     const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
     const [tab, setTab] = useState<Tab>('look');
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
@@ -81,8 +116,10 @@ const App = () => {
     const [tool, setTool] = useState<Tool>('translate');
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
-    // asking whether to save before closing a project with unsaved changes
+    // asking before closing a project with changes that aren't written
     const [closing, setClosing] = useState(false);
+    // asking before Discard, with what it removes
+    const [discarding, setDiscarding] = useState<{ name: string; bytes: number }[] | null>(null);
     // the New experience dialog is open, with a splat chosen already when it comes from a conversion
     const [creating, setCreating] = useState<false | { splat?: FileSystemFileHandle }>(false);
     // converting files, the third place beside the start screen and a project
@@ -97,19 +134,28 @@ const App = () => {
         listRecent().then(setRecent, () => setRecent([]));
     }, []);
 
+    // Opens a scene. A folder project's session starts here, or carries on from the one that
+    // closed it to convert
     const open = useCallback(
-        (next: OpenScene) => {
+        (next: OpenScene, carried?: Session) => {
             setOpened(next);
             setPlaying(false);
             reset(next.document);
             setSelection({ kind: 'scene' });
-            setSaved(next.loadedVersion === 3 && !next.unsaved ? next.document : null);
+            // a new experience isn't on disk until it's written; an opened one is, even migrated
+            setSaved(next.unsaved ? null : next.document);
+            setSettled(!next.complete);
+            setSession(
+                next.source.kind !== 'folder'
+                    ? null
+                    : carried
+                      ? { ...carried, created: [...carried.created, ...(next.created ?? [])] }
+                      : { original: next.original ?? null, created: next.created ?? [] }
+            );
             setMessage(
-                next.unsaved
-                    ? 'New experience. Save writes its settings.json.'
-                    : next.loadedVersion === 3
-                      ? null
-                      : `Migrated from v${next.loadedVersion}. Saving writes v3, which released viewers can't read yet.`
+                next.loadedVersion === 3 || next.unsaved
+                    ? null
+                    : `Migrated from v${next.loadedVersion}. Your first change writes settings.json as v3.`
             );
             if (next.source.kind === 'folder') {
                 addRecent(next.source.handle).then(setRecent, (err: Error) =>
@@ -263,6 +309,9 @@ const App = () => {
             done = true;
             viewer.applySettings(completed);
             replace(completed);
+            // a migrated one is what the folder holds, until it's changed; a new one is written now
+            if (!opened.unsaved) setSaved(completed);
+            setSettled(true);
         };
         run();
         const loaded = viewer.events.on('loaded:changed', run);
@@ -272,9 +321,12 @@ const App = () => {
     // undo and redo from the keyboard, and while editing: W move, E rotate, F frame the selection
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            // the close dialog takes the keyboard: Escape cancels it
-            if (closing) {
-                if (e.key === 'Escape') setClosing(false);
+            // the close and discard dialogs take the keyboard: Escape cancels them
+            if (closing || discarding) {
+                if (e.key === 'Escape') {
+                    setClosing(false);
+                    setDiscarding(null);
+                }
                 return;
             }
             // the New experience dialog handles its own keys
@@ -300,7 +352,7 @@ const App = () => {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo, playing, editor, closing, creating]);
+    }, [undo, redo, playing, editor, closing, discarding, creating]);
 
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
@@ -329,6 +381,7 @@ const App = () => {
                     continue;
                 }
                 const url = await copyIn(source.handle, file);
+                setSession((s) => s && { ...s, created: [...s.created, url] });
                 assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format });
             }
         } catch (err) {
@@ -354,6 +407,8 @@ const App = () => {
     const [returnTo, setReturnTo] = useState<{
         handle: FileSystemDirectoryHandle;
         name: string;
+        /** The project's session, which carries on when it reopens. */
+        session: Session;
         /** Files copied in to use as they are, added when it reopens. */
         asIs: GsplatAsset[];
         /** The conversions' queue items. */
@@ -370,9 +425,9 @@ const App = () => {
         }
     };
 
-    // The import dialog's choices. All as is: added in place. With conversions: the project is
-    // saved and closed, the files used as they are copied in, and the rest converted into its
-    // folder; it reopens with all of them
+    // The import dialog's choices. All as is: added in place. With conversions: the project's
+    // changes are written and it closes, the files used as they are copied in, and the rest
+    // converted into its folder; it reopens with all of them
     const onImport = async (choices: (ImportFile & { choice: ImportChoice })[]) => {
         setImporting(null);
         const source = opened?.source;
@@ -383,13 +438,20 @@ const App = () => {
             await addSplatFiles(asIs.map((c) => c.handle ?? c.file));
             return;
         }
-        if (dirty && !(await onSave())) return;
+        if (!(await flush())) {
+            setMessage(`Fix this first, so the project can be written before converting: ${error}`);
+            return;
+        }
         try {
             const assets: GsplatAsset[] = [];
             for (const c of asIs) {
                 const url = await copyIn(source.handle, c.handle ?? c.file);
                 assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format: splatFormat(url)! });
             }
+            const carried: Session = {
+                original: session?.original ?? null,
+                created: [...(session?.created ?? []), ...assets.map((a) => a.url)]
+            };
             const { ids } = queue.add(
                 convert.map((c) => ({
                     file: c.file,
@@ -398,7 +460,7 @@ const App = () => {
                     folder: source.handle
                 }))
             );
-            setReturnTo({ handle: source.handle, name: source.name, asIs: assets, ids });
+            setReturnTo({ handle: source.handle, name: source.name, session: carried, asIs: assets, ids });
             closeProject();
             setConverting(true);
             void queue.start().catch(fail);
@@ -434,7 +496,11 @@ const App = () => {
             let next: Scene = { doc: scene.document, ids: makeIds(scene.document) };
             for (const asset of added) next = addSplat(next, asset).scene;
             setConverting(false);
-            open({ ...scene, document: next.doc, unsaved: scene.unsaved || added.length > 0 });
+            // the results are Studio's too, for Close and Discard
+            open(
+                { ...scene, document: next.doc, unsaved: scene.unsaved || added.length > 0 },
+                { ...back.session, created: [...back.session.created, ...results.map((r) => r.url.split('/')[0])] }
+            );
             const parts = [
                 added.length ? `Added ${added.length} ${added.length === 1 ? 'splat' : 'splats'} to ${back.name}` : '',
                 unfinished.length ? `${unfinished.join(', ')} didn't finish: resume from the start screen, then add with + Splat` : ''
@@ -548,44 +614,62 @@ const App = () => {
         };
     }, []);
 
-    const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
-    const dirty = doc !== saved;
 
-    // Saves the document; false if it wasn't (invalid, declined or failed)
-    const onSave = async () => {
-        if (!opened || !doc || error) return false;
-        try {
-            const text = serialize(doc);
-            if (opened.source.kind === 'folder') {
-                if (opened.loadedVersion !== 3 && !saved) {
-                    const replace = window.confirm(
-                        `Replace ${opened.source.name}/settings.json (v${opened.loadedVersion}) with v3? Released viewers can't read v3 yet.`
-                    );
-                    if (!replace) return false;
-                }
-                await writeText(opened.source.handle, 'settings.json', text);
-                setMessage(`Saved ${opened.source.name}/settings.json`);
-            } else {
-                download('settings.json', text);
-                setMessage('Downloaded settings.json');
-            }
-            setSaved(doc);
-            return true;
-        } catch (err) {
-            fail(err);
-            return false;
-        }
+    // A folder project keeps its folder in step: each change is written to settings.json shortly
+    // after it's made, once the document is valid. Writes go one at a time, in order
+    const writing = useRef<Promise<unknown>>(Promise.resolve());
+    // counts closings, so a write scheduled before one never happens after it
+    const closings = useRef(0);
+    const write = useCallback(
+        (handle: FileSystemDirectoryHandle, next: ExperienceSettingsV3) => {
+            const done = writing.current.then(async () => {
+                await writeText(handle, 'settings.json', serialize(next));
+                setSaved(next);
+            });
+            writing.current = done.catch(fail);
+            return done;
+        },
+        [fail]
+    );
+    const folderHandle = opened?.source.kind === 'folder' ? opened.source.handle : null;
+    useEffect(() => {
+        if (!folderHandle || !doc || error || doc === saved || !settled) return;
+        const at = closings.current;
+        const timer = setTimeout(() => {
+            if (closings.current === at) void write(folderHandle, doc);
+        }, AUTOSAVE_MS);
+        return () => clearTimeout(timer);
+    }, [folderHandle, doc, error, saved, settled, write]);
+
+    // Writes the document now rather than shortly; false when it's invalid, so can't be
+    const flush = async () => {
+        await writing.current;
+        if (!folderHandle || !doc || doc === saved) return true;
+        if (error) return false;
+        await write(folderHandle, doc);
+        return true;
+    };
+
+    // A project opened from a url can't be written: its settings.json downloads
+    const onDownload = () => {
+        if (!doc || error) return;
+        download('settings.json', serialize(doc));
+        setMessage('Downloaded settings.json');
+        setSaved(doc);
     };
 
     // Back to the start screen, where another project is opened or started
     const closeProject = () => {
+        closings.current++;
         setClosing(false);
+        setDiscarding(null);
         setOpened(null);
         // the viewport unmounts with its viewer, which is destroyed
         setViewer(null);
         setEditor(null);
         reset(null);
         setSaved(null);
+        setSession(null);
         setSelection({ kind: 'scene' });
         setPlaying(false);
         setMessage(null);
@@ -593,12 +677,59 @@ const App = () => {
         if (location.search) history.replaceState(null, '', location.pathname);
     };
 
-    const onClose = () => {
-        if (dirty) setClosing(true);
-        else closeProject();
+    // Closing a folder project writes what's left to write, then removes the files Studio put in
+    // the folder that settings.json doesn't use: an import undone, or a splat deleted. Its last
+    // changes, if they're invalid, aren't written: closing asks first
+    const finishAndClose = async () => {
+        const handle = folderHandle;
+        const created = session?.created ?? [];
+        try {
+            await flush();
+            const used = usedEntries(error ? saved : doc);
+            if (handle) for (const name of created) if (!used.has(name)) await removeEntry(handle, name);
+        } catch (err) {
+            fail(err);
+            return;
+        }
+        closeProject();
     };
 
-    // leaving the page with unsaved changes asks first
+    const onClose = () => {
+        if (folderHandle ? !!error && doc !== saved : doc !== saved) setClosing(true);
+        else void finishAndClose();
+    };
+
+    // Discard puts the folder back as it was when the project opened, after asking with what goes
+    const onDiscard = async () => {
+        if (!folderHandle || !session) return;
+        try {
+            const names = [...new Set(session.created)];
+            setDiscarding(await Promise.all(names.map(async (name) => ({ name, bytes: await entryBytes(folderHandle, name) }))));
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // settings.json goes back first, so it never names a file that has gone; then Studio's files go.
+    // The project reopens as it was, or a new one closes
+    const discard = async () => {
+        const handle = folderHandle;
+        const was = session;
+        if (!handle || !was) return;
+        closeProject();
+        try {
+            await writing.current;
+            if (was.original === null) await removeEntry(handle, 'settings.json');
+            else await writeText(handle, 'settings.json', was.original);
+            for (const name of new Set(was.created)) await removeEntry(handle, name);
+            if (was.original !== null) open(await openFolder(handle));
+            setMessage(`Discarded the changes to ${handle.name}`);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // leaving the page with changes not yet written asks first
     useEffect(() => {
         if (!opened || !dirty) return;
         const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -772,7 +903,7 @@ const App = () => {
                     <span className="project">
                         <span className="scene-name">
                             {opened.source.name}
-                            {dirty && ' •'}
+                            {!folderHandle && dirty && ' •'}
                         </span>
                         <button type="button" title="Close, and go back to the start screen" onClick={onClose}>
                             Close
@@ -788,9 +919,20 @@ const App = () => {
                         <button type="button" disabled={playing || !store.canRedo} title="Redo (⇧⌘Z)" onClick={redo}>
                             Redo
                         </button>
-                        <button type="button" disabled={!doc || !!error || !dirty} onClick={onSave}>
-                            {opened?.source.kind === 'url' ? 'Download settings.json' : 'Save'}
-                        </button>
+                        {folderHandle ? (
+                            <button
+                                type="button"
+                                disabled={playing || !session}
+                                title={`Put ${opened.source.name} back as it was when you opened it`}
+                                onClick={onDiscard}
+                            >
+                                Discard…
+                            </button>
+                        ) : (
+                            <button type="button" disabled={!doc || !!error || !dirty} onClick={onDownload}>
+                                Download settings.json
+                            </button>
+                        )}
                         <span className="spacer" />
                         {doc && (
                             <div className="mode-tools">
@@ -830,7 +972,13 @@ const App = () => {
                         <span className="spacer" />
                         {doc && (
                             <span className={error ? 'status invalid' : 'status valid'} title={error ?? undefined}>
-                                {error ? `Invalid: ${error}` : 'Valid v3'}
+                                {error
+                                    ? `Invalid, not saved: ${error}`
+                                    : !folderHandle
+                                      ? 'Valid v3'
+                                      : dirty
+                                        ? 'Saving…'
+                                        : 'Saved'}
                             </span>
                         )}
                     </>
@@ -858,26 +1006,74 @@ const App = () => {
             {closing && opened && (
                 <div className="dialog-backdrop">
                     <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="close-title">
-                        <h2 id="close-title">Save changes to {opened.source.name}?</h2>
-                        <p className="muted">Closing without saving loses them.</p>
-                        {error && <p className="dialog-error">{`This document can't be saved: ${error}`}</p>}
+                        {folderHandle ? (
+                            <>
+                                <h2 id="close-title">{"Close with changes that aren't saved?"}</h2>
+                                <p className="muted">
+                                    {`Your latest changes aren't valid, so ${opened.source.name}/settings.json has the version before them.`}
+                                </p>
+                                <p className="dialog-error">{error}</p>
+                            </>
+                        ) : (
+                            <>
+                                <h2 id="close-title">Download settings.json before closing?</h2>
+                                <p className="muted">{"A project opened from a url can't be saved: closing loses the changes."}</p>
+                                {error && <p className="dialog-error">{`It can't be downloaded: ${error}`}</p>}
+                            </>
+                        )}
                         <div className="dialog-actions">
                             <button type="button" onClick={() => setClosing(false)}>
                                 Cancel
                             </button>
-                            <button type="button" onClick={closeProject}>
-                                {"Don't save"}
+                            <button type="button" className={folderHandle ? 'primary' : undefined} onClick={() => void finishAndClose()}>
+                                {folderHandle ? 'Close' : "Don't download"}
                             </button>
-                            <button
-                                type="button"
-                                className="primary"
-                                disabled={!!error}
-                                onClick={async () => {
-                                    if (await onSave()) closeProject();
-                                    else setClosing(false);
-                                }}
-                            >
-                                {opened.source.kind === 'url' ? 'Download' : 'Save'}
+                            {!folderHandle && (
+                                <button
+                                    type="button"
+                                    className="primary"
+                                    disabled={!!error}
+                                    onClick={() => {
+                                        onDownload();
+                                        closeProject();
+                                    }}
+                                >
+                                    Download
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {discarding && opened && (
+                <div className="dialog-backdrop">
+                    <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="discard-title">
+                        <h2 id="discard-title">{`Discard the changes to ${opened.source.name}?`}</h2>
+                        <p className="muted">
+                            {session?.original === null
+                                ? 'This experience is new: discarding removes its settings.json, and the project closes.'
+                                : 'settings.json goes back to how it was when you opened the project, and the undo history goes.'}
+                        </p>
+                        {discarding.length > 0 && (
+                            <>
+                                <p className="muted">These files, which Studio put in the folder, are removed:</p>
+                                <ul className="discard-files">
+                                    {discarding.map((f) => (
+                                        <li key={f.name}>
+                                            {f.name}
+                                            <span className="muted">{` ${formatBytes(f.bytes)}`}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                        <div className="dialog-actions">
+                            <button type="button" onClick={() => setDiscarding(null)}>
+                                Cancel
+                            </button>
+                            <button type="button" className="primary" onClick={() => void discard()}>
+                                Discard
                             </button>
                         </div>
                     </div>
