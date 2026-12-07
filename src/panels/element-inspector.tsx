@@ -61,16 +61,13 @@ const ElementInspector = ({ doc, type, index, edit, onDelete }: ElementInspector
                     </span>
                 </Row>
             )}
-            {type !== 'splat' && (
-                <>
-                    <p className="empty">Studio can&apos;t edit {type} elements yet.</p>
-                    <Row label="">
-                        <button type="button" onClick={onDelete}>
-                            Delete
-                        </button>
-                    </Row>
-                </>
-            )}
+            {type !== 'splat' && <p className="empty">Studio can&apos;t edit {type} elements yet.</p>}
+            {/* the scene's last splat is refused, with the reason */}
+            <Row label="">
+                <button type="button" onClick={onDelete}>
+                    Delete
+                </button>
+            </Row>
         </Section>
     );
 };

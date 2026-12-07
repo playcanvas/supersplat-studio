@@ -10,8 +10,9 @@ Early development. Today Studio:
 
 - opens a scene folder (`settings.json` in v1, v2 or v3), or a recent one, from the start screen; Close goes back there, asking first if there are unsaved changes, as does leaving the page;
 - starts a new experience from a splat and a folder to keep it in (the splat file is copied in, or the folder's own is used), with a start camera from the view;
-- shows the scene as a tree (nodes, and the splat, cameras and other elements on them) beside an inspector for the selection;
-- edits in a viewport of its own: an editor camera (left drag orbits, right drag looks around and W A S D Q E fly while it's held, middle or shift drag pans, the wheel dollies, double-click on the splat orbits the point clicked, F frames the selection), a frustum for each camera (the start camera in green), click to select (a camera's icon or frustum, else the splat's node; empty space clears it), each animated camera's path with its keys, the splat's bounds and a ground grid;
+- shows the scene as a tree (nodes, and the splats, cameras and other elements on them) beside an inspector for the selection;
+- holds several splats: + Splat, or dropping files on the window, copies a .ply, .sog, .spz or .lcc2 into the project folder (under a free name) on a node of its own, and a splat can be deleted, except the scene's last;
+- edits in a viewport of its own: an editor camera (left drag orbits, right drag looks around and W A S D Q E fly while it's held, middle or shift drag pans, the wheel dollies, double-click on a splat orbits the point clicked, F frames the selection), a frustum for each camera (the start camera in green), click to select (a camera's icon or frustum, else the node of the splat clicked; empty space clears it), each animated camera's path with its keys, each splat's bounds and a ground grid;
 - moves and rotates the selected node or camera with gizmos (W move, E rotate), one undo step per drag;
 - plays the experience in the viewport (▶ Play), from its start camera and start animations, with the inspector read-only until Stop;
 - adds, deletes and reparents nodes, adds cameras from the view, and live-edits the look, background, cameras and node transforms, with undo and redo (⌘Z, ⇧⌘Z);

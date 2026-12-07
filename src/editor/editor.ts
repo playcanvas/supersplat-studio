@@ -1,14 +1,14 @@
 // The edit viewport's widgets, drawn by the viewer's own engine over the scene: a frustum for each
-// camera, each animated camera's path, the splat's bounds, a ground grid, and move and rotate
+// camera, each animated camera's path, each splat's bounds, a ground grid, and move and rotate
 // gizmos on the selection. Studio's editor camera places the view. A click selects what's under the
-// pointer (a camera's frustum, else the splat's node), and a double-click focuses on it. None of it
+// pointer (a camera's frustum, else the node of the splat there), and a double-click focuses on it. None of it
 // shows while the experience plays.
 
 import { getEditorScene, pick, sampleTrack, setEditView } from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
-import type { CameraPose, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { CameraPose, ExperienceSettingsV3, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { CameraGizmo, Color, Entity, Gizmo, Mat4, RotateGizmo, TranslateGizmo, Vec3 } from 'playcanvas';
+import { BoundingBox, CameraGizmo, Color, Entity, Gizmo, Mat4, RotateGizmo, TranslateGizmo, Vec3 } from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
 import { EditorCamera } from './editor-camera';
@@ -62,6 +62,7 @@ const COLORS = {
     axisX: new Color(0.9, 0.3, 0.3, 0.5),
     axisZ: new Color(0.3, 0.5, 0.9, 0.5),
     bounds: new Color(1, 1, 1, 0.25),
+    boundsSelected: new Color(1, 1, 1, 0.6),
     path: new Color(1, 0.75, 0.2, 0.55),
     pathSelected: new Color(1, 0.6, 0.1, 1),
     key: new Color(1, 1, 1, 0.9),
@@ -132,6 +133,10 @@ class Editor {
     private handles: EventHandle[] = [];
 
     private dragging = false;
+
+    // the scene's bounds the widgets were last built for: the viewer gives a new object when the
+    // splats change
+    private bounds: SceneBounds | null = null;
 
     // the last press a widget took, so a double-click on it isn't taken as one on the scene
     private widgetPress: { at: number; kind: 'icon' | 'handle' } | null = null;
@@ -226,6 +231,7 @@ class Editor {
         this.handles.push(
             app.on('update', (dt: number) => {
                 this.frameOnLoad();
+                this.followBounds();
                 this.camera.update(dt);
             }),
             app.on('prerender', () => this.drawLines())
@@ -324,8 +330,8 @@ class Editor {
         }
         const point = await this.pickAt(e);
         if (clicked !== this.clicks || !this.editing) return;
-        // the picker finds a point, not which splat; the viewer shows one splat for now
-        const node = point ? this.doc?.elements?.splat?.[0]?.node : undefined;
+        const splat = point ? this.splatAt(point) : -1;
+        const node = splat >= 0 ? this.doc?.elements?.splat?.[splat]?.node : undefined;
         this.callbacks.select(node !== undefined ? { kind: 'node', index: node } : null);
     }
 
@@ -345,6 +351,54 @@ class Editor {
         }
         const point = await this.pickAt(e);
         if (point && this.editing) this.camera.focus(point);
+    }
+
+    // Which splat a picked point is on: the picker gives a point, not a splat, so the one whose
+    // bounds hold it, the smallest if several do, else the one whose bounds come nearest. -1 if
+    // no splat has loaded
+    private splatAt(point: Vec3) {
+        let best = -1;
+        let bestScore = Infinity;
+        this.splatBoxes().forEach((box, index) => {
+            if (!box) return;
+            const min = box.getMin();
+            const max = box.getMax();
+            const outside = Math.hypot(
+                Math.max(min.x - point.x, 0, point.x - max.x),
+                Math.max(min.y - point.y, 0, point.y - max.y),
+                Math.max(min.z - point.z, 0, point.z - max.z)
+            );
+            const { x, y, z } = box.halfExtents;
+            // inside, the smallest volume wins; outside, the nearest, after every box inside
+            const score = outside > 0 ? 1e30 + outside : x * y * z;
+            if (score < bestScore) {
+                bestScore = score;
+                best = index;
+            }
+        });
+        return best;
+    }
+
+    // Each splat element's bounds in world space, or null while it loads
+    private splatBoxes(): (BoundingBox | null)[] {
+        return (this.doc?.elements?.splat ?? []).map((_, index) => {
+            const entity = this.scene.splatEntity(index);
+            const aabb = entity?.gsplat?.customAabb;
+            if (!entity || !aabb) return null;
+            const box = new BoundingBox();
+            box.setFromTransformedAabb(aabb, entity.getWorldTransform());
+            return box;
+        });
+    }
+
+    // The widgets follow the scene's bounds as splats load, go and move
+    private followBounds() {
+        const bounds = this.viewer.sceneBounds;
+        if (!this.framed || bounds === this.bounds) return;
+        this.bounds = bounds;
+        if (bounds) this.camera.sceneRadius = Math.hypot(...bounds.halfExtents);
+        this.syncProxies();
+        this.buildLines();
     }
 
     // The point of the splats under the pointer, or null
@@ -395,6 +449,7 @@ class Editor {
         const bounds = this.viewer.sceneBounds;
         if (this.framed || !bounds || !this.doc) return;
         this.framed = true;
+        this.bounds = bounds;
         const center = new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]);
         const radius = Math.hypot(...bounds.halfExtents);
         this.camera.sceneRadius = radius;
@@ -509,13 +564,30 @@ class Editor {
         const lines: { points: Vec3[]; color: Color }[] = [];
         const bounds = this.viewer.sceneBounds;
         const doc = this.doc;
+        // a box for each splat, brighter on the selected node's
+        const edges = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
+        const boxLines = (center: ArrayLike<number>, half: ArrayLike<number>) =>
+            edges.map(
+                (i) =>
+                    new Vec3(
+                        center[0] + (i & 1 ? half[0] : -half[0]),
+                        center[1] + (i & 2 ? half[1] : -half[1]),
+                        center[2] + (i & 4 ? half[2] : -half[2])
+                    )
+            );
+        const selectedNode = this.selection?.kind === 'node' ? this.selection.index : -1;
+        this.splatBoxes().forEach((box, index) => {
+            if (!box) return;
+            const { center, halfExtents } = box;
+            lines.push({
+                points: boxLines([center.x, center.y, center.z], [halfExtents.x, halfExtents.y, halfExtents.z]),
+                color: doc?.elements?.splat?.[index]?.node === selectedNode ? COLORS.boundsSelected : COLORS.bounds
+            });
+        });
+
         if (bounds) {
-            const [cx, cy, cz] = bounds.center;
-            const [hx, hy, hz] = bounds.halfExtents;
-            const corner = (i: number) =>
-                new Vec3(cx + (i & 1 ? hx : -hx), cy + (i & 2 ? hy : -hy), cz + (i & 4 ? hz : -hz));
-            const edges = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
-            lines.push({ points: edges.map(corner), color: COLORS.bounds });
+            const [cx, cz] = [bounds.center[0], bounds.center[2]];
+            const [hx, hz] = [bounds.halfExtents[0], bounds.halfExtents[2]];
 
             // the grid on y = 0, over the scene's footprint
             const extent = Math.max(hx, hz, 1e-3) * 2;

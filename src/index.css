@@ -504,3 +504,24 @@ button.primary {
 .dialog-note button.link {
     margin-left: 4px;
 }
+
+/* files dragged over the window: what a drop will do. It takes no pointer events, so the drag's
+   enter and leave events keep coming from the page under it */
+.drop-hint {
+    position: fixed;
+    inset: 8px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: 8px;
+    background: rgb(0 0 0 / 45%);
+    font-size: 16px;
+    pointer-events: none;
+}
+
+.drop-hint.refused {
+    border-color: var(--muted);
+    color: var(--muted);
+}

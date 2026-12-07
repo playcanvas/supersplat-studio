@@ -1,8 +1,8 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
-import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import { BackgroundPanel } from './panels/background-panel';
@@ -15,8 +15,8 @@ import { Outliner } from './panels/outliner';
 import { writeText } from './scene/folder';
 import { openFolder, openUrl } from './scene/load';
 import type { OpenScene } from './scene/load';
-import { createExperience } from './scene/new';
-import { addCamera, addNode, deleteElement, deleteNode, indexOf, setParent } from './scene/ops';
+import { copyIn, createExperience, pickSplat, splatFormat } from './scene/new';
+import { addCamera, addNode, addSplat, deleteElement, deleteNode, indexOf, setParent } from './scene/ops';
 import type { Scene, Selection } from './scene/ops';
 import { addRecent, listRecent, removeRecent, requestAccess } from './scene/recent';
 import type { RecentFolder } from './scene/recent';
@@ -59,6 +59,11 @@ const App = () => {
     const store = useDocumentStore();
     const { scene, edit, reset, replace, undo, redo } = store;
     const doc = scene?.doc ?? null;
+    // the scene now, for work that finishes after an await
+    const sceneRef = useRef(scene);
+    useEffect(() => {
+        sceneRef.current = scene;
+    }, [scene]);
     const [opened, setOpened] = useState<OpenScene | null>(null);
     const [saved, setSaved] = useState<ExperienceSettingsV3 | null>(null);
     const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
@@ -239,6 +244,109 @@ const App = () => {
         if (select) setSelection(select);
     };
 
+    // Splat files, picked or dropped: each copied into the project's folder (under a free name)
+    // on a new node, all in one undo step, with the last node selected so the gizmo is on it.
+    // Copying can take a while, so they join the scene as it is by then. Files Studio can't add
+    // are named in a message
+    const addSplatFiles = async (files: (FileSystemFileHandle | File)[]) => {
+        const source = opened?.source;
+        if (source?.kind !== 'folder') return;
+        const skipped: string[] = [];
+        const assets: GsplatAsset[] = [];
+        try {
+            for (const file of files) {
+                const format = splatFormat(file.name);
+                if (!format) {
+                    skipped.push(file.name);
+                    continue;
+                }
+                const url = await copyIn(source.handle, file);
+                assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format });
+            }
+        } catch (err) {
+            fail(err);
+        }
+        let next = sceneRef.current;
+        let id: string | null = null;
+        for (const asset of assets) {
+            if (!next) break;
+            const added = addSplat(next, asset);
+            next = added.scene;
+            id = added.id;
+        }
+        if (next && id) apply(next, { kind: 'node', id });
+        if (skipped.length) {
+            setMessage(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz and .lcc2 files`);
+        }
+    };
+
+    const onAddSplat = async () => {
+        try {
+            const file = await pickSplat();
+            if (file) await addSplatFiles([file]);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // Splat files dropped on the window add to the open project. While files are dragged over it,
+    // a hint says they will be added, or why they can't be
+    const dropRefusal = !opened
+        ? 'Open a project to add splats to it'
+        : opened.source.kind !== 'folder'
+          ? 'Only a project opened from a folder can add splats'
+          : playing
+            ? 'Stop playing to add splats'
+            : null;
+    const [dragging, setDragging] = useState(false);
+    const drop = useRef({ refusal: dropRefusal, add: addSplatFiles });
+    useEffect(() => {
+        drop.current = { refusal: dropRefusal, add: addSplatFiles };
+    });
+    useEffect(() => {
+        let depth = 0;
+        const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+        const onEnter = (e: DragEvent) => {
+            if (!hasFiles(e)) return;
+            depth++;
+            setDragging(true);
+        };
+        const onLeave = (e: DragEvent) => {
+            if (!hasFiles(e) || --depth > 0) return;
+            depth = 0;
+            setDragging(false);
+        };
+        // the browser would otherwise open a file dropped anywhere, leaving Studio
+        const onOver = (e: DragEvent) => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer!.dropEffect = drop.current.refusal ? 'none' : 'copy';
+        };
+        const onDrop = (e: DragEvent) => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            depth = 0;
+            setDragging(false);
+            const { refusal, add } = drop.current;
+            if (refusal) {
+                setMessage(refusal);
+                return;
+            }
+            // read now: the list empties once the event is over
+            void add([...e.dataTransfer!.files]);
+        };
+        window.addEventListener('dragenter', onEnter);
+        window.addEventListener('dragleave', onLeave);
+        window.addEventListener('dragover', onOver);
+        window.addEventListener('drop', onDrop);
+        return () => {
+            window.removeEventListener('dragenter', onEnter);
+            window.removeEventListener('dragleave', onLeave);
+            window.removeEventListener('dragover', onOver);
+            window.removeEventListener('drop', onDrop);
+        };
+    }, []);
+
     const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
     const dirty = doc !== saved;
 
@@ -304,7 +412,15 @@ const App = () => {
     // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
     const index = scene ? indexOf(scene.ids, selection) : -1;
     const current: Selection = index >= 0 ? selection : { kind: 'scene' };
-    const loaded = !!viewer?.state.loaded;
+    // whether the scene has loaded, followed as the viewer reports it
+    const subscribeLoaded = useCallback(
+        (notify: () => void) => {
+            const handle = viewer?.events.on('loaded:changed', notify);
+            return () => handle?.off();
+        },
+        [viewer]
+    );
+    const loaded = useSyncExternalStore(subscribeLoaded, () => !!viewer?.state.loaded);
 
     // what the viewport's gizmos are on: a node or a camera
     const targetKind =
@@ -425,6 +541,11 @@ const App = () => {
 
     return (
         <div className="studio">
+            {dragging && (
+                <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
+                    {dropRefusal ?? 'Drop to add splats: .ply, .sog, .spz or .lcc2'}
+                </div>
+            )}
             <header className="toolbar">
                 <span className="title">SuperSplat Studio</span>
                 {opened && (
@@ -549,6 +670,7 @@ const App = () => {
                             const added = addNode(scene, -1);
                             apply(added.scene, { kind: 'node', id: added.id });
                         }}
+                        onAddSplat={opened?.source.kind === 'folder' && !playing ? onAddSplat : undefined}
                     />
                 )}
 

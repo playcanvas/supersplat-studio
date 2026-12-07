@@ -10,6 +10,8 @@ type OutlinerProps = {
     selection: Selection;
     onSelect: (selection: Selection) => void;
     onAddNode: () => void;
+    /** Adds a splat from a file, copied into the project's folder; absent when there is none. */
+    onAddSplat?: () => void;
 };
 
 const LABELS: Record<string, string> = {
@@ -33,7 +35,7 @@ const same = (a: Selection, b: Selection) =>
  * The scene as a tree: the scene's own settings, then each top-level node with the elements it
  * places and the nodes below it.
  */
-const Outliner = ({ doc, ids, selection, onSelect, onAddNode }: OutlinerProps) => {
+const Outliner = ({ doc, ids, selection, onSelect, onAddNode, onAddSplat }: OutlinerProps) => {
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
 
@@ -98,6 +100,18 @@ const Outliner = ({ doc, ids, selection, onSelect, onAddNode }: OutlinerProps) =
         <aside className="outliner">
             <div className="outliner-header">
                 <span>Scene</span>
+                <button
+                    type="button"
+                    disabled={!onAddSplat}
+                    title={
+                        onAddSplat
+                            ? 'Add a splat from a file, copied into the project folder, on a node of its own'
+                            : 'A project opened from a folder can add splats'
+                    }
+                    onClick={onAddSplat}
+                >
+                    + Splat
+                </button>
                 <button type="button" title="Add a top-level node" onClick={onAddNode}>
                     + Node
                 </button>

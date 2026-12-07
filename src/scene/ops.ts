@@ -4,7 +4,7 @@
 // follows an entry when its index changes. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
-import type { CameraPose, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
 /** Internal ids, parallel to the document's tables: never saved. */
 type IdTable = {
@@ -100,6 +100,25 @@ const rewrite = (doc: ExperienceSettingsV3, maps: Maps): ExperienceSettingsV3 =>
     return out as ExperienceSettingsV3;
 };
 
+// Drops splat assets no splat shows any more, renumbering the splats' references to the rest.
+// The files stay in the folder
+const pruneGsplats = (doc: ExperienceSettingsV3): ExperienceSettingsV3 => {
+    const assets = doc.assets.gsplat ?? [];
+    const used = new Set((doc.elements?.splat ?? []).map((s) => s.gsplat));
+    if (assets.every((_, i) => used.has(i))) return doc;
+    const map = dropMap(
+        assets.length,
+        new Set(assets.flatMap((_, i) => (used.has(i) ? [] : [i])))
+    );
+    const gsplat = assets.filter((_, i) => used.has(i));
+    const next: ExperienceSettingsV3 = { ...doc, assets: { ...doc.assets, gsplat } };
+    if (!gsplat.length) delete next.assets.gsplat;
+    if (doc.elements?.splat) {
+        next.elements = { ...doc.elements, splat: doc.elements.splat.map((s) => ({ ...s, gsplat: map[s.gsplat] })) };
+    }
+    return next;
+};
+
 /** Whether any animation track, or the start, refers to an element: deleting it would break them. */
 const usedBy = (doc: ExperienceSettingsV3, type: string, index: number) => {
     const uses: string[] = [];
@@ -128,8 +147,8 @@ const addNode = ({ doc, ids }: Scene, parent: number) => {
 };
 
 /**
- * Deletes a node, the nodes below it and the elements on them. Refused (null) when that would
- * take the splat, or an element the start or an animation uses.
+ * Deletes a node, the nodes below it and the elements on them. Refused when that would take the
+ * scene's last splat, or an element the start or an animation uses.
  *
  * @param scene - The document and its ids.
  * @param index - The node.
@@ -143,8 +162,10 @@ const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
     const elementIds: Record<string, string[]> = {};
     for (const [type, list] of Object.entries(doc.elements ?? {}) as [string, { node?: number }[]][]) {
         const removed = new Set(list.flatMap((e, i) => (e.node !== undefined && gone.has(e.node) ? [i] : [])));
+        if (type === 'splat' && removed.size > 0 && removed.size === list.length) {
+            return 'It places the scene’s last splat, and a scene keeps at least one';
+        }
         for (const i of removed) {
-            if (type === 'splat') return 'It places the splat: move the splat to another node first';
             const uses = usedBy(doc, type, i);
             if (uses.length) return `Its ${type} ${i} is used by ${uses.join(', ')}`;
         }
@@ -167,7 +188,10 @@ const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
         const { children: _, ...rest } = node;
         return rest;
     });
-    return { doc: next, ids: { nodes: ids.nodes.filter((_, i) => !gone.has(i)), elements: elementIds } };
+    return {
+        doc: pruneGsplats(next),
+        ids: { nodes: ids.nodes.filter((_, i) => !gone.has(i)), elements: elementIds }
+    };
 };
 
 /**
@@ -221,7 +245,39 @@ const addCamera = ({ doc, ids }: Scene, node: number, pose: CameraPose) => {
 };
 
 /**
- * Deletes an element. Refused for the splat, and for an element the start or an animation uses.
+ * Adds a splat on a new top-level node named after it. An asset with the same file is shared.
+ *
+ * @param scene - The document and its ids.
+ * @param asset - The splat's file.
+ * @returns The scene and the new node's id.
+ */
+const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
+    const assets = doc.assets.gsplat ?? [];
+    const found = assets.findIndex((a) => a.url === asset.url && a.format === asset.format);
+    const gsplat = found >= 0 ? found : assets.length;
+    const node = doc.nodes.length;
+    const splats = doc.elements?.splat ?? [];
+    const nodeId = newId();
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                assets: found >= 0 ? doc.assets : { ...doc.assets, gsplat: [...assets, asset] },
+                nodes: [...doc.nodes, { name: asset.name ?? `Node ${node}` }],
+                elements: { ...doc.elements, splat: [...splats, { node, gsplat, weight: 1 }] }
+            },
+            ids: {
+                nodes: [...ids.nodes, nodeId],
+                elements: { ...ids.elements, splat: [...(ids.elements.splat ?? []), newId()] }
+            }
+        },
+        id: nodeId
+    };
+};
+
+/**
+ * Deletes an element. Refused for the scene's last splat, and for an element the start or an
+ * animation uses.
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
@@ -229,10 +285,10 @@ const addCamera = ({ doc, ids }: Scene, node: number, pose: CameraPose) => {
  * @returns The scene, or a reason it can't be done.
  */
 const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene | string => {
-    if (type === 'splat') return 'The scene’s splat can’t be deleted';
+    const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
+    if (type === 'splat' && list.length <= 1) return 'A scene keeps at least one splat';
     const uses = usedBy(doc, type, index);
     if (uses.length) return `It is used by ${uses.join(', ')}`;
-    const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
     const kept = list.filter((_, i) => i !== index);
     const elements = { ...doc.elements } as Record<string, unknown[]>;
     if (kept.length) elements[type] = kept;
@@ -244,8 +300,8 @@ const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene 
         }
     );
     const elementIds = { ...ids.elements, [type]: (ids.elements[type] ?? []).filter((_, i) => i !== index) };
-    return { doc: next, ids: { ...ids, elements: elementIds } };
+    return { doc: type === 'splat' ? pruneGsplats(next) : next, ids: { ...ids, elements: elementIds } };
 };
 
 export type { IdTable, Scene, Selection };
-export { ELEMENT_TYPES, addCamera, addNode, deleteElement, deleteNode, indexOf, makeIds, parents, setParent, subtree };
+export { ELEMENT_TYPES, addCamera, addNode, addSplat, deleteElement, deleteNode, indexOf, makeIds, parents, setParent, subtree };
