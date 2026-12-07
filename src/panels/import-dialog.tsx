@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { defaultKind, readInfo } from '../convert/queue';
+import { defaultKind, kindsFor, readInfo } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import type { InputInfo } from '../convert/streamed-sog/job-persistence';
 import { isStreamedSogInput } from '../convert/streamed-sog/plan';
@@ -22,9 +22,10 @@ type ImportDialogProps = {
 const LABELS: Record<ImportChoice, string> = { asis: 'As is', sog: 'SOG', streamed: 'Streamed SOG' };
 
 // What a file can become: as is when the viewer reads its format, converted when splat-transform does
+// (a .sog only to streamed SOG)
 const choicesFor = (name: string): ImportChoice[] => [
     ...(splatFormat(name) ? (['asis'] as const) : []),
-    ...(isStreamedSogInput(name) ? (['sog', 'streamed'] as const) : [])
+    ...(isStreamedSogInput(name) ? kindsFor(name) : [])
 ];
 
 // before its header is read: a .ply converts to SOG, a format the viewer reads stays as it is
@@ -55,7 +56,7 @@ const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps)
                     if (cancelled) return;
                     setInfos((list) => list.map((v, j) => (j === i ? info : v)));
                     if (firstChoice(file.name) !== 'asis') {
-                        setChoices((list) => list.map((c, j) => (j === i && !touched.current[j] ? defaultKind(info) : c)));
+                        setChoices((list) => list.map((c, j) => (j === i && !touched.current[j] ? defaultKind(file.name, info) : c)));
                     }
                 },
                 () => undefined

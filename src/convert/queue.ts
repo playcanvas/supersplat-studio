@@ -58,8 +58,16 @@ const STREAMED_ABOVE = 2_000_000;
 
 const ACCEPTED = 'PLY, SOG, SPZ, SPLAT or KSPLAT';
 
+/** What a file can become: a SOG is one already, so it can only become a streamed SOG. */
+const kindsFor = (name: string): ConvertKind[] =>
+    name.toLowerCase().endsWith('.sog') ? ['streamed'] : ['sog', 'streamed'];
+
 /** What a file becomes by default, from its header: a large one, a streamed SOG. */
-const defaultKind = (info: InputInfo): ConvertKind => (info.count > STREAMED_ABOVE ? 'streamed' : 'sog');
+const defaultKind = (name: string, info: InputInfo): ConvertKind => {
+    const kinds = kindsFor(name);
+    if (kinds.length === 1) return kinds[0];
+    return info.count > STREAMED_ABOVE ? 'streamed' : 'sog';
+};
 
 let codecReady: Promise<void> | null = null;
 
@@ -183,7 +191,7 @@ class ConvertQueue {
                 file,
                 handle,
                 info: null,
-                kind: kind ?? 'sog',
+                kind: kind ?? kindsFor(file.name)[0],
                 status: 'waiting',
                 folder: folder ?? null,
                 fraction: null,
@@ -199,7 +207,7 @@ class ConvertQueue {
         for (const item of added) {
             readInfo(item.file).then(
                 (info) =>
-                    this.update(item.id, chosen.has(item.id) ? { info } : { info, kind: defaultKind(info) }),
+                    this.update(item.id, chosen.has(item.id) ? { info } : { info, kind: defaultKind(item.file.name, info) }),
                 (err: Error) => this.update(item.id, { status: 'failed', error: `Studio can't read it: ${err.message}` })
             );
         }
@@ -490,4 +498,4 @@ const discardConversion = async (saved: SavedJob) => {
 const queue = new ConvertQueue();
 
 export type { ConvertItem, ConvertKind, QueueState };
-export { ACCEPTED, defaultKind, discardConversion, queue, readInfo, unfinishedConversions };
+export { ACCEPTED, defaultKind, discardConversion, kindsFor, queue, readInfo, unfinishedConversions };

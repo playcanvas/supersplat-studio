@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { ACCEPTED, queue } from '../convert/queue';
+import { ACCEPTED, kindsFor, queue } from '../convert/queue';
 import type { ConvertItem } from '../convert/queue';
 import { formatBytes, formatCount, formatDuration } from '../convert/streamed-sog/progress-model';
 
@@ -84,7 +84,7 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                             </button>
                         </div>
                         <div className="convert-kinds" role="radiogroup" aria-label={`Convert ${item.file.name} to`}>
-                            {(['sog', 'streamed'] as const).map((kind) => (
+                            {kindsFor(item.file.name).map((kind) => (
                                 <label key={kind}>
                                     <input
                                         type="radio"
