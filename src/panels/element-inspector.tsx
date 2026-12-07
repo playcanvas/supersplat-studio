@@ -1,7 +1,9 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import { Trash2 } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { Row, Section, Select } from '../ui/fields';
+import { Button } from '../ui/button';
+import { Row, Section, TextField } from '../ui/fields';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -24,8 +26,8 @@ const TITLES: Record<string, string> = {
 };
 
 /**
- * An element Studio has no editor for yet: its name and the node it sits on. The splat also
- * shows the file it draws.
+ * An element Studio has no editor for yet: its name. The splat also shows the file it draws. Its
+ * node is set in the tree.
  */
 const ElementInspector = ({ doc, type, index, edit, onDelete }: ElementInspectorProps) => {
     const element = (doc.elements as Record<string, { name?: string; node?: number; gsplat?: number }[]>)[type]?.[
@@ -38,35 +40,28 @@ const ElementInspector = ({ doc, type, index, edit, onDelete }: ElementInspector
 
     return (
         <Section title={title}>
-            <Row label="Name">
-                <input
-                    className="text"
-                    value={element.name ?? ''}
-                    placeholder={`${TITLES[type] ?? type} ${index}`}
-                    onChange={(e) => edit(ep('name'), e.target.value || undefined)}
-                />
-            </Row>
-            {element.node !== undefined && (
-                <Select
-                    label="Node"
-                    value={String(element.node)}
-                    options={doc.nodes.map((n, i) => ({ value: String(i), label: n.name ?? `Node ${i}` }))}
-                    onChange={(v) => edit(ep('node'), Number(v))}
-                />
-            )}
+            <TextField
+                label="Name"
+                value={element.name ?? ''}
+                placeholder={`${TITLES[type] ?? type} ${index}`}
+                onChange={(v) => edit(ep('name'), v || undefined)}
+            />
             {asset && (
                 <Row label="File">
-                    <span className="muted">
+                    <span className="truncate text-xs text-muted-foreground">
                         {asset.url} ({asset.format})
                     </span>
                 </Row>
             )}
-            {type !== 'splat' && <p className="empty">Studio can&apos;t edit {type} elements yet.</p>}
+            {type !== 'splat' && (
+                <p className="text-xs text-muted-foreground">Studio can&apos;t edit {type} elements yet.</p>
+            )}
             {/* the scene's last splat is refused, with the reason */}
             <Row label="">
-                <button type="button" onClick={onDelete}>
+                <Button size="sm" variant="outline" className="text-destructive" onClick={onDelete}>
+                    <Trash2 />
                     Delete
-                </button>
+                </Button>
             </Row>
         </Section>
     );

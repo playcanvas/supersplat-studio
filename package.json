@@ -27,17 +27,27 @@
   "dependencies": {
     "@playcanvas/splat-transform": "3.13.1",
     "@playcanvas/supersplat-viewer": "file:../supersplat-viewer-v3",
+    "@radix-ui/react-context-menu": "2.4.3",
+    "@radix-ui/react-select": "2.4.3",
+    "@radix-ui/react-slider": "1.6.3",
+    "@radix-ui/react-switch": "1.4.3",
+    "@radix-ui/react-tabs": "1.2.3",
+    "clsx": "2.1.1",
+    "lucide-react": "0.563.0",
     "playcanvas": "2.24.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
     "@playcanvas/eslint-config": "3.0.0",
+    "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "eslint": "9.39.5",
     "prettier": "3.10.1",
+    "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.4.1"
   },

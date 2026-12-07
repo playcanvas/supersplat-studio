@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { ACCEPTED, kindsFor, queue } from '../convert/queue';
 import type { ConvertItem } from '../convert/queue';
 import { formatBytes, formatCount, formatDuration } from '../convert/streamed-sog/progress-model';
+import { Button } from '../ui/button';
 
 type ConvertScreenProps = {
     /** Starts an experience from a finished conversion. */
@@ -79,9 +80,15 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                         <div className="convert-line">
                             <span className="convert-name">{item.file.name}</span>
                             <span className="muted">{describeFile(item)}</span>
-                            <button type="button" className="link" title="Remove" onClick={() => queue.remove(item.id)}>
+                            <Button
+                                size="sm"
+                                variant="link"
+                                className="link h-auto p-0"
+                                title="Remove"
+                                onClick={() => queue.remove(item.id)}
+                            >
                                 Remove
-                            </button>
+                            </Button>
                         </div>
                         <div className="convert-kinds" role="radiogroup" aria-label={`Convert ${item.file.name} to`}>
                             {kindsFor(item.file.name).map((kind) => (
@@ -117,13 +124,13 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                             <span className="muted">{timeLeft(item) ?? elapsed(item)}</span>
                             <span className="convert-buttons">
                                 {item.kind === 'streamed' && (
-                                    <button type="button" onClick={() => queue.pause()}>
+                                    <Button size="sm" variant="outline" onClick={() => queue.pause()}>
                                         Pause
-                                    </button>
+                                    </Button>
                                 )}
-                                <button type="button" onClick={() => queue.cancel(item.id)}>
+                                <Button size="sm" variant="outline" onClick={() => queue.cancel(item.id)}>
                                     Cancel
-                                </button>
+                                </Button>
                             </span>
                         </div>
                     </>
@@ -135,12 +142,12 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                         {/* the step that was running starts again */}
                         <span className="muted">Paused: it carries on from the last finished step</span>
                         <span className="convert-buttons">
-                            <button type="button" disabled={running} onClick={() => void queue.start()}>
+                            <Button size="sm" variant="outline" disabled={running} onClick={() => void queue.start()}>
                                 Resume
-                            </button>
-                            <button type="button" onClick={() => queue.cancel(item.id)}>
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => queue.cancel(item.id)}>
                                 Cancel
-                            </button>
+                            </Button>
                         </span>
                     </div>
                 );
@@ -155,9 +162,9 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                             {item.result && `${formatBytes(item.result.bytes)} · ${formatDuration(item.result.ms)}`}
                         </span>
                         <span className="convert-buttons">
-                            <button type="button" onClick={() => onMakeExperience(item)}>
+                            <Button size="sm" variant="outline" onClick={() => onMakeExperience(item)}>
                                 Make an experience
-                            </button>
+                            </Button>
                         </span>
                     </div>
                 );
@@ -167,9 +174,14 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                         {name}
                         <span className="convert-error">{item.error}</span>
                         <span className="convert-buttons">
-                            <button type="button" className="link" onClick={() => queue.remove(item.id)}>
+                            <Button
+                                size="sm"
+                                variant="link"
+                                className="link h-auto p-0"
+                                onClick={() => queue.remove(item.id)}
+                            >
                                 Remove
-                            </button>
+                            </Button>
                         </span>
                     </div>
                 );
@@ -179,9 +191,14 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                         {name}
                         <span className="muted">Cancelled</span>
                         <span className="convert-buttons">
-                            <button type="button" className="link" onClick={() => queue.remove(item.id)}>
+                            <Button
+                                size="sm"
+                                variant="link"
+                                className="link h-auto p-0"
+                                onClick={() => queue.remove(item.id)}
+                            >
                                 Remove
-                            </button>
+                            </Button>
                         </span>
                     </div>
                 );
@@ -202,9 +219,9 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                 <div className="convert-drop">
                     <p>
                         Drop splat files here, or{' '}
-                        <button type="button" onClick={chooseFiles}>
+                        <Button size="sm" variant="outline" onClick={chooseFiles}>
                             Choose files…
-                        </button>
+                        </Button>
                     </p>
                     <p className="muted">
                         {`${ACCEPTED}. Each becomes a SOG, one compact file, or a streamed SOG, detail levels that load progressively: best for large scenes.`}
@@ -223,22 +240,24 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
             {waiting.length > 0 && (
                 <div className="convert-footer">
                     <span className="new-label">Save to</span>
-                    <span className="new-value">{folder ? folder.name : <span className="muted">None chosen</span>}</span>
-                    <button type="button" disabled={running} onClick={chooseFolder}>
+                    <span className="new-value">
+                        {folder ? folder.name : <span className="muted">None chosen</span>}
+                    </span>
+                    <Button size="sm" variant="outline" disabled={running} onClick={chooseFolder}>
                         {folder ? 'Change…' : 'Choose…'}
-                    </button>
+                    </Button>
                     <span className="spacer" />
-                    <button type="button" onClick={chooseFiles}>
+                    <Button size="sm" variant="outline" onClick={chooseFiles}>
                         Add files…
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        size="sm"
                         className="primary"
                         disabled={!folder || reading || running}
                         onClick={() => void queue.start()}
                     >
                         {running ? 'Converting…' : 'Convert'}
-                    </button>
+                    </Button>
                 </div>
             )}
             {waiting.length > 0 && !running && (
@@ -250,9 +269,9 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
             {finished && !paused && (
                 <div className="convert-footer">
                     <span className="spacer" />
-                    <button type="button" onClick={() => queue.clearFinished()}>
+                    <Button size="sm" variant="outline" onClick={() => queue.clearFinished()}>
                         Convert more
-                    </button>
+                    </Button>
                 </div>
             )}
         </div>

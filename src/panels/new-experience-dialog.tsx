@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { OpenScene } from '../scene/load';
 import { createExperience, inspectFolder, pickSplat } from '../scene/new';
 import type { FolderContents } from '../scene/new';
+import { Button } from '../ui/button';
 
 type NewExperienceDialogProps = {
     onCreate: (scene: OpenScene) => void;
@@ -111,9 +112,9 @@ const NewExperienceDialog = ({ onCreate, onOpenExisting, onCancel, initialSplat 
                             <span className="muted">None chosen</span>
                         )}
                     </span>
-                    <button type="button" disabled={busy} onClick={chooseSplat}>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={chooseSplat}>
                         Choose…
-                    </button>
+                    </Button>
                 </div>
                 <p className="new-hint muted">
                     .ply, .sog, .spz or .lcc2. A streamed SOG must be in the folder already.
@@ -124,16 +125,21 @@ const NewExperienceDialog = ({ onCreate, onOpenExisting, onCancel, initialSplat 
                     <span className="new-value">
                         {folder ? folder.name : <span className="muted">None chosen</span>}
                     </span>
-                    <button type="button" disabled={busy} onClick={chooseFolder}>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={chooseFolder}>
                         Choose…
-                    </button>
+                    </Button>
                 </div>
                 {folder && contents?.hasSettings && (
                     <p className="dialog-note">
                         {`${folder.name} already holds an experience (it has a settings.json). `}
-                        <button type="button" className="link" onClick={() => onOpenExisting(folder)}>
+                        <Button
+                            size="sm"
+                            variant="link"
+                            className="link h-auto p-0"
+                            onClick={() => onOpenExisting(folder)}
+                        >
                             Open it instead
-                        </button>
+                        </Button>
                     </p>
                 )}
                 {folder && splat && contents?.splat && !contents.hasSettings && (
@@ -145,12 +151,12 @@ const NewExperienceDialog = ({ onCreate, onOpenExisting, onCancel, initialSplat 
                 {error && <p className="dialog-error">{error}</p>}
 
                 <div className="dialog-actions">
-                    <button type="button" disabled={busy} onClick={onCancel}>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
                         Cancel
-                    </button>
-                    <button type="button" className="primary" disabled={!canCreate} onClick={create}>
+                    </Button>
+                    <Button size="sm" className="primary" disabled={!canCreate} onClick={create}>
                         {busy ? (splat ? 'Copying…' : 'Creating…') : 'Create'}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

@@ -6,6 +6,8 @@
 
 import type { CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
+import { carryPoint, localTransform, worldMatrix } from './transform';
+
 /** Internal ids, parallel to the document's tables: never saved. */
 type IdTable = {
     nodes: string[];
@@ -106,10 +108,7 @@ const pruneGsplats = (doc: ExperienceSettingsV3): ExperienceSettingsV3 => {
     const assets = doc.assets.gsplat ?? [];
     const used = new Set((doc.elements?.splat ?? []).map((s) => s.gsplat));
     if (assets.every((_, i) => used.has(i))) return doc;
-    const map = dropMap(
-        assets.length,
-        new Set(assets.flatMap((_, i) => (used.has(i) ? [] : [i])))
-    );
+    const map = dropMap(assets.length, new Set(assets.flatMap((_, i) => (used.has(i) ? [] : [i]))));
     const gsplat = assets.filter((_, i) => used.has(i));
     const next: ExperienceSettingsV3 = { ...doc, assets: { ...doc.assets, gsplat } };
     if (!gsplat.length) delete next.assets.gsplat;
@@ -195,26 +194,96 @@ const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
 };
 
 /**
- * Moves a node under another, or to the top level. Its local transform is kept, so it moves with
- * its new parent. Refused when the parent is the node or below it.
+ * Moves a node under a parent, or to the top level, before a sibling or after the last. It stays
+ * where it is in the world: its local transform is rewritten for the new parent. The top level is
+ * ordered by index, so placing a node there renumbers nodes, and every reference follows. Refused
+ * when the parent is the node or below it.
  *
  * @param scene - The document and its ids.
  * @param index - The node.
- * @param parent - The new parent's index, or -1.
+ * @param parent - The new parent's index, or -1 for the top level.
+ * @param before - The sibling it goes before, or null for after the last.
  * @returns The scene, or a reason it can't be done.
  */
-const setParent = ({ doc, ids }: Scene, index: number, parent: number): Scene | string => {
+const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: number | null = null): Scene | string => {
     if (parent >= 0 && subtree(doc, index).includes(parent)) return 'A node can’t go under itself';
-    const old = parents(doc)[index];
-    if (old === parent) return { doc, ids };
+    if (before === index) return { doc, ids };
+    const parentOf = parents(doc);
+    const old = parentOf[index];
     const nodes = doc.nodes.slice();
+    if (old !== parent) {
+        const transform = localTransform(worldMatrix(doc, index, parentOf), worldMatrix(doc, parent, parentOf));
+        nodes[index] = { ...nodes[index], transform };
+    }
     if (old >= 0) {
         const { children = [], ...rest } = nodes[old];
         const kept = children.filter((c) => c !== index);
         nodes[old] = kept.length ? { ...rest, children: kept } : rest;
     }
-    if (parent >= 0) nodes[parent] = { ...nodes[parent], children: [...(nodes[parent].children ?? []), index] };
-    return { doc: { ...doc, nodes }, ids };
+    const place = (list: number[]) => {
+        const at = before === null ? -1 : list.indexOf(before);
+        list.splice(at < 0 ? list.length : at, 0, index);
+        return list;
+    };
+    if (parent >= 0) {
+        nodes[parent] = {
+            ...nodes[parent],
+            children: place((nodes[parent].children ?? []).filter((c) => c !== index))
+        };
+        return JSON.stringify(nodes) === JSON.stringify(doc.nodes) ? { doc, ids } : { doc: { ...doc, nodes }, ids };
+    }
+    // the top level, in its new order, takes the slots its nodes have in the array
+    const top = place(nodes.flatMap((_, i) => (i !== index && parentOf[i] === -1 ? [i] : [])));
+    const slots = [...top].sort((a, b) => a - b);
+    const order = nodes.map((_, i) => i);
+    top.forEach((node, k) => (order[slots[k]] = node));
+    if (order.every((o, i) => o === i)) {
+        return JSON.stringify(nodes) === JSON.stringify(doc.nodes) ? { doc, ids } : { doc: { ...doc, nodes }, ids };
+    }
+    const map: number[] = [];
+    order.forEach((from, to) => (map[from] = to));
+    return {
+        doc: rewrite({ ...doc, nodes: order.map((i) => nodes[i]) }, { nodes: map }),
+        ids: { ...ids, nodes: order.map((i) => ids.nodes[i]) }
+    };
+};
+
+/**
+ * Moves an element to another node. A camera's pose and an annotation's position and view stay
+ * where they are in the world; the rest have no position of their own, so they go where the node
+ * puts them.
+ *
+ * @param scene - The document and its ids.
+ * @param type - The element type.
+ * @param index - The element.
+ * @param node - The node it goes on.
+ * @returns The scene.
+ */
+const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: number): Scene => {
+    const list = ((doc.elements as Record<string, { node?: number }[]> | undefined)?.[type] ?? []).slice();
+    const element = list[index];
+    if (!element || element.node === undefined || element.node === node) return { doc, ids };
+    const parentOf = parents(doc);
+    const from = worldMatrix(doc, element.node, parentOf);
+    const to = worldMatrix(doc, node, parentOf);
+    const carry = (point: readonly number[]) => carryPoint(point, from, to);
+    let moved: Record<string, unknown> = { ...element, node };
+    if (type === 'camera') {
+        const camera = element as unknown as CameraPose;
+        moved = { ...moved, position: carry(camera.position), lookAt: carry(camera.lookAt) };
+    } else if (type === 'annotation') {
+        const annotation = element as unknown as { position: number[]; view?: CameraPose };
+        moved = { ...moved, position: carry(annotation.position) };
+        if (annotation.view) {
+            moved.view = {
+                ...annotation.view,
+                position: carry(annotation.view.position),
+                lookAt: carry(annotation.view.lookAt)
+            };
+        }
+    }
+    list[index] = moved;
+    return { doc: { ...doc, elements: { ...doc.elements, [type]: list } as ExperienceSettingsV3['elements'] }, ids };
 };
 
 /**
@@ -304,4 +373,17 @@ const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene 
 };
 
 export type { IdTable, Scene, Selection };
-export { ELEMENT_TYPES, addCamera, addNode, addSplat, deleteElement, deleteNode, indexOf, makeIds, parents, setParent, subtree };
+export {
+    ELEMENT_TYPES,
+    addCamera,
+    addNode,
+    addSplat,
+    deleteElement,
+    deleteNode,
+    indexOf,
+    makeIds,
+    moveElement,
+    moveNode,
+    parents,
+    subtree
+};

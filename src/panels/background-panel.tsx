@@ -1,4 +1,5 @@
 import type { DynamicSkybox, ExperienceSettingsV3, Skybox } from '@playcanvas/supersplat-viewer/settings';
+import { CloudSun, Image } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
 import { ColorField, Section, Select, Slider } from '../ui/fields';
@@ -46,7 +47,7 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
 
     return (
         <>
-            <Section title="Background">
+            <Section title="Background" icon={<Image />}>
                 <ColorField
                     label="Colour"
                     value={background.color}
@@ -56,7 +57,7 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
             </Section>
 
             {skybox && (
-                <Section title={skybox.type === 'image' ? 'Image skybox' : 'Dynamic sky'}>
+                <Section title={skybox.type === 'image' ? 'Image skybox' : 'Dynamic sky'} icon={<CloudSun />}>
                     {skybox.type === 'image' && (
                         <Select
                             label="Image"

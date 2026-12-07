@@ -1,666 +1,339 @@
-:root {
-    color-scheme: dark;
-    font-family: system-ui, sans-serif;
-    font-size: 13px;
-    --bg: #16171a;
-    --panel: #1f2125;
-    --line: #2e3137;
-    --text: #d8dadf;
-    --muted: #8a8f99;
-    --accent: #f60;
-    background: var(--bg);
-    color: var(--text);
-}
-
-html,
-body,
-#root {
-    margin: 0;
-    height: 100%;
-}
-
-button,
-select,
-input {
-    font: inherit;
-    color: var(--text);
-}
-
-button {
-    padding: 4px 10px;
-    background: #2c2f35;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    cursor: pointer;
-}
-
-button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-
-button.link {
-    margin-left: 12px;
-    padding: 0;
-    background: none;
-    border: none;
-    text-decoration: underline;
-}
-
-.studio {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-
-.toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
-}
-
-.toolbar .title {
-    font-weight: 600;
-    margin-right: 8px;
-}
-
-.toolbar .scene-name {
-    color: var(--muted);
-}
-
-.toolbar .spacer {
-    flex: 1;
-}
-
-.status {
-    max-width: 50%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.status.valid {
-    color: #6c6;
-}
-
-.status.invalid {
-    color: #f66;
-}
-
-.message {
-    padding: 6px 10px;
-    background: #2a2618;
-    border-bottom: 1px solid var(--line);
-}
+@import './theme.css';
 
-.workspace {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-}
-
-.stage {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-}
-
-.viewer-view,
-.viewer-container {
-    position: absolute;
-    inset: 0;
-}
-
-.viewer-error {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    padding: 8px 12px;
-    background: #4a1c1c;
-    border-radius: 4px;
-}
+/* Studio's layout and its named parts, in old Studio's style: the theme's tokens through Tailwind.
+   The class names are also what the browser tests find things by. */
 
-.welcome {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    color: var(--muted);
-}
+@layer base {
+    html,
+    body,
+    #root {
+        @apply m-0 h-full font-sans text-sm antialiased;
+    }
 
-.inspector {
-    display: flex;
-    flex-direction: column;
-    width: 340px;
-    background: var(--panel);
-    border-left: 1px solid var(--line);
+    input[type='radio'],
+    input[type='checkbox'] {
+        @apply accent-primary;
+    }
 }
 
-.tabs {
-    display: flex;
-    border-bottom: 1px solid var(--line);
-}
+@layer components {
+    .studio {
+        @apply flex h-full flex-col bg-background text-foreground;
+    }
 
-.tab {
-    flex: 1;
-    padding: 8px 0;
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-}
+    /* --- the toolbar --- */
 
-.tab.active {
-    border-bottom-color: var(--accent);
-}
+    .toolbar {
+        @apply relative z-10 flex h-12 shrink-0 items-center gap-1 border-b border-border/60 bg-card/90 px-3 shadow-sm;
+    }
 
-.panel {
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 10px 20px;
-}
+    .toolbar .title {
+        @apply mr-2 text-sm font-semibold whitespace-nowrap text-foreground;
+    }
 
-.section h3 {
-    margin: 14px 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-}
+    .toolbar .project {
+        @apply flex items-center gap-1 border-l border-border/60 pl-3;
+    }
 
-.row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 26px;
-}
+    .toolbar .scene-name {
+        @apply max-w-56 truncate px-1 text-sm font-medium;
+    }
 
-.row-label {
-    flex: 0 0 104px;
-    color: var(--muted);
-}
+    .toolbar-gap {
+        @apply mx-2 h-5 w-px bg-border/60;
+    }
 
-.row-value {
-    display: flex;
-    flex: 1;
-    gap: 4px;
-    align-items: center;
-    min-width: 0;
-}
+    .spacer {
+        @apply flex-1;
+    }
 
-.row-value input[type='range'] {
-    flex: 1;
-    min-width: 0;
-    accent-color: var(--accent);
-}
+    .mode-tools {
+        @apply flex items-center gap-2;
+    }
 
-input.number {
-    width: 58px;
-    min-width: 0;
-    flex: 1;
-    max-width: 72px;
-    padding: 2px 4px;
-    background: #15161a;
-    border: 1px solid var(--line);
-    border-radius: 3px;
-}
+    .tool {
+        @apply h-7 text-muted-foreground;
+    }
 
-input.text,
-select {
-    flex: 1;
-    padding: 2px 4px;
-    background: #15161a;
-    border: 1px solid var(--line);
-    border-radius: 3px;
-}
+    .tool.active {
+        @apply bg-background text-foreground shadow-sm hover:bg-background;
+    }
 
-input[type='color'] {
-    width: 40px;
-    height: 22px;
-    padding: 0;
-    background: none;
-    border: 1px solid var(--line);
-}
+    .play-bar {
+        @apply justify-center gap-4;
+    }
 
-.list {
-    display: flex;
-    flex-direction: column;
-    margin-bottom: 6px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-}
+    .status {
+        @apply flex max-w-80 items-center gap-1.5 truncate text-xs text-muted-foreground;
+    }
 
-.list-item {
-    display: flex;
-    gap: 8px;
-    justify-content: space-between;
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: 0;
-}
+    .status::before {
+        @apply size-2 shrink-0 rounded-full bg-emerald-500 content-[''];
+    }
 
-.list-item.selected {
-    background: #33363d;
-}
+    .status.invalid {
+        @apply text-destructive;
+    }
 
-.muted {
-    color: var(--muted);
-}
+    .status.invalid::before {
+        @apply bg-destructive;
+    }
 
-.badge {
-    padding: 0 6px;
-    font-size: 11px;
-    color: var(--bg);
-    background: var(--accent);
-    border-radius: 8px;
-}
+    .message {
+        @apply flex shrink-0 items-center gap-3 border-b border-border/60 bg-muted/70 px-4 py-2 text-sm;
+    }
 
-.empty {
-    color: var(--muted);
-}
+    /* --- the workspace: outliner, stage, inspector --- */
 
-.toolbar-gap {
-    width: 12px;
-}
+    .workspace {
+        @apply flex min-h-0 flex-1 overflow-hidden;
+    }
 
-.recent-select {
-    flex: 0 0 auto;
-    width: 120px;
-}
+    .stage {
+        @apply relative min-w-0 flex-1 bg-background;
+    }
 
-.outliner {
-    display: flex;
-    flex-direction: column;
-    width: 240px;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
-}
+    .viewer-view,
+    .viewer-container {
+        @apply absolute inset-0;
+    }
 
-.outliner-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 10px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-    border-bottom: 1px solid var(--line);
-}
+    .viewer-error {
+        @apply absolute top-3 left-3 rounded-md border border-destructive/40 bg-destructive/15 px-3 py-2 text-sm text-destructive;
+    }
 
-.outliner-header button {
-    padding: 1px 8px;
-    text-transform: none;
-    letter-spacing: 0;
-}
+    .outliner {
+        @apply flex w-64 shrink-0 flex-col border-r border-border/70 bg-card/90;
+    }
 
-.tree {
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 0;
-}
+    .outliner-header {
+        @apply flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-3;
+    }
 
-.tree-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding-top: 3px;
-    padding-bottom: 3px;
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: 0;
-}
+    .outliner-header > span {
+        @apply flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    }
 
-.tree-row:hover {
-    background: #272a30;
-}
+    .tree {
+        @apply flex-1 overflow-y-auto p-1.5;
+    }
 
-.tree-row.selected {
-    background: #33363d;
-}
+    .tree-row {
+        @apply flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-sm text-foreground/90 outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50;
+    }
 
-.tree-label {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+    .tree-row.selected {
+        @apply bg-primary/15 text-foreground hover:bg-primary/20;
+    }
 
-.tree-kind {
-    width: 10px;
-    color: var(--muted);
-}
+    /* where a dragged row would go: above, below, or into this one; or the top level */
+    .tree-row.drop-before {
+        @apply shadow-[inset_0_2px_0_var(--color-primary)];
+    }
 
-.tree-kind-camera {
-    color: #6cf;
-}
+    .tree-row.drop-after {
+        @apply shadow-[inset_0_-2px_0_var(--color-primary)];
+    }
 
-.tree-kind-splat {
-    color: var(--accent);
-}
+    .tree-row.drop-into {
+        @apply bg-primary/25 ring-1 ring-primary/60 ring-inset;
+    }
 
-.welcome-actions {
-    display: flex;
-    gap: 8px;
-}
+    .tree.drop-top {
+        @apply bg-primary/5 shadow-[inset_0_-2px_0_var(--color-primary)];
+    }
 
-.recent {
-    display: flex;
-    flex-direction: column;
-    width: 360px;
-    margin-top: 24px;
-}
+    .tree-label {
+        @apply min-w-0 flex-1 truncate;
+    }
 
-.recent h3 {
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
+    .tree-kind {
+        @apply flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5;
+    }
 
-.recent-item {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 10px;
-    margin-bottom: 4px;
-    text-align: left;
-}
+    .badge {
+        @apply rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-primary uppercase;
+    }
 
-.mode-tools {
-    display: flex;
-    gap: 4px;
-}
+    .inspector {
+        @apply flex w-80 shrink-0 flex-col overflow-hidden border-l border-border/70 bg-card/90;
+    }
 
-.tool.active {
-    border-color: var(--accent);
-}
+    .panel {
+        @apply flex-1 space-y-5 overflow-y-auto p-3;
+    }
 
-.play {
-    min-width: 76px;
-    background: #1d3a26;
-}
+    .muted {
+        @apply text-muted-foreground;
+    }
 
-.play.playing {
-    background: #4a2323;
-}
+    /* --- the start screen --- */
 
-/* a playing experience is outlined, so it reads as not the editor */
-.viewer-view.playing {
-    outline: 2px solid #3d8a55;
-    outline-offset: -2px;
-}
+    .welcome {
+        @apply mx-auto flex h-full max-w-2xl flex-col justify-center gap-4 overflow-y-auto p-10;
+    }
 
-.inspector-fields {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    /* a fieldset is at least as wide as its content otherwise, and pushes the window wider */
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: none;
-}
+    .welcome h1 {
+        @apply text-2xl font-semibold;
+    }
 
-.toolbar .project {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-left: 10px;
-    border-left: 1px solid var(--line);
-}
+    .welcome p {
+        @apply text-muted-foreground;
+    }
 
-.toolbar .project .scene-name {
-    color: var(--text);
-}
+    .welcome-actions {
+        @apply flex flex-wrap gap-2;
+    }
 
-.dialog-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgb(0 0 0 / 50%);
-}
+    .unfinished {
+        @apply flex items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-2;
+    }
 
-.dialog {
-    width: 380px;
-    padding: 18px 20px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    box-shadow: 0 8px 32px rgb(0 0 0 / 50%);
-}
+    .unfinished > span {
+        @apply flex-1;
+    }
 
-.dialog h2 {
-    margin: 0 0 6px;
-    font-size: 15px;
-}
+    .recent {
+        @apply mt-4 space-y-1;
+    }
 
-.dialog p {
-    margin: 0 0 12px;
-}
+    .recent h3 {
+        @apply mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    }
 
-.dialog-error {
-    color: #f77;
-}
+    .recent-item {
+        @apply flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-accent/60;
+    }
 
-.dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 16px;
-}
+    /* --- dialogs --- */
 
-button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-}
+    .dialog-backdrop {
+        @apply fixed inset-0 z-50 flex items-center justify-center bg-black/50;
+    }
 
-.discard-files {
-    margin: 0 0 12px;
-    padding-left: 18px;
-}
+    .dialog {
+        @apply w-full max-w-lg space-y-3 rounded-lg border border-border bg-background p-6 shadow-lg;
+    }
 
-.new-dialog {
-    width: 460px;
-}
+    .dialog h2 {
+        @apply text-lg font-semibold;
+    }
 
-.new-step {
-    display: grid;
-    grid-template-columns: 56px 1fr auto;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-}
+    .dialog-error {
+        @apply text-sm text-destructive;
+    }
 
-.new-label {
-    color: var(--muted);
-}
+    .dialog-note {
+        @apply rounded-md border border-border bg-muted/40 px-3 py-2 text-sm;
+    }
 
-.new-value {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+    .dialog-actions {
+        @apply flex justify-end gap-2 pt-2;
+    }
 
-.dialog p.new-hint {
-    margin: 4px 0 0 66px;
-    font-size: 12px;
-}
+    .discard-files {
+        @apply list-disc space-y-0.5 pl-5;
+    }
 
-.dialog p.dialog-note {
-    margin: 8px 0 0 66px;
-}
+    .new-step {
+        @apply flex items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-2;
+    }
 
-.dialog-note button.link {
-    margin-left: 4px;
-}
+    .new-label {
+        @apply w-16 shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    }
 
-/* files dragged over the window: what a drop will do. It takes no pointer events, so the drag's
-   enter and leave events keep coming from the page under it */
-.drop-hint {
-    position: fixed;
-    inset: 8px;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px dashed var(--accent);
-    border-radius: 8px;
-    background: rgb(0 0 0 / 45%);
-    font-size: 16px;
-    pointer-events: none;
-}
+    .new-value {
+        @apply min-w-0 flex-1 truncate;
+    }
 
-.drop-hint.refused {
-    border-color: var(--muted);
-    color: var(--muted);
-}
+    .new-hint {
+        @apply text-xs;
+    }
 
-/* the start screen's unfinished conversions */
-.unfinished {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 520px;
-    margin-top: 16px;
-    padding: 8px 12px;
-    border: 1px solid #a37a1f;
-    border-radius: 6px;
-    color: var(--fg, #ddd);
-}
+    .import-dialog {
+        @apply max-w-xl;
+    }
 
-.unfinished > span {
-    flex: 1;
-}
+    .import-row {
+        @apply space-y-2 rounded-md border border-border bg-muted/40 p-3;
+    }
 
-/* Convert: files, what each becomes, and one at a time running */
-.convert {
-    max-width: 760px;
-    height: 100%;
-    margin: 0 auto;
-    padding: 24px;
-    overflow-y: auto;
-}
+    .drop-hint {
+        @apply pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-lg font-medium;
+    }
 
-.convert h1 {
-    margin: 0 0 16px;
-    font-size: 20px;
-}
+    .drop-hint.refused {
+        @apply border-destructive bg-destructive/10 text-destructive;
+    }
 
-.convert-drop {
-    padding: 40px 24px;
-    border: 2px dashed var(--line);
-    border-radius: 8px;
-    text-align: center;
-}
+    /* --- converting --- */
 
-.convert-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
+    .convert {
+        @apply mx-auto h-full w-full max-w-3xl space-y-4 overflow-y-auto p-8;
+    }
 
-.convert-item {
-    padding: 10px 12px;
-    margin-bottom: 8px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-}
+    .convert h1 {
+        @apply text-xl font-semibold;
+    }
 
-.convert-item.running {
-    border-color: var(--accent);
-}
+    .convert-return {
+        @apply text-muted-foreground;
+    }
 
-.convert-line {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 26px;
-}
+    .convert-drop {
+        @apply space-y-2 rounded-lg border-2 border-dashed border-border p-10 text-center;
+    }
 
-.convert-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+    .convert-list {
+        @apply m-0 list-none space-y-2 p-0;
+    }
 
-.convert-activity {
-    flex: 1;
-}
+    .convert-item {
+        @apply space-y-2 rounded-md border border-border bg-card/90 p-3;
+    }
 
-.convert-buttons {
-    display: flex;
-    gap: 8px;
-    margin-left: auto;
-}
+    .convert-item.running {
+        @apply border-primary/50;
+    }
 
-.convert-kinds {
-    display: flex;
-    gap: 16px;
-    margin-top: 6px;
-}
+    .convert-line {
+        @apply flex items-center gap-3;
+    }
 
-.convert-kinds label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
+    .convert-name {
+        @apply min-w-0 truncate font-medium;
+    }
 
-.convert-progress {
-    width: 100%;
-    height: 8px;
-    margin: 8px 0 4px;
-    accent-color: var(--accent);
-}
+    .convert-activity {
+        @apply text-sm;
+    }
 
-.convert-error {
-    flex: 1;
-    color: #f77;
-}
+    .convert-buttons {
+        @apply ml-auto flex shrink-0 gap-2;
+    }
 
-.convert-footer {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-}
+    .convert-kinds {
+        @apply flex gap-4;
+    }
 
-.convert-footer .spacer {
-    flex: 1;
-}
+    .convert-kinds label {
+        @apply flex cursor-pointer items-center gap-1.5;
+    }
 
-.convert-hint {
-    margin-top: 8px;
-    font-size: 12px;
-}
+    .convert-progress {
+        @apply h-2 w-full overflow-hidden rounded-full accent-primary;
+    }
 
-/* the import dialog: a row per file, and what it becomes */
-.import-dialog {
-    width: 520px;
-}
+    .convert-error {
+        @apply flex-1 text-destructive;
+    }
 
-.import-row {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-}
+    .convert-footer {
+        @apply flex items-center gap-3 rounded-md border border-border bg-card/90 p-3;
+    }
 
-.convert-return {
-    margin: -8px 0 16px;
-    color: var(--muted);
+    .convert-hint {
+        @apply text-xs;
+    }
 }

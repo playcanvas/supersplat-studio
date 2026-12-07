@@ -1,9 +1,11 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+import { Crosshair, Eye, Lock, Trash2, Video } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { NumberField, Row, Section, Select, Slider, Toggle, Vec3Field } from '../ui/fields';
+import { Button } from '../ui/button';
+import { NumberField, Row, Section, Select, Slider, TextField, Toggle, Vec3Field } from '../ui/fields';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -63,20 +65,12 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
 
     return (
         <>
-            <Section title={camera.name ?? `Camera ${index}`}>
-                <Row label="Name">
-                    <input
-                        className="text"
-                        value={camera.name ?? ''}
-                        placeholder={`Camera ${index}`}
-                        onChange={(e) => edit(cp('name'), e.target.value || undefined)}
-                    />
-                </Row>
-                <Select
-                    label="Node"
-                    value={String(camera.node)}
-                    options={doc.nodes.map((n, i) => ({ value: String(i), label: n.name ?? `Node ${i}` }))}
-                    onChange={(v) => edit(cp('node'), Number(v))}
+            <Section title={camera.name ?? `Camera ${index}`} icon={<Video />}>
+                <TextField
+                    label="Name"
+                    value={camera.name ?? ''}
+                    placeholder={`Camera ${index}`}
+                    onChange={(v) => edit(cp('name'), v || undefined)}
                 />
                 <Vec3Field label="Position" value={camera.position} onChange={(v) => edit(cp('position'), v)} />
                 <Vec3Field label="Look at" value={camera.lookAt} onChange={(v) => edit(cp('lookAt'), v)} />
@@ -89,8 +83,9 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     onChange={(v) => edit(cp('fov'), v)}
                 />
                 <Row label="">
-                    <button
-                        type="button"
+                    <Button
+                        size="sm"
+                        variant="outline"
                         disabled={!loaded}
                         title="Set the position, look-at point and fov from the current view"
                         onClick={() => {
@@ -100,11 +95,13 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                             edit(cp(), { ...camera, ...pose, fov: Math.round(pose.fov * 100) / 100 });
                         }}
                     >
+                        <Crosshair />
                         Set from view
-                    </button>
-                    <button type="button" disabled={!loaded} onClick={onGoTo}>
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={!loaded} onClick={onGoTo}>
+                        <Eye />
                         Go to camera
-                    </button>
+                    </Button>
                 </Row>
                 <Toggle
                     label="Start camera"
@@ -114,13 +111,14 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     }}
                 />
                 <Row label="">
-                    <button type="button" onClick={onDelete}>
+                    <Button size="sm" variant="outline" className="text-destructive" onClick={onDelete}>
+                        <Trash2 />
                         Delete camera
-                    </button>
+                    </Button>
                 </Row>
             </Section>
 
-            <Section title="Constraints">
+            <Section title="Constraints" icon={<Lock />}>
                 {MODES.map((mode) => (
                     <Toggle
                         key={mode}

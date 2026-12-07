@@ -6,6 +6,7 @@ import type { InputInfo } from '../convert/streamed-sog/job-persistence';
 import { isStreamedSogInput } from '../convert/streamed-sog/plan';
 import { formatBytes, formatCount } from '../convert/streamed-sog/progress-model';
 import { splatFormat } from '../scene/new';
+import { Button } from '../ui/button';
 
 type ImportChoice = 'asis' | ConvertKind;
 
@@ -56,7 +57,9 @@ const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps)
                     if (cancelled) return;
                     setInfos((list) => list.map((v, j) => (j === i ? info : v)));
                     if (firstChoice(file.name) !== 'asis') {
-                        setChoices((list) => list.map((c, j) => (j === i && !touched.current[j] ? defaultKind(file.name, info) : c)));
+                        setChoices((list) =>
+                            list.map((c, j) => (j === i && !touched.current[j] ? defaultKind(file.name, info) : c))
+                        );
                     }
                 },
                 () => undefined
@@ -126,17 +129,17 @@ const ImportDialog = ({ files, project, onImport, onCancel }: ImportDialogProps)
                     </p>
                 )}
                 <div className="dialog-actions">
-                    <button type="button" onClick={onCancel}>
+                    <Button size="sm" variant="outline" onClick={onCancel}>
                         Cancel
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        size="sm"
                         className="primary"
                         disabled={usable.length === 0}
                         onClick={() => onImport(usable.map((f, i) => ({ ...f, choice: choices[i] })))}
                     >
                         {converting ? 'Close and convert' : 'Import'}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

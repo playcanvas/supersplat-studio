@@ -1,4 +1,5 @@
 import type { ExperienceSettingsV3, Rendering } from '@playcanvas/supersplat-viewer/settings';
+import { Aperture, CloudFog, Focus, Monitor, Palette, Rainbow, Sun } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
 import { ColorField, Section, Select, Slider, Toggle } from '../ui/fields';
@@ -26,7 +27,7 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
 
     return (
         <>
-            <Section title="Rendering">
+            <Section title="Rendering" icon={<Monitor />}>
                 <Select
                     label="Tonemapping"
                     value={rendering.tonemapping}
@@ -40,12 +41,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 />
             </Section>
 
-            <Section title="Fog">
-                <Toggle
-                    label="Enabled"
-                    value={!!rendering.fog}
-                    onChange={(v) => edit(p('fog'), v ? DEFAULT_FOG : undefined)}
-                />
+            <Section
+                title="Fog"
+                icon={<CloudFog />}
+                enabled={!!rendering.fog}
+                onEnabledChange={(v) => edit(p('fog'), v ? DEFAULT_FOG : undefined)}
+            >
                 {rendering.fog && (
                     <>
                         <ColorField
@@ -65,12 +66,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 )}
             </Section>
 
-            <Section title="Sharpness">
-                <Toggle
-                    label="Enabled"
-                    value={fx.sharpness.enabled}
-                    onChange={(v) => edit(fxp('sharpness', 'enabled'), v)}
-                />
+            <Section
+                title="Sharpness"
+                icon={<Focus />}
+                enabled={fx.sharpness.enabled}
+                onEnabledChange={(v) => edit(fxp('sharpness', 'enabled'), v)}
+            >
                 <Slider
                     label="Amount"
                     value={fx.sharpness.amount}
@@ -80,8 +81,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 />
             </Section>
 
-            <Section title="Bloom">
-                <Toggle label="Enabled" value={fx.bloom.enabled} onChange={(v) => edit(fxp('bloom', 'enabled'), v)} />
+            <Section
+                title="Bloom"
+                icon={<Sun />}
+                enabled={fx.bloom.enabled}
+                onEnabledChange={(v) => edit(fxp('bloom', 'enabled'), v)}
+            >
                 <Slider
                     label="Intensity"
                     value={fx.bloom.intensity}
@@ -99,12 +104,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 />
             </Section>
 
-            <Section title="Grading">
-                <Toggle
-                    label="Enabled"
-                    value={fx.grading.enabled}
-                    onChange={(v) => edit(fxp('grading', 'enabled'), v)}
-                />
+            <Section
+                title="Grading"
+                icon={<Palette />}
+                enabled={fx.grading.enabled}
+                onEnabledChange={(v) => edit(fxp('grading', 'enabled'), v)}
+            >
                 <Slider
                     label="Brightness"
                     value={fx.grading.brightness}
@@ -129,12 +134,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 <ColorField label="Tint" value={fx.grading.tint} onChange={(v) => edit(fxp('grading', 'tint'), v)} />
             </Section>
 
-            <Section title="Vignette">
-                <Toggle
-                    label="Enabled"
-                    value={fx.vignette.enabled}
-                    onChange={(v) => edit(fxp('vignette', 'enabled'), v)}
-                />
+            <Section
+                title="Vignette"
+                icon={<Aperture />}
+                enabled={fx.vignette.enabled}
+                onEnabledChange={(v) => edit(fxp('vignette', 'enabled'), v)}
+            >
                 <Slider
                     label="Intensity"
                     value={fx.vignette.intensity}
@@ -165,12 +170,12 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                 />
             </Section>
 
-            <Section title="Fringing">
-                <Toggle
-                    label="Enabled"
-                    value={fx.fringing.enabled}
-                    onChange={(v) => edit(fxp('fringing', 'enabled'), v)}
-                />
+            <Section
+                title="Fringing"
+                icon={<Rainbow />}
+                enabled={fx.fringing.enabled}
+                onEnabledChange={(v) => edit(fxp('fringing', 'enabled'), v)}
+            >
                 <Slider
                     label="Intensity"
                     value={fx.fringing.intensity}
