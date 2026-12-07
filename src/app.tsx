@@ -4,9 +4,13 @@ import type { ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-v
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { ACCEPTED, discardConversion, queue, unfinishedConversions } from './convert/queue';
+import type { ConvertItem } from './convert/queue';
+import type { SavedJob } from './convert/streamed-sog/job-persistence';
 import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
+import { ConvertScreen } from './panels/convert-screen';
 import { ElementInspector } from './panels/element-inspector';
 import { LookPanel } from './panels/look-panel';
 import { NewExperienceDialog } from './panels/new-experience-dialog';
@@ -77,8 +81,13 @@ const App = () => {
     const [recent, setRecent] = useState<RecentFolder[]>([]);
     // asking whether to save before closing a project with unsaved changes
     const [closing, setClosing] = useState(false);
-    // the New experience dialog is open
-    const [creating, setCreating] = useState(false);
+    // the New experience dialog is open, with a splat chosen already when it comes from a conversion
+    const [creating, setCreating] = useState<false | { splat?: FileSystemFileHandle }>(false);
+    // converting files, the third place beside the start screen and a project
+    const [converting, setConverting] = useState(false);
+    const convertState = useSyncExternalStore(queue.subscribe, queue.getState);
+    // streamed SOGs left unfinished, which the start screen offers to resume
+    const [unfinished, setUnfinished] = useState<SavedJob[]>([]);
 
     const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
 
@@ -138,17 +147,74 @@ const App = () => {
 
     const onNew = () => {
         setMessage(null);
-        setCreating(true);
+        setCreating({});
+    };
+
+    // the start screen lists unfinished conversions whenever it shows
+    const onStart = !opened && !converting;
+    useEffect(() => {
+        if (!onStart) return;
+        let cancelled = false;
+        unfinishedConversions().then(
+            (jobs) => {
+                if (!cancelled) setUnfinished(jobs);
+            },
+            () => undefined
+        );
+        return () => {
+            cancelled = true;
+        };
+    }, [onStart]);
+
+    // an unfinished conversion carries on in Convert, once its folder and source may be used again
+    const onResumeConversion = async (saved: SavedJob) => {
+        try {
+            const folderOk = await requestAccess(saved.workingDir);
+            const inputOk = !saved.input || (await saved.input.requestPermission({ mode: 'read' })) === 'granted';
+            if (!folderOk || !inputOk) {
+                setMessage(`Studio needs permission to carry on converting ${saved.snapshot.input.name}`);
+                return;
+            }
+            setMessage(null);
+            setConverting(true);
+            void queue.resume(saved).catch(fail);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    const onDiscardConversion = async (saved: SavedJob) => {
+        await discardConversion(saved);
+        setUnfinished((jobs) => jobs.filter((job) => job.snapshot.id !== saved.snapshot.id));
+    };
+
+    // a finished conversion becomes an experience: a streamed SOG's folder is one already; a SOG
+    // goes to the New experience dialog, chosen
+    const onMakeExperience = async (item: ConvertItem) => {
+        if (!item.result || !item.folder) return;
+        try {
+            if (item.kind === 'streamed') {
+                const dir = await item.folder.getDirectoryHandle(item.result.name);
+                setConverting(false);
+                open(await createExperience(dir, null));
+            } else {
+                setCreating({ splat: await item.folder.getFileHandle(item.result.path) });
+            }
+        } catch (err) {
+            fail(err);
+        }
     };
 
     const onCreated = (created: OpenScene) => {
         setCreating(false);
+        setConverting(false);
         open(created);
     };
 
     // the folder chosen for a new experience holds one already
     const onOpenExisting = async (handle: FileSystemDirectoryHandle) => {
         setCreating(false);
+        setConverting(false);
         try {
             open(await openFolder(handle));
         } catch (err) {
@@ -291,7 +357,9 @@ const App = () => {
 
     // Splat files dropped on the window add to the open project. While files are dragged over it,
     // a hint says they will be added, or why they can't be
-    const dropRefusal = !opened
+    const dropRefusal = converting
+        ? null
+        : !opened
         ? 'Open a project to add splats to it'
         : opened.source.kind !== 'folder'
           ? 'Only a project opened from a folder can add splats'
@@ -299,9 +367,25 @@ const App = () => {
             ? 'Stop playing to add splats'
             : null;
     const [dragging, setDragging] = useState(false);
-    const drop = useRef({ refusal: dropRefusal, add: addSplatFiles });
+    // dropped files go to the project, or to Convert, which keeps their handles so a streamed SOG
+    // can resume after a reload
+    const addDropped = async (dropped: { file: File; handle: Promise<FileSystemHandle | null> | null }[]) => {
+        if (!converting) {
+            await addSplatFiles(dropped.map((d) => d.file));
+            return;
+        }
+        const files = await Promise.all(
+            dropped.map(async ({ file, handle }) => {
+                const h = await handle?.catch(() => null);
+                return { file, handle: h?.kind === 'file' ? (h as FileSystemFileHandle) : null };
+            })
+        );
+        const skipped = queue.add(files);
+        if (skipped.length) setMessage(`Studio can't convert ${skipped.join(', ')}: only ${ACCEPTED} files`);
+    };
+    const drop = useRef({ refusal: dropRefusal, add: addDropped });
     useEffect(() => {
-        drop.current = { refusal: dropRefusal, add: addSplatFiles };
+        drop.current = { refusal: dropRefusal, add: addDropped };
     });
     useEffect(() => {
         let depth = 0;
@@ -332,8 +416,15 @@ const App = () => {
                 setMessage(refusal);
                 return;
             }
-            // read now: the list empties once the event is over
-            void add([...e.dataTransfer!.files]);
+            // read now, handles included: the list empties once the event is over
+            const items = [...e.dataTransfer!.items].filter((item) => item.kind === 'file') as (DataTransferItem & {
+                getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
+            })[];
+            const dropped = items.flatMap((item) => {
+                const file = item.getAsFile();
+                return file ? [{ file, handle: item.getAsFileSystemHandle?.() ?? null }] : [];
+            });
+            void add(dropped);
         };
         window.addEventListener('dragenter', onEnter);
         window.addEventListener('dragleave', onLeave);
@@ -543,11 +634,29 @@ const App = () => {
         <div className="studio">
             {dragging && (
                 <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
-                    {dropRefusal ?? 'Drop to add splats: .ply, .sog, .spz or .lcc2'}
+                    {dropRefusal ??
+                        (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to add splats: .ply, .sog, .spz or .lcc2')}
                 </div>
             )}
             <header className="toolbar">
                 <span className="title">SuperSplat Studio</span>
+                {converting && (
+                    <span className="project">
+                        <span className="scene-name">Convert</span>
+                        <button
+                            type="button"
+                            disabled={convertState.running}
+                            title={
+                                convertState.running
+                                    ? 'Pause or cancel the conversion first'
+                                    : 'Back to the start screen'
+                            }
+                            onClick={() => setConverting(false)}
+                        >
+                            Back
+                        </button>
+                    </span>
+                )}
                 {opened && (
                     <span className="project">
                         <span className="scene-name">
@@ -618,7 +727,12 @@ const App = () => {
             </header>
 
             {creating && (
-                <NewExperienceDialog onCreate={onCreated} onOpenExisting={onOpenExisting} onCancel={onCancelNew} />
+                <NewExperienceDialog
+                    onCreate={onCreated}
+                    onOpenExisting={onOpenExisting}
+                    onCancel={onCancelNew}
+                    initialSplat={creating.splat}
+                />
             )}
 
             {closing && opened && (
@@ -675,7 +789,9 @@ const App = () => {
                 )}
 
                 <div className="stage">
-                    {opened && doc ? (
+                    {converting ? (
+                        <ConvertScreen onMakeExperience={onMakeExperience} onError={setMessage} />
+                    ) : opened && doc ? (
                         <ViewerView
                             source={opened.source}
                             initial={opened.document}
@@ -701,7 +817,30 @@ const App = () => {
                                 <button type="button" onClick={onNew}>
                                     New experience…
                                 </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setMessage(null);
+                                        setConverting(true);
+                                    }}
+                                >
+                                    Convert files…
+                                </button>
                             </div>
+                            {unfinished.map((saved) => (
+                                <div key={saved.snapshot.id} className="unfinished">
+                                    <span>
+                                        {`Unfinished conversion: ${saved.snapshot.input.name} → streamed SOG`}
+                                        <span className="muted">{` in ${saved.workingDir.name}`}</span>
+                                    </span>
+                                    <button type="button" onClick={() => onResumeConversion(saved)}>
+                                        Resume
+                                    </button>
+                                    <button type="button" className="link" onClick={() => onDiscardConversion(saved)}>
+                                        Discard
+                                    </button>
+                                </div>
+                            ))}
                             {recent.length > 0 && (
                                 <div className="recent">
                                     <h3>Recent</h3>

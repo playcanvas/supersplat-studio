@@ -525,3 +525,122 @@ button.primary {
     border-color: var(--muted);
     color: var(--muted);
 }
+
+/* the start screen's unfinished conversions */
+.unfinished {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 520px;
+    margin-top: 16px;
+    padding: 8px 12px;
+    border: 1px solid #a37a1f;
+    border-radius: 6px;
+    color: var(--fg, #ddd);
+}
+
+.unfinished > span {
+    flex: 1;
+}
+
+/* Convert: files, what each becomes, and one at a time running */
+.convert {
+    max-width: 760px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 24px;
+    overflow-y: auto;
+}
+
+.convert h1 {
+    margin: 0 0 16px;
+    font-size: 20px;
+}
+
+.convert-drop {
+    padding: 40px 24px;
+    border: 2px dashed var(--line);
+    border-radius: 8px;
+    text-align: center;
+}
+
+.convert-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.convert-item {
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.convert-item.running {
+    border-color: var(--accent);
+}
+
+.convert-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 26px;
+}
+
+.convert-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.convert-activity {
+    flex: 1;
+}
+
+.convert-buttons {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.convert-kinds {
+    display: flex;
+    gap: 16px;
+    margin-top: 6px;
+}
+
+.convert-kinds label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.convert-progress {
+    width: 100%;
+    height: 8px;
+    margin: 8px 0 4px;
+    accent-color: var(--accent);
+}
+
+.convert-error {
+    flex: 1;
+    color: #f77;
+}
+
+.convert-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.convert-footer .spacer {
+    flex: 1;
+}
+
+.convert-hint {
+    margin-top: 8px;
+    font-size: 12px;
+}

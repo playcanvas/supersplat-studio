@@ -9,6 +9,8 @@ type NewExperienceDialogProps = {
     /** The chosen folder is an experience already: open it instead. */
     onOpenExisting: (folder: FileSystemDirectoryHandle) => void;
     onCancel: () => void;
+    /** A splat chosen already, as from a finished conversion. */
+    initialSplat?: FileSystemFileHandle;
 };
 
 const aborted = (err: unknown) => (err as Error).name === 'AbortError';
@@ -17,8 +19,8 @@ const aborted = (err: unknown) => (err as Error).name === 'AbortError';
  * Starts a new experience from a splat and a folder to keep it in. A splat file is copied into
  * the folder; a folder that has a splat already can use its own.
  */
-const NewExperienceDialog = ({ onCreate, onOpenExisting, onCancel }: NewExperienceDialogProps) => {
-    const [splat, setSplat] = useState<FileSystemFileHandle | null>(null);
+const NewExperienceDialog = ({ onCreate, onOpenExisting, onCancel, initialSplat }: NewExperienceDialogProps) => {
+    const [splat, setSplat] = useState<FileSystemFileHandle | null>(initialSplat ?? null);
     const [folder, setFolder] = useState<FileSystemDirectoryHandle | null>(null);
     const [contents, setContents] = useState<FolderContents | null>(null);
     const [busy, setBusy] = useState(false);
