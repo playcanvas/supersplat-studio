@@ -25,6 +25,7 @@
     "type:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@playcanvas/splat-transform": "3.13.1",
     "@playcanvas/supersplat-viewer": "file:../supersplat-viewer-v3",
     "playcanvas": "2.24.3",
     "react": "19.3.1",
