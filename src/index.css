@@ -644,3 +644,18 @@ button.primary {
     margin-top: 8px;
     font-size: 12px;
 }
+
+/* the import dialog: a row per file, and what it becomes */
+.import-dialog {
+    width: 520px;
+}
+
+.import-row {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.convert-return {
+    margin: -8px 0 16px;
+    color: var(--muted);
+}

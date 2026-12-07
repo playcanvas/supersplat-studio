@@ -53,6 +53,29 @@ const pickSplat = async (): Promise<FileSystemFileHandle | null> => {
     }
 };
 
+/**
+ * Asks for splat files to import into a project: what can be used as is, and what can be
+ * converted.
+ *
+ * @returns The files, none if the user cancelled.
+ */
+const pickSplats = async (): Promise<FileSystemFileHandle[]> => {
+    try {
+        return await window.showOpenFilePicker({
+            multiple: true,
+            types: [
+                {
+                    description: 'Gaussian splats',
+                    accept: { 'application/octet-stream': ['.ply', '.sog', '.spz', '.lcc2', '.splat', '.ksplat'] }
+                }
+            ]
+        });
+    } catch (err) {
+        if ((err as Error).name === 'AbortError') return [];
+        throw err;
+    }
+};
+
 // the format of a splat file the picker offers, by its extension
 const SPLAT_FORMATS: Record<string, GsplatFormat> = { ply: 'ply', sog: 'sog', spz: 'spz', lcc2: 'lcc2' };
 
@@ -133,4 +156,4 @@ const createExperience = async (
 };
 
 export type { FolderContents };
-export { copyIn, createExperience, inspectFolder, pickSplat, splatFormat };
+export { copyIn, createExperience, inspectFolder, pickSplat, pickSplats, splatFormat };

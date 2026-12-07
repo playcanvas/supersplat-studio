@@ -1,6 +1,6 @@
 # Importing and converting splats: layout and flow
 
-Status: layout agreed (2026-12-07), with the decisions at the end. Built: "use as is" (+ Splat and dropping files, which copy a file into the project), and the Convert screen on its own (from the start screen, with resume there). Not built yet: the import dialog that hands a project's files to Convert and reopens the project.
+Status: layout agreed (2026-12-07), with the decisions at the end. Built: the import dialog (+ Splat and dropping files on a project), the Convert screen (from the start screen, or handed a project's files), and resume on the start screen. One change from the layout below: in an import with conversions, files used as is are copied in straight away but added when the project reopens, so the project closes saved.
 
 ## The problem
 

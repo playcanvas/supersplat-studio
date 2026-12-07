@@ -58,6 +58,9 @@ const STREAMED_ABOVE = 2_000_000;
 
 const ACCEPTED = 'PLY, SOG, SPZ, SPLAT or KSPLAT';
 
+/** What a file becomes by default, from its header: a large one, a streamed SOG. */
+const defaultKind = (info: InputInfo): ConvertKind => (info.count > STREAMED_ABOVE ? 'streamed' : 'sog');
+
 let codecReady: Promise<void> | null = null;
 
 // A file's header: gaussians and SH bands, without decoding the body
@@ -130,7 +133,9 @@ class ConvertQueue {
 
     subscribe = (listener: () => void) => {
         this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
     };
 
     getState = () => this.state;
@@ -149,27 +154,38 @@ class ConvertQueue {
     }
 
     /**
-     * Files to convert, each defaulting to SOG or, when large, streamed SOG once its header is read.
+     * Files to convert. Each defaults to SOG or, when large, streamed SOG once its header is read,
+     * unless it says; a project's files say, and go into its folder.
      *
      * @param files - The files, with their handles where known.
-     * @returns The names of files that can't be converted.
+     * @returns The ids of the items added, and the names of files that can't be converted.
      */
-    add(files: { file: File; handle: FileSystemFileHandle | null }[]) {
+    add(
+        files: {
+            file: File;
+            handle: FileSystemFileHandle | null;
+            kind?: ConvertKind;
+            folder?: FileSystemDirectoryHandle;
+        }[]
+    ) {
         const skipped: string[] = [];
         const added: ConvertItem[] = [];
-        for (const { file, handle } of files) {
+        const chosen = new Set<string>();
+        for (const { file, handle, kind, folder } of files) {
             if (!isStreamedSogInput(file.name)) {
                 skipped.push(file.name);
                 continue;
             }
+            const id = crypto.randomUUID();
+            if (kind) chosen.add(id);
             added.push({
-                id: crypto.randomUUID(),
+                id,
                 file,
                 handle,
                 info: null,
-                kind: 'sog',
+                kind: kind ?? 'sog',
                 status: 'waiting',
-                folder: null,
+                folder: folder ?? null,
                 fraction: null,
                 finishAt: null,
                 activity: 'Waiting',
@@ -182,11 +198,17 @@ class ConvertQueue {
         this.set({ items: [...this.state.items, ...added] });
         for (const item of added) {
             readInfo(item.file).then(
-                (info) => this.update(item.id, { info, kind: info.count > STREAMED_ABOVE ? 'streamed' : 'sog' }),
+                (info) =>
+                    this.update(item.id, chosen.has(item.id) ? { info } : { info, kind: defaultKind(info) }),
                 (err: Error) => this.update(item.id, { status: 'failed', error: `Studio can't read it: ${err.message}` })
             );
         }
-        return skipped;
+        return { ids: added.map((item) => item.id), skipped };
+    }
+
+    /** Takes items off the list, as when their project has taken their results. */
+    removeAll(ids: string[]) {
+        this.set({ items: this.state.items.filter((item) => !ids.includes(item.id) || item.status === 'running') });
     }
 
     setKind(id: string, kind: ConvertKind) {
@@ -217,7 +239,14 @@ class ConvertQueue {
             for (;;) {
                 const next = this.state.items.find((item) => item.status === 'waiting' || item.status === 'paused');
                 if (!next || (next.status === 'waiting' && !(next.folder ?? this.state.folder))) break;
-                if (next.status === 'waiting' && !next.info) break;
+                if (next.status === 'waiting' && !next.info) {
+                    // its header is still being read
+                    await this.until(() => {
+                        const item = this.item(next.id);
+                        return !item || !!item.info || item.status !== 'waiting';
+                    });
+                    continue;
+                }
                 const stopped = await this.run(next.id);
                 if (stopped === 'paused') break;
             }
@@ -280,6 +309,21 @@ class ConvertQueue {
         };
         this.set({ items: [...this.state.items, item] });
         return this.start();
+    }
+
+    // resolves once the state satisfies a test
+    private until(test: () => boolean) {
+        return new Promise<void>((resolve) => {
+            if (test()) {
+                resolve();
+                return;
+            }
+            const off = this.subscribe(() => {
+                if (!test()) return;
+                off();
+                resolve();
+            });
+        });
     }
 
     // the time left shown counts down between progress events
@@ -446,4 +490,4 @@ const discardConversion = async (saved: SavedJob) => {
 const queue = new ConvertQueue();
 
 export type { ConvertItem, ConvertKind, QueueState };
-export { ACCEPTED, discardConversion, queue, unfinishedConversions };
+export { ACCEPTED, defaultKind, discardConversion, queue, readInfo, unfinishedConversions };

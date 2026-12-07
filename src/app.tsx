@@ -5,13 +5,15 @@ import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ACCEPTED, discardConversion, queue, unfinishedConversions } from './convert/queue';
-import type { ConvertItem } from './convert/queue';
+import type { ConvertItem, ConvertKind } from './convert/queue';
 import type { SavedJob } from './convert/streamed-sog/job-persistence';
 import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
 import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
 import { ConvertScreen } from './panels/convert-screen';
 import { ElementInspector } from './panels/element-inspector';
+import { ImportDialog } from './panels/import-dialog';
+import type { ImportChoice, ImportFile } from './panels/import-dialog';
 import { LookPanel } from './panels/look-panel';
 import { NewExperienceDialog } from './panels/new-experience-dialog';
 import { NodeInspector } from './panels/node-inspector';
@@ -19,8 +21,8 @@ import { Outliner } from './panels/outliner';
 import { writeText } from './scene/folder';
 import { openFolder, openUrl } from './scene/load';
 import type { OpenScene } from './scene/load';
-import { copyIn, createExperience, pickSplat, splatFormat } from './scene/new';
-import { addCamera, addNode, addSplat, deleteElement, deleteNode, indexOf, setParent } from './scene/ops';
+import { copyIn, createExperience, pickSplats, splatFormat } from './scene/new';
+import { addCamera, addNode, addSplat, deleteElement, deleteNode, indexOf, makeIds, setParent } from './scene/ops';
 import type { Scene, Selection } from './scene/ops';
 import { addRecent, listRecent, removeRecent, requestAccess } from './scene/recent';
 import type { RecentFolder } from './scene/recent';
@@ -346,14 +348,120 @@ const App = () => {
         }
     };
 
+    // splats coming into the project go through the import dialog: as is, or converted
+    const [importing, setImporting] = useState<ImportFile[] | null>(null);
+    // a project closed to convert its imports, which reopens with the results
+    const [returnTo, setReturnTo] = useState<{
+        handle: FileSystemDirectoryHandle;
+        name: string;
+        /** Files copied in to use as they are, added when it reopens. */
+        asIs: GsplatAsset[];
+        /** The conversions' queue items. */
+        ids: string[];
+    } | null>(null);
+
     const onAddSplat = async () => {
         try {
-            const file = await pickSplat();
-            if (file) await addSplatFiles([file]);
+            const handles = await pickSplats();
+            if (!handles.length) return;
+            setImporting(await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle }))));
         } catch (err) {
             fail(err);
         }
     };
+
+    // The import dialog's choices. All as is: added in place. With conversions: the project is
+    // saved and closed, the files used as they are copied in, and the rest converted into its
+    // folder; it reopens with all of them
+    const onImport = async (choices: (ImportFile & { choice: ImportChoice })[]) => {
+        setImporting(null);
+        const source = opened?.source;
+        if (source?.kind !== 'folder') return;
+        const asIs = choices.filter((c) => c.choice === 'asis');
+        const convert = choices.filter((c) => c.choice !== 'asis');
+        if (!convert.length) {
+            await addSplatFiles(asIs.map((c) => c.handle ?? c.file));
+            return;
+        }
+        if (dirty && !(await onSave())) return;
+        try {
+            const assets: GsplatAsset[] = [];
+            for (const c of asIs) {
+                const url = await copyIn(source.handle, c.handle ?? c.file);
+                assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format: splatFormat(url)! });
+            }
+            const { ids } = queue.add(
+                convert.map((c) => ({
+                    file: c.file,
+                    handle: c.handle,
+                    kind: c.choice as ConvertKind,
+                    folder: source.handle
+                }))
+            );
+            setReturnTo({ handle: source.handle, name: source.name, asIs: assets, ids });
+            closeProject();
+            setConverting(true);
+            void queue.start().catch(fail);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // The project back from converting, with what was imported: the files used as they are and the
+    // conversions that finished, each on a node of its own. One left paused or failed is named, and
+    // stays to resume from the start screen
+    const reopenProject = async () => {
+        const back = returnTo;
+        if (!back) return;
+        setReturnTo(null);
+        const items = queue.getState().items.filter((item) => back.ids.includes(item.id));
+        const results: GsplatAsset[] = items.flatMap((item) =>
+            item.status === 'done' && item.result
+                ? [
+                      {
+                          name: item.result.name,
+                          url: item.result.path,
+                          format: item.kind === 'streamed' ? ('streamed-sog' as const) : ('sog' as const)
+                      }
+                  ]
+                : []
+        );
+        const unfinished = items.filter((item) => item.status !== 'done').map((item) => item.file.name);
+        queue.removeAll(items.filter((item) => item.status !== 'paused').map((item) => item.id));
+        try {
+            const scene = await openFolder(back.handle);
+            const added = [...back.asIs, ...results];
+            let next: Scene = { doc: scene.document, ids: makeIds(scene.document) };
+            for (const asset of added) next = addSplat(next, asset).scene;
+            setConverting(false);
+            open({ ...scene, document: next.doc, unsaved: scene.unsaved || added.length > 0 });
+            const parts = [
+                added.length ? `Added ${added.length} ${added.length === 1 ? 'splat' : 'splats'} to ${back.name}` : '',
+                unfinished.length ? `${unfinished.join(', ')} didn't finish: resume from the start screen, then add with + Splat` : ''
+            ].filter(Boolean);
+            setMessage(parts.join('. ') || null);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // The project reopens once every conversion it handed over has finished, failed or been
+    // cancelled, checked as the queue changes; once only
+    const reopening = useRef(false);
+    const checkHandover = useRef<() => void>(() => undefined);
+    useEffect(() => {
+        checkHandover.current = () => {
+            if (!returnTo || reopening.current) return;
+            const state = queue.getState();
+            const items = state.items.filter((item) => returnTo.ids.includes(item.id));
+            if (state.running || !items.every((item) => ['done', 'failed', 'cancelled'].includes(item.status))) return;
+            reopening.current = true;
+            void reopenProject().finally(() => {
+                reopening.current = false;
+            });
+        };
+    });
+    useEffect(() => queue.subscribe(() => checkHandover.current()), []);
 
     // Splat files dropped on the window add to the open project. While files are dragged over it,
     // a hint says they will be added, or why they can't be
@@ -365,22 +473,24 @@ const App = () => {
           ? 'Only a project opened from a folder can add splats'
           : playing
             ? 'Stop playing to add splats'
-            : null;
+            : importing
+              ? 'Finish importing first'
+              : null;
     const [dragging, setDragging] = useState(false);
     // dropped files go to the project, or to Convert, which keeps their handles so a streamed SOG
     // can resume after a reload
     const addDropped = async (dropped: { file: File; handle: Promise<FileSystemHandle | null> | null }[]) => {
-        if (!converting) {
-            await addSplatFiles(dropped.map((d) => d.file));
-            return;
-        }
         const files = await Promise.all(
             dropped.map(async ({ file, handle }) => {
                 const h = await handle?.catch(() => null);
                 return { file, handle: h?.kind === 'file' ? (h as FileSystemFileHandle) : null };
             })
         );
-        const skipped = queue.add(files);
+        if (!converting) {
+            setImporting(files);
+            return;
+        }
+        const { skipped } = queue.add(files);
         if (skipped.length) setMessage(`Studio can't convert ${skipped.join(', ')}: only ${ACCEPTED} files`);
     };
     const drop = useRef({ refusal: dropRefusal, add: addDropped });
@@ -634,8 +744,7 @@ const App = () => {
         <div className="studio">
             {dragging && (
                 <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
-                    {dropRefusal ??
-                        (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to add splats: .ply, .sog, .spz or .lcc2')}
+                    {dropRefusal ?? (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to import splats')}
                 </div>
             )}
             <header className="toolbar">
@@ -649,11 +758,13 @@ const App = () => {
                             title={
                                 convertState.running
                                     ? 'Pause or cancel the conversion first'
-                                    : 'Back to the start screen'
+                                    : returnTo
+                                      ? `Reopen ${returnTo.name} with what has finished`
+                                      : 'Back to the start screen'
                             }
-                            onClick={() => setConverting(false)}
+                            onClick={() => (returnTo ? void reopenProject() : setConverting(false))}
                         >
-                            Back
+                            {returnTo ? `Back to ${returnTo.name}` : 'Back'}
                         </button>
                     </span>
                 )}
@@ -726,6 +837,15 @@ const App = () => {
                 )}
             </header>
 
+            {importing && opened && (
+                <ImportDialog
+                    files={importing}
+                    project={opened.source.name}
+                    onImport={onImport}
+                    onCancel={() => setImporting(null)}
+                />
+            )}
+
             {creating && (
                 <NewExperienceDialog
                     onCreate={onCreated}
@@ -790,7 +910,11 @@ const App = () => {
 
                 <div className="stage">
                     {converting ? (
-                        <ConvertScreen onMakeExperience={onMakeExperience} onError={setMessage} />
+                        <ConvertScreen
+                            onMakeExperience={onMakeExperience}
+                            onError={setMessage}
+                            returnTo={returnTo?.name ?? null}
+                        />
                     ) : opened && doc ? (
                         <ViewerView
                             source={opened.source}

@@ -8,6 +8,8 @@ type ConvertScreenProps = {
     /** Starts an experience from a finished conversion. */
     onMakeExperience: (item: ConvertItem) => void;
     onError: (message: string) => void;
+    /** The project these conversions came from, which reopens with them; null when none. */
+    returnTo: string | null;
 };
 
 const INPUT_TYPES = [
@@ -37,7 +39,7 @@ const describeFile = (item: ConvertItem) =>
  * that load progressively), into one folder. They run one at a time with the whole machine; a
  * streamed SOG can be paused and resumed, even after a reload.
  */
-const ConvertScreen = ({ onMakeExperience, onError }: ConvertScreenProps) => {
+const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenProps) => {
     const { items, folder, running } = useSyncExternalStore(queue.subscribe, queue.getState);
     const waiting = items.filter((item) => item.status === 'waiting');
     const reading = waiting.some((item) => !item.info);
@@ -48,7 +50,7 @@ const ConvertScreen = ({ onMakeExperience, onError }: ConvertScreenProps) => {
         try {
             const handles = await window.showOpenFilePicker({ multiple: true, types: INPUT_TYPES });
             const files = await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })));
-            const skipped = queue.add(files);
+            const { skipped } = queue.add(files);
             if (skipped.length) onError(`Studio can't convert ${skipped.join(', ')}: only ${ACCEPTED} files`);
         } catch (err) {
             if ((err as Error).name !== 'AbortError') onError((err as Error).message);
@@ -189,6 +191,13 @@ const ConvertScreen = ({ onMakeExperience, onError }: ConvertScreenProps) => {
     return (
         <div className="convert">
             <h1>Convert</h1>
+            {returnTo && (
+                <p className="convert-return">
+                    {running
+                        ? `When these finish, ${returnTo} reopens with them.`
+                        : `${returnTo} reopens with what has finished: use Back to ${returnTo}. A paused one can be resumed later from the start screen.`}
+                </p>
+            )}
             {items.length === 0 ? (
                 <div className="convert-drop">
                     <p>
