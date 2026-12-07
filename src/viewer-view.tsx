@@ -64,8 +64,9 @@ const ViewerView = ({
         createViewer({
             container: container.current!,
             settings: initial,
-            // relative asset paths map into the folder (or served directory)
-            resolveFile: (path) => new URL(path, source.base).href,
+            // inline settings: relative asset urls resolve in the folder (or served directory),
+            // under the document's own baseUrl as when the settings are fetched
+            baseUrl: new URL(initial.baseUrl ?? '.', source.base).href,
             onInfo: false
         }).then(
             (created) => {
