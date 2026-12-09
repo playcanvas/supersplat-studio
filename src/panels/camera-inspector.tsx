@@ -4,8 +4,8 @@ import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { Crosshair, Eye, Lock, Trash2, Video } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { Button } from '../ui/button';
 import { NumberField, Row, Section, Select, Slider, TextField, Toggle, Vec3Field } from '../ui/fields';
+import { Button } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -84,8 +84,6 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                 />
                 <Row label="">
                     <Button
-                        size="sm"
-                        variant="outline"
                         disabled={!loaded}
                         title="Set the position, look-at point and fov from the current view"
                         onClick={() => {
@@ -98,7 +96,7 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                         <Crosshair />
                         Set from view
                     </Button>
-                    <Button size="sm" variant="outline" disabled={!loaded} onClick={onGoTo}>
+                    <Button disabled={!loaded} onClick={onGoTo}>
                         <Eye />
                         Go to camera
                     </Button>
@@ -111,7 +109,7 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     }}
                 />
                 <Row label="">
-                    <Button size="sm" variant="outline" className="text-destructive" onClick={onDelete}>
+                    <Button variant="destructive" onClick={onDelete}>
                         <Trash2 />
                         Delete camera
                     </Button>

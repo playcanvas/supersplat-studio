@@ -5,8 +5,8 @@ import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
-import { Button } from '../ui/button';
 import { Row, Section, Select, TextField } from '../ui/fields';
+import { Button } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -97,7 +97,7 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
             )}
             {/* one the start or an animation uses is refused, with the reason */}
             <Row label="">
-                <Button size="sm" variant="outline" className="text-destructive" onClick={onDelete}>
+                <Button variant="destructive" onClick={onDelete}>
                     <Trash2 />
                     Delete
                 </Button>

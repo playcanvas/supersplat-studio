@@ -166,12 +166,16 @@
         @apply rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-primary uppercase;
     }
 
+    /* the inspector column: a panel of the UI kit (the editor's look), its sections stacked */
     .inspector {
-        @apply flex w-80 shrink-0 flex-col overflow-hidden border-l border-border/70 bg-card/90;
+        @apply flex shrink-0 flex-col overflow-hidden border-l border-kit-darker bg-kit-primary;
+        width: var(--kit-panel-width);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
     }
 
     .panel {
-        @apply flex-1 space-y-5 overflow-y-auto p-3;
+        @apply flex flex-1 flex-col overflow-y-auto pb-2;
     }
 
     .muted {

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { GalleryComponents } from './gallery-components';
 import { Icon, iconNames } from './icon';
 
 // Development only, at /ui-kit: the kit's tokens and components in every state, drawn in the kit's
@@ -208,6 +209,17 @@ const Gallery = () => (
                     </div>
                 </div>
             </Section>
+
+            <section className="flex flex-col gap-2">
+                <h2 className="m-0 text-kit-text" style={{ fontSize: 'var(--kit-font-size-m)', fontWeight: 600 }}>
+                    Components
+                </h2>
+                <p className="m-0 text-kit-dim">
+                    Live: type, drag a number&apos;s handle (Shift for fine steps), use the arrow keys, collapse
+                    sections.
+                </p>
+                <GalleryComponents />
+            </section>
 
             <Section title={`Icons (${iconNames.length}), at their drawn size`}>
                 <p className="mt-0 mb-2 text-kit-dim">

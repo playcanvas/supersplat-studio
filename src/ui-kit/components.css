@@ -1,0 +1,568 @@
+/* The kit's components, after the SuperSplat editor's (panel.scss, panel-section.scss,
+   property-row.scss, toggle.scss) and the PCUI grey theme it builds on. Class names follow the
+   editor's with a kit- prefix. Values are the kit's tokens. */
+
+@layer components {
+    /* --- panel --- */
+
+    .kit-panel {
+        display: flex;
+        flex-direction: column;
+        background: var(--kit-bg-primary);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-panel.island {
+        border-radius: var(--kit-radius-island);
+        overflow: hidden;
+    }
+
+    .kit-panel-header {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        height: var(--kit-header-height);
+        padding: 2px;
+        background: var(--kit-bg-dark);
+    }
+
+    .kit-panel-header-icon {
+        display: flex;
+        margin: 0 6px;
+        color: var(--kit-accent);
+    }
+
+    .kit-panel-header-icon svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .kit-panel-header-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0 6px;
+        overflow: hidden;
+        color: var(--kit-text-primary);
+        font-weight: var(--kit-font-weight-bold);
+        text-overflow: ellipsis;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .kit-panel-header-icon + .kit-panel-header-label {
+        margin-left: 0;
+    }
+
+    .kit-panel-header-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px;
+        border: 0;
+        border-radius: var(--kit-radius-button);
+        background: transparent;
+        color: var(--kit-accent);
+        cursor: pointer;
+    }
+
+    .kit-panel-header-button svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .kit-panel-header-button:hover {
+        background: var(--kit-bg-darkest);
+        color: var(--kit-accent-hover-glyph);
+    }
+
+    .kit-panel-header-button.active {
+        background: var(--kit-accent);
+        color: var(--kit-glyph-active);
+    }
+
+    .kit-panel-header-button:disabled {
+        opacity: 0.4;
+        cursor: default;
+        background: transparent;
+    }
+
+    /* --- panel section: a header bar over rows, collapsible --- */
+
+    .kit-panel-section {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .kit-panel-section > .kit-panel-header {
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .kit-panel-section-chevron {
+        display: flex;
+        margin: 0 6px;
+        color: var(--kit-glyph-default);
+        transition: transform var(--kit-transition-chevron);
+    }
+
+    .kit-panel-section:not(.collapsed) > .kit-panel-header .kit-panel-section-chevron {
+        transform: rotate(90deg);
+    }
+
+    .kit-panel-section-content {
+        padding: 2px 0;
+    }
+
+    .kit-panel-section.collapsed > .kit-panel-section-content {
+        display: none;
+    }
+
+    /* a plain bar over rows, not collapsible (the editor's options-panel sections) */
+    .kit-panel-section-bar {
+        display: flex;
+        align-items: center;
+        height: 24px;
+        padding: 0 var(--kit-row-padding);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-primary);
+        font-size: var(--kit-font-size-s);
+        font-weight: var(--kit-font-weight-bold);
+        text-transform: uppercase;
+    }
+
+    /* --- property row: a label over a fixed control column --- */
+
+    .kit-property-row {
+        display: flex;
+        align-items: center;
+        min-height: var(--kit-row-height);
+        padding: 0 var(--kit-row-padding);
+    }
+
+    .kit-property-row:hover {
+        background: var(--kit-row-hover);
+    }
+
+    .kit-property-row-label {
+        flex: 1 1 0;
+        min-width: 0;
+        align-self: stretch;
+        overflow: hidden;
+        color: var(--kit-text-secondary);
+        line-height: var(--kit-row-height);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .kit-property-row-control {
+        display: flex;
+        flex: 0 0 var(--kit-row-control-width);
+        align-items: center;
+        gap: var(--kit-gap);
+        min-width: 0;
+    }
+
+    .kit-property-row.toggle {
+        cursor: pointer;
+    }
+
+    .kit-property-row.toggle .kit-toggle {
+        margin-left: var(--kit-gap);
+    }
+
+    .kit-property-row.disabled {
+        cursor: default;
+    }
+
+    /* --- inputs: 24px fields in the value font --- */
+
+    .kit-input {
+        position: relative;
+        display: inline-flex;
+        flex: 1 1 0;
+        align-items: center;
+        min-width: 0;
+        height: var(--kit-input-height);
+        border: 1px solid var(--kit-bg-darker);
+        border-radius: var(--kit-radius-control);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-mono);
+        font-size: var(--kit-font-size);
+        transition:
+            color var(--kit-transition),
+            background-color var(--kit-transition),
+            box-shadow var(--kit-transition);
+    }
+
+    .kit-input input {
+        width: 100%;
+        min-width: 0;
+        height: 100%;
+        padding: 0 6px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+    }
+
+    .kit-input:hover:not(.disabled) {
+        background: var(--kit-bg-darker);
+        color: var(--kit-text-primary);
+        box-shadow: var(--kit-glow-hover);
+    }
+
+    .kit-input:focus-within:not(.disabled) {
+        background: var(--kit-bg-darker);
+        color: var(--kit-text-primary);
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-input.disabled {
+        color: var(--kit-text-dark);
+    }
+
+    .kit-input.error {
+        box-shadow: var(--kit-ring-error);
+    }
+
+    /* a short name pinned inside the field (X, Y, Z), hidden while it's hovered or focused */
+    .kit-input-placeholder {
+        position: absolute;
+        right: 6px;
+        color: var(--kit-placeholder);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size-xs);
+        font-weight: 600;
+        pointer-events: none;
+    }
+
+    .kit-input:hover .kit-input-placeholder,
+    .kit-input:focus-within .kit-input-placeholder {
+        display: none;
+    }
+
+    /* the numeric field's drag handle, at its right edge while hovered */
+    .kit-numeric-handle {
+        position: absolute;
+        top: 50%;
+        right: 4px;
+        display: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--kit-text-secondary);
+        cursor: ew-resize;
+        transform: translateY(-50%);
+    }
+
+    .kit-input:hover:not(.disabled) .kit-numeric-handle,
+    .kit-numeric-handle.dragging {
+        display: block;
+    }
+
+    .kit-numeric-handle.dragging {
+        background: #7f7;
+    }
+
+    .kit-vector-input {
+        display: flex;
+        flex: 1 1 0;
+        gap: var(--kit-gap);
+        min-width: 0;
+    }
+
+    /* --- slider: a field beside a thin bar --- */
+
+    .kit-slider {
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        gap: 0;
+        min-width: 0;
+    }
+
+    .kit-slider > .kit-input {
+        flex: 1 1 0;
+    }
+
+    .kit-slider-bar {
+        position: relative;
+        display: flex;
+        flex: 3 1 0;
+        align-items: center;
+        height: var(--kit-input-height);
+        margin: 0 8px;
+        touch-action: none;
+        user-select: none;
+        cursor: pointer;
+    }
+
+    .kit-slider-track {
+        position: relative;
+        flex: 1;
+        height: 6px;
+        border: 1px solid var(--kit-bg-darker);
+        background: var(--kit-bg-dark);
+    }
+
+    .kit-slider-bar[data-disabled] {
+        cursor: default;
+        opacity: 0.4;
+    }
+
+    .kit-slider-thumb {
+        display: block;
+        width: 8px;
+        height: 16px;
+        border-radius: var(--kit-radius-small);
+        background: var(--kit-glyph-default);
+        outline: none;
+        transition: background-color var(--kit-transition);
+    }
+
+    .kit-slider-thumb:hover,
+    .kit-slider-thumb:focus-visible,
+    .kit-slider-bar:active .kit-slider-thumb {
+        background: var(--kit-text-primary);
+    }
+
+    .kit-slider-thumb:focus-visible {
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    /* --- select --- */
+
+    .kit-select-trigger {
+        justify-content: space-between;
+        padding: 0 6px;
+        cursor: pointer;
+        outline: none;
+    }
+
+    .kit-select-trigger > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .kit-select-trigger:focus-visible {
+        background: var(--kit-bg-darker);
+        color: var(--kit-text-primary);
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-select-arrow {
+        display: flex;
+        color: var(--kit-text-dark);
+        transform: rotate(90deg);
+    }
+
+    .kit-select-content {
+        z-index: 50;
+        min-width: var(--radix-select-trigger-width);
+        max-height: 200px;
+        overflow: hidden;
+        border-radius: var(--kit-radius-control);
+        background: var(--kit-bg-darker);
+        box-shadow: 0 4px 12px rgb(0 0 0 / 50%);
+        font-family: var(--kit-font-mono);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-select-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 22px;
+        padding: 0 6px;
+        color: var(--kit-text-secondary);
+        cursor: pointer;
+        outline: none;
+        user-select: none;
+    }
+
+    .kit-select-item[data-highlighted] {
+        background: var(--kit-bg-darkest);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-select-item[data-state='checked'] {
+        color: var(--kit-text-primary);
+    }
+
+    /* --- toggle: a 30x16 switch --- */
+
+    .kit-toggle {
+        position: relative;
+        flex-shrink: 0;
+        width: 30px;
+        height: 16px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: var(--kit-bg-dark);
+        cursor: pointer;
+        transition:
+            background-color var(--kit-transition),
+            box-shadow var(--kit-transition);
+    }
+
+    .kit-toggle::after {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--kit-glyph-default);
+        content: '';
+        transition: left var(--kit-transition) ease;
+    }
+
+    .kit-toggle[aria-checked='true'] {
+        background: var(--kit-accent);
+    }
+
+    .kit-toggle[aria-checked='true']::after {
+        left: 16px;
+        background: var(--kit-glyph-active);
+    }
+
+    /* on a header bar, which is the track's own colour, the track is the darkest grey */
+    .kit-panel-header .kit-toggle:not([aria-checked='true']) {
+        background: var(--kit-bg-darkest);
+    }
+
+    .kit-toggle:hover:not(:disabled) {
+        box-shadow: var(--kit-glow-hover);
+    }
+
+    .kit-toggle:focus-visible {
+        outline: none;
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-toggle:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    /* --- colour: a 44x24 swatch over the browser's picker --- */
+
+    .kit-color {
+        position: relative;
+        flex-shrink: 0;
+        width: 44px;
+        height: var(--kit-input-height);
+        overflow: hidden;
+        border: 1px solid var(--kit-bg-darker);
+        border-radius: var(--kit-radius-control);
+        cursor: pointer;
+        transition: box-shadow var(--kit-transition);
+    }
+
+    /* the corner notch the editor's swatches have */
+    .kit-color::after {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        border-width: 0 0 8px 8px;
+        border-style: solid;
+        border-color: transparent transparent var(--kit-bg-dark) transparent;
+        content: '';
+    }
+
+    .kit-color:hover {
+        box-shadow: var(--kit-glow-hover);
+    }
+
+    .kit-color:focus-within {
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-color input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+        opacity: 0;
+    }
+
+    .kit-color-value {
+        color: var(--kit-text-dark);
+        font-family: var(--kit-font-mono);
+    }
+
+    /* --- buttons --- */
+
+    .kit-button {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        gap: var(--kit-gap);
+        height: var(--kit-button-height);
+        padding: 0 8px;
+        border: 1px solid var(--kit-bg-darker);
+        border-radius: var(--kit-radius-control);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+        font-weight: var(--kit-font-weight-bold);
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            color var(--kit-transition),
+            background-color var(--kit-transition),
+            box-shadow var(--kit-transition);
+    }
+
+    .kit-button svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .kit-button:hover:not(:disabled),
+    .kit-button:focus-visible {
+        color: var(--kit-text-primary);
+        box-shadow: var(--kit-glow-hover);
+        outline: none;
+    }
+
+    .kit-button:active:not(:disabled) {
+        background: var(--kit-bg-darker);
+    }
+
+    .kit-button:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    .kit-button.small {
+        height: var(--kit-button-height-small);
+        font-size: var(--kit-font-size-xs);
+    }
+
+    /* an action in the accent, as the editor's Apply */
+    .kit-button.primary:not(:disabled) {
+        color: var(--kit-accent);
+    }
+
+    .kit-button.primary:hover:not(:disabled) {
+        color: var(--kit-accent-lighter);
+    }
+
+    .kit-button.destructive:not(:disabled) {
+        color: var(--kit-error-secondary);
+    }
+
+    .kit-button.destructive:hover:not(:disabled) {
+        color: var(--kit-error);
+    }
+}

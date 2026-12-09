@@ -2,8 +2,8 @@ import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/setting
 import { Box, Move3d, Plus, Trash2, Video } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { Button } from '../ui/button';
 import { NumberField, Row, Section, TextField, Vec3Field } from '../ui/fields';
+import { Button } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -59,13 +59,11 @@ const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, ca
 
             <Section title="Add" icon={<Plus />}>
                 <Row label="">
-                    <Button size="sm" variant="outline" onClick={onAddChild}>
+                    <Button onClick={onAddChild}>
                         <Box />
                         Child node
                     </Button>
                     <Button
-                        size="sm"
-                        variant="outline"
                         disabled={!canAddCamera}
                         title="A camera on this node, at the current view"
                         onClick={onAddCamera}
@@ -75,7 +73,7 @@ const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, ca
                     </Button>
                 </Row>
                 <Row label="">
-                    <Button size="sm" variant="outline" className="text-destructive" onClick={onDelete}>
+                    <Button variant="destructive" onClick={onDelete}>
                         <Trash2 />
                         Delete node
                     </Button>

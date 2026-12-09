@@ -1,0 +1,50 @@
+import { createContext, useContext, useId } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+
+// The editor's property rows (property-row.ts): a label that flexes, then a control column of a
+// fixed width per panel, so every control in a panel starts at the same x. A row's control learns
+// the row's id and label from context, for its label to point at it and for its accessible name
+
+type RowContextValue = { id: string; label: string } | null;
+
+const RowContext = createContext<RowContextValue>(null);
+
+/**
+ * The row a control sits in, if any: its id (for the control) and its label.
+ *
+ * @returns The row's id and label, or null outside a row.
+ */
+const useRow = () => useContext(RowContext);
+
+type PropertyRowProps = {
+    label: string;
+    /** The label's tooltip, also on the whole row height. */
+    title?: string;
+    /** The control column's width for this row; panels usually set `--kit-row-control-width` instead. */
+    controlWidth?: number;
+    className?: string;
+    children?: ReactNode;
+};
+
+/**
+ * A label and its control.
+ *
+ * @param props - The label, its tooltip, the control column's width and the control.
+ * @returns The row.
+ */
+const PropertyRow = ({ label, title, controlWidth, className, children }: PropertyRowProps) => {
+    const id = useId();
+    const style = controlWidth ? ({ '--kit-row-control-width': `${controlWidth}px` } as CSSProperties) : undefined;
+    return (
+        <RowContext.Provider value={{ id, label }}>
+            <div className={className ? `kit-property-row ${className}` : 'kit-property-row'} style={style}>
+                <label className="kit-property-row-label" htmlFor={id} title={title}>
+                    {label}
+                </label>
+                <div className="kit-property-row-control">{children}</div>
+            </div>
+        </RowContext.Provider>
+    );
+};
+
+export { PropertyRow, RowContext, useRow };
