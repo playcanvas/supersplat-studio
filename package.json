@@ -25,6 +25,8 @@
     "type:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
     "@playcanvas/splat-transform": "3.13.1",
     "@playcanvas/supersplat-viewer": "file:../supersplat-viewer-v3",
     "@radix-ui/react-context-menu": "2.4.3",

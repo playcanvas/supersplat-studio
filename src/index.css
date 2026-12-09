@@ -1,4 +1,5 @@
 @import './theme.css';
+@import './ui-kit/kit.css';
 
 /* Studio's layout and its named parts, in old Studio's style: the theme's tokens through Tailwind.
    The class names are also what the browser tests find things by. */

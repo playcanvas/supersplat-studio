@@ -1,0 +1,49 @@
+/* The UI kit's styles: its fonts, its tokens, and those tokens as Tailwind utilities (bg-kit-dark,
+   text-kit-secondary, rounded-kit-island and so on). Imported after the theme, which loads Tailwind. */
+
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import './tokens.css';
+
+@theme inline {
+    --color-kit-canvas: var(--kit-bg-canvas);
+    --color-kit-darkest: var(--kit-bg-darkest);
+    --color-kit-darker: var(--kit-bg-darker);
+    --color-kit-dark: var(--kit-bg-dark);
+    --color-kit-primary: var(--kit-bg-primary);
+    --color-kit-lighter: var(--kit-bg-lighter);
+    --color-kit-light: var(--kit-bg-light);
+    --color-kit-backdrop: var(--kit-bg-backdrop);
+    --color-kit-tree-line: var(--kit-tree-line);
+    --color-kit-row-hover: var(--kit-row-hover);
+    --color-kit-text: var(--kit-text-primary);
+    --color-kit-secondary: var(--kit-text-secondary);
+    --color-kit-dim: var(--kit-text-dark);
+    --color-kit-glyph: var(--kit-glyph-default);
+    --color-kit-glyph-disabled: var(--kit-glyph-disabled);
+    --color-kit-accent: var(--kit-accent);
+    --color-kit-accent-hover: var(--kit-accent-hover-glyph);
+    --color-kit-accent-soft: var(--kit-accent-soft);
+    --color-kit-accent-faint: var(--kit-accent-faint);
+    --color-kit-accent-2: var(--kit-accent-2);
+    --color-kit-error: var(--kit-error);
+
+    --font-kit: var(--kit-font-ui);
+    --font-kit-mono: var(--kit-font-mono);
+
+    --radius-kit-island: var(--kit-radius-island);
+    --radius-kit-button: var(--kit-radius-button);
+    --radius-kit-small: var(--kit-radius-small);
+    --radius-kit-control: var(--kit-radius-control);
+}
+
+@layer components {
+    /* an inline SVG icon, sitting on the text's baseline box without adding line height */
+    .kit-icon {
+        display: inline-flex;
+        flex-shrink: 0;
+        line-height: 0;
+    }
+}

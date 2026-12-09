@@ -1,0 +1,115 @@
+/* The UI kit's design tokens: the SuperSplat editor's (its colors.scss, PCUI's grey theme and its
+   layout scss), with Studio's blue accent in place of the editor's orange. Every name is
+   prefixed --kit- so it can't collide with the shadcn theme's (--accent, --background and so on).
+   The fonts are IBM Plex, bundled (SIL Open Font License), where the editor names Proxima Nova. */
+
+:root {
+    /* --- backgrounds, darkest first --- */
+    --kit-bg-canvas: #000;
+    /* the editor's darkest: tooltips, menu row hover, switch wells, scrollbar track */
+    --kit-bg-darkest: #181818;
+    /* PCUI's darkest: dialog headers, selected tree rows, input hover and focus, pressed buttons */
+    --kit-bg-darker: #202020;
+    /* section and title bars, menu panels, toolbars, status bar, inputs */
+    --kit-bg-dark: #282828;
+    /* panel bodies, the menu bar, dialog bodies */
+    --kit-bg-primary: #333;
+    /* scrollbar thumb, panel borders */
+    --kit-bg-lighter: #444;
+    /* separators */
+    --kit-bg-light: #555;
+    --kit-bg-backdrop: rgb(0 0 0 / 25%);
+    --kit-tree-line: #3a3a3a;
+    --kit-row-hover: rgb(255 255 255 / 3%);
+    --kit-row-divider: rgb(255 255 255 / 7%);
+
+    /* toolbar controls only */
+    --kit-toolbar-hover: #2c2c2c;
+    --kit-toolbar-well: #232323;
+
+    /* --- text and glyphs --- */
+    --kit-text-primary: #fff;
+    --kit-text-secondary: #aaa;
+    --kit-text-dark: rgb(170 170 170 / 50%);
+    --kit-glyph-default: #b3aaac;
+    --kit-glyph-disabled: #7c7678;
+    --kit-glyph-active: #fff;
+    --kit-placeholder: #829193;
+
+    /* --- accent: Studio's blue, where the editor has orange #f60 --- */
+    --kit-accent: #3b82f6;
+    /* hovered header and timeline buttons (the editor's #ff9900) */
+    --kit-accent-hover-glyph: #60a5fa;
+    /* hovered text on the accent's links and Apply (the editor's #f60 lightened 12%) */
+    --kit-accent-lighter: #6ea2f8;
+    /* hover glow and focus ring */
+    --kit-accent-soft: rgb(59 130 246 / 30%);
+    /* selection fills, drop badges */
+    --kit-accent-faint: rgb(59 130 246 / 20%);
+    /* the second accent, as the editor's: dialog header icons, keyframes, warnings */
+    --kit-accent-2: #ffaf50;
+
+    /* --- states --- */
+    --kit-error: #fb222f;
+    --kit-error-secondary: #d34141;
+    --kit-success-flash: rgb(120 220 140 / 35%);
+    --kit-error-flash: rgb(220 100 100 / 45%);
+    --kit-axis-x: #f44;
+    --kit-axis-y: #4f4;
+    --kit-axis-z: #77f;
+
+    /* --- type --- */
+    --kit-font-ui: 'IBM Plex Sans', 'Helvetica Neue', Arial, Helvetica, sans-serif;
+    --kit-font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+    --kit-font-size: 12px;
+    --kit-font-size-xs: 10px;
+    --kit-font-size-s: 11px;
+    --kit-font-size-m: 13px;
+    --kit-font-size-l: 14px;
+    --kit-font-size-xl: 16px;
+    --kit-font-weight: 400;
+    /* titles, section labels, dialog headers (the editor's bold) */
+    --kit-font-weight-bold: 600;
+
+    /* --- sizes --- */
+    --kit-row-height: 30px;
+    /* the control column of a property row; panels set their own, as the editor's do */
+    --kit-row-control-width: 187px;
+    --kit-row-padding: 10px;
+    --kit-header-height: 32px;
+    --kit-input-height: 24px;
+    --kit-input-height-compact: 22px;
+    --kit-button-height: 28px;
+    --kit-button-height-small: 24px;
+    --kit-toolbar-control: 38px;
+    --kit-menu-row-height: 32px;
+    --kit-menu-min-width: 180px;
+    --kit-panel-width: 320px;
+    --kit-gap: 6px;
+    --kit-scrollbar: 8px;
+
+    /* --- radii --- */
+    /* panels, menus, dialogs, toolbars */
+    --kit-radius-island: 8px;
+    /* header buttons, dialog buttons, keycaps */
+    --kit-radius-button: 4px;
+    /* slider handles, small buttons */
+    --kit-radius-small: 3px;
+    /* inputs and toolbar controls */
+    --kit-radius-control: 2px;
+
+    /* --- shadows --- */
+    --kit-shadow-float: drop-shadow(5px 5px 10px rgb(0 0 0 / 80%));
+    --kit-glow-hover: 0 0 2px 1px var(--kit-accent-soft);
+    --kit-ring-focus: 0 0 0 1px var(--kit-accent-soft);
+    --kit-ring-error: 0 0 0 1px var(--kit-error-secondary);
+    --kit-text-over-canvas: 1px 1px 4px #000;
+
+    /* --- motion --- */
+    --kit-transition: 100ms;
+    --kit-transition-chevron: 0.1s ease-out;
+    --kit-transition-switch: 0.15s ease-out;
+    --kit-tooltip-delay: 250ms;
+    --kit-submenu-delay: 250ms;
+    --kit-hold-delay: 400ms;
+}

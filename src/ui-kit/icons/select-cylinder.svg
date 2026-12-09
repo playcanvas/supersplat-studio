@@ -1,0 +1,12 @@
+<svg width="38" height="38" viewBox="0 0 38 38" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- upright cylinder: shaded side, brightest top -->
+<defs>
+<linearGradient id="select-cylinder-shade" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0%" stop-color="currentColor" stop-opacity="0.75"/>
+<stop offset="60%" stop-color="currentColor" stop-opacity="0.5"/>
+<stop offset="100%" stop-color="currentColor" stop-opacity="0.35"/>
+</linearGradient>
+</defs>
+<path d="M12 13V25A7 2.5 0 0 0 26 25V13Z" fill="url(#select-cylinder-shade)"/>
+<ellipse cx="19" cy="13" rx="7" ry="2.5" fill="currentColor" fill-opacity="0.9"/>
+</svg>

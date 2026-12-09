@@ -1,0 +1,11 @@
+<svg width="38" height="38" viewBox="0 0 38 38" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- upright cone, apex up, shaded left to right -->
+<defs>
+<linearGradient id="select-cone-shade" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0%" stop-color="currentColor" stop-opacity="0.9"/>
+<stop offset="60%" stop-color="currentColor" stop-opacity="0.55"/>
+<stop offset="100%" stop-color="currentColor" stop-opacity="0.35"/>
+</linearGradient>
+</defs>
+<path d="M19 9.5L11.5 26A7.5 2.5 0 0 0 26.5 26Z" fill="url(#select-cone-shade)"/>
+</svg>
