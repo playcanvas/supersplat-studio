@@ -2,7 +2,7 @@ import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { Image as ImageIcon, Move, Play, Rotate3d, X } from 'lucide-react';
+import { Image as ImageIcon, Move, Play, Rotate3d } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 
@@ -56,13 +56,15 @@ import { addRecent, listRecent, removeRecent, requestAccess } from './scene/rece
 import type { RecentFolder } from './scene/recent';
 import { copyIn, pickSplats, splatFormat } from './scene/splat-files';
 import { useDocumentStore } from './scene/store';
-import { Button as ShadcnButton } from './ui/button';
 import {
     Button,
+    Dialog,
     Icon,
     Menu,
     MenuBar,
+    Panel,
     PanelHeader,
+    PanelSectionBar,
     StatusBar,
     StatusButton,
     StatusSpacer,
@@ -1379,41 +1381,22 @@ const App = () => {
             )}
 
             {closing && opened && (
-                <div className="dialog-backdrop">
-                    <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="close-title">
-                        {folderHandle ? (
-                            <>
-                                <h2 id="close-title">{"Close with changes that aren't saved?"}</h2>
-                                <p className="muted">
-                                    {`Your latest changes aren't valid, so ${opened.source.name}/settings.json has the version before them.`}
-                                </p>
-                                <p className="dialog-error">{error}</p>
-                            </>
-                        ) : (
-                            <>
-                                <h2 id="close-title">Download settings.json before closing?</h2>
-                                <p className="muted">
-                                    {"A project opened from a url can't be saved: closing loses the changes."}
-                                </p>
-                                {error && <p className="dialog-error">{`It can't be downloaded: ${error}`}</p>}
-                            </>
-                        )}
-                        <div className="dialog-actions">
-                            <ShadcnButton size="sm" variant="outline" onClick={cancelClosing}>
-                                Cancel
-                            </ShadcnButton>
-                            <ShadcnButton
-                                size="sm"
-                                variant="outline"
-                                className={folderHandle ? 'primary' : undefined}
+                <Dialog
+                    className="dialog"
+                    title="Close"
+                    icon="close"
+                    footer={
+                        <>
+                            <Button onClick={cancelClosing}>Cancel</Button>
+                            <Button
+                                variant={folderHandle ? 'primary' : undefined}
                                 onClick={() => void finishAndClose(closing)}
                             >
                                 {folderHandle ? 'Close' : "Don't download"}
-                            </ShadcnButton>
+                            </Button>
                             {!folderHandle && (
-                                <ShadcnButton
-                                    size="sm"
-                                    className="primary"
+                                <Button
+                                    variant="primary"
                                     disabled={!!error}
                                     onClick={() => {
                                         onDownload();
@@ -1422,52 +1405,72 @@ const App = () => {
                                     }}
                                 >
                                     Download
-                                </ShadcnButton>
+                                </Button>
                             )}
-                        </div>
-                    </div>
-                </div>
+                        </>
+                    }
+                >
+                    {folderHandle ? (
+                        <>
+                            <p className="kit-dialog-message">{"Close with changes that aren't saved?"}</p>
+                            <p className="kit-dialog-note">
+                                {`Your latest changes aren't valid, so ${opened.source.name}/settings.json has the version before them.`}
+                            </p>
+                            <p className="kit-dialog-error">{error}</p>
+                        </>
+                    ) : (
+                        <>
+                            <p className="kit-dialog-message">Download settings.json before closing?</p>
+                            <p className="kit-dialog-note">
+                                {"A project opened from a url can't be saved: closing loses the changes."}
+                            </p>
+                            {error && <p className="kit-dialog-error">{`It can't be downloaded: ${error}`}</p>}
+                        </>
+                    )}
+                </Dialog>
             )}
 
             {discarding && opened && (
-                <div className="dialog-backdrop">
-                    <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="discard-title">
-                        <h2 id="discard-title">{`Discard the changes to ${opened.source.name}?`}</h2>
-                        <p className="muted">
-                            {session?.original === null
-                                ? 'This experience is new: discarding removes its settings.json, and the project closes.'
-                                : 'settings.json goes back to how it was when you opened the project, and the undo history goes.'}
-                        </p>
-                        {discarding.length > 0 && (
-                            <>
-                                <p className="muted">These files, which Studio put in the folder, are removed:</p>
-                                <ul className="discard-files">
-                                    {discarding.map((f) => (
-                                        <li key={f.name}>
-                                            {f.name}
-                                            <span className="muted">{` ${formatBytes(f.bytes)}`}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </>
-                        )}
-                        <div className="dialog-actions">
-                            <ShadcnButton
-                                size="sm"
-                                variant="outline"
+                <Dialog
+                    className="dialog"
+                    title="Discard"
+                    icon="reset"
+                    footer={
+                        <>
+                            <Button
                                 onClick={() => {
                                     setDiscarding(null);
                                     restoreRoute();
                                 }}
                             >
                                 Cancel
-                            </ShadcnButton>
-                            <ShadcnButton size="sm" className="primary" onClick={() => void discard()}>
+                            </Button>
+                            <Button variant="destructive" onClick={() => void discard()}>
                                 Discard
-                            </ShadcnButton>
-                        </div>
-                    </div>
-                </div>
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="kit-dialog-message">{`Discard the changes to ${opened.source.name}?`}</p>
+                    <p className="kit-dialog-note">
+                        {session?.original === null
+                            ? 'This experience is new: discarding removes its settings.json, and the project closes.'
+                            : 'settings.json goes back to how it was when you opened the project, and the undo history goes.'}
+                    </p>
+                    {discarding.length > 0 && (
+                        <>
+                            <p className="kit-dialog-note">These files, which Studio put in the folder, are removed:</p>
+                            <ul className="discard-files">
+                                {discarding.map((f) => (
+                                    <li key={f.name}>
+                                        {f.name}
+                                        <span className="muted">{` ${formatBytes(f.bytes)}`}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
+                </Dialog>
             )}
 
             {message && (
@@ -1534,109 +1537,107 @@ const App = () => {
                         />
                     ) : reopenTarget ? (
                         <div className="reopen">
-                            <h1 className="text-xl font-semibold">{reopenTarget.name}</h1>
-                            <p className="muted text-sm">Studio needs your permission to open this folder again.</p>
-                            <div className="welcome-actions">
-                                <ShadcnButton size="sm" onClick={() => onOpenRecent(reopenTarget)}>
-                                    Reopen {reopenTarget.name}
-                                </ShadcnButton>
-                                <ShadcnButton size="sm" variant="ghost" onClick={() => enter({ page: 'start' })}>
-                                    Start page
-                                </ShadcnButton>
-                            </div>
+                            <Panel island className="start-group">
+                                <PanelHeader icon="open" title={reopenTarget.name} />
+                                <div className="start-body">
+                                    <p>Studio needs your permission to open this folder again.</p>
+                                    <div className="welcome-actions">
+                                        <Button variant="primary" onClick={() => onOpenRecent(reopenTarget)}>
+                                            Reopen {reopenTarget.name}
+                                        </Button>
+                                        <Button onClick={() => enter({ page: 'start' })}>Start page</Button>
+                                    </div>
+                                </div>
+                            </Panel>
                         </div>
                     ) : (
                         <div className="welcome">
-                            <h1>SuperSplat Studio</h1>
-                            <section className="start-group experience-group">
-                                <h2>Experience</h2>
-                                <p className="muted">
-                                    A project folder: your PLY sources shown by proxies, and the experience built into
-                                    build/.
-                                </p>
-                                <div className="welcome-actions">
-                                    <ShadcnButton size="sm" variant="outline" onClick={onNew}>
-                                        New…
-                                    </ShadcnButton>
-                                    <ShadcnButton size="sm" variant="outline" onClick={onOpenFolder}>
-                                        Open…
-                                    </ShadcnButton>
+                            <h1 className="welcome-title">
+                                <Icon name="logo" size={32} />
+                                SuperSplat Studio
+                            </h1>
+                            <Panel island className="start-group experience-group">
+                                <PanelHeader icon="node-splat" title="Experience" />
+                                <div className="start-body">
+                                    <p>
+                                        A project folder: your PLY sources shown by proxies, and the experience built
+                                        into build/.
+                                    </p>
+                                    <div className="welcome-actions">
+                                        <Button icon="new" onClick={onNew}>
+                                            New…
+                                        </Button>
+                                        <Button icon="open" onClick={onOpenFolder}>
+                                            Open…
+                                        </Button>
+                                    </div>
                                 </div>
                                 {recent.length > 0 && (
                                     <div className="recent">
-                                        <h3>Recent</h3>
+                                        <PanelSectionBar title="Recent" />
                                         {recent.map((f) => (
                                             <div key={f.id} className="recent-row">
-                                                <ShadcnButton
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="recent-item h-auto w-full justify-between"
+                                                <button
+                                                    type="button"
+                                                    className="recent-item"
                                                     onClick={() => onOpenRecent(f)}
                                                 >
                                                     <span>{f.name}</span>
                                                     <span className="muted">
                                                         {new Date(f.openedAt).toLocaleString()}
                                                     </span>
-                                                </ShadcnButton>
-                                                <ShadcnButton
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="recent-remove size-7 shrink-0 p-0"
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="recent-remove"
                                                     title={`Remove ${f.name} from the list (the folder stays)`}
                                                     aria-label={`Remove ${f.name} from the recent list`}
                                                     onClick={() => onForgetRecent(f)}
                                                 >
-                                                    <X />
-                                                </ShadcnButton>
+                                                    <Icon name="close" size={16} />
+                                                </button>
                                             </div>
                                         ))}
                                     </div>
                                 )}
-                            </section>
-                            <section className="start-group convert-group">
-                                <h2>Convert</h2>
-                                <p className="muted">{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
-                                <div className="welcome-actions">
-                                    <ShadcnButton
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => {
-                                            setMessage(null);
-                                            enter({ page: 'convert' });
-                                        }}
-                                    >
-                                        Convert files…
-                                    </ShadcnButton>
+                            </Panel>
+                            <Panel island className="start-group convert-group">
+                                <PanelHeader icon="export" title="Convert" />
+                                <div className="start-body">
+                                    <p>{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
+                                    <div className="welcome-actions">
+                                        <Button
+                                            onClick={() => {
+                                                setMessage(null);
+                                                enter({ page: 'convert' });
+                                            }}
+                                        >
+                                            Convert files…
+                                        </Button>
+                                    </div>
                                 </div>
+                                {unfinished.length > 0 && <PanelSectionBar title="Unfinished" />}
                                 {unfinished.map((saved) => (
                                     <div key={saved.snapshot.id} className="unfinished">
                                         <span>
-                                            {`Unfinished: ${saved.snapshot.input.name} → streamed SOG`}
+                                            {`${saved.snapshot.input.name} → streamed SOG`}
                                             <span className="muted">{` in ${saved.workingDir.name}`}</span>
                                         </span>
-                                        <ShadcnButton
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => onResumeConversion(saved)}
-                                        >
+                                        <Button small onClick={() => onResumeConversion(saved)}>
                                             Resume
-                                        </ShadcnButton>
-                                        <ShadcnButton
-                                            size="sm"
-                                            variant="link"
-                                            className="link h-auto p-0"
-                                            onClick={() => onDiscardConversion(saved)}
-                                        >
+                                        </Button>
+                                        <Button small variant="destructive" onClick={() => onDiscardConversion(saved)}>
                                             Discard
-                                        </ShadcnButton>
+                                        </Button>
                                     </div>
                                 ))}
-                            </section>
+                            </Panel>
                         </div>
                     )}
                     {emptyScene && !playing && (
                         <div className="empty-hint">
-                            This experience has no splats yet. Add one with + Splat in the tree, or drop a file here.
+                            This experience has no splats yet. Add one with Add splat in the Scene Manager, or drop a
+                            file here.
                         </div>
                     )}
                     {opened && doc && !playing && (

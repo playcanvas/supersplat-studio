@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
     Button,
     ColorInput,
+    Dialog,
     Icon,
     Menu,
     MenuBar,
@@ -12,6 +13,7 @@ import {
     PanelHeaderButton,
     PanelSection,
     PanelSectionBar,
+    ProgressBar,
     PropertyRow,
     SelectInput,
     TreeView,
@@ -71,6 +73,7 @@ const GalleryComponents = () => {
     const [tool, setTool] = useState<'select' | 'brush'>('select');
     const [panel, setPanel] = useState<'overlays' | 'colors' | null>('colors');
     const [needed, setNeeded] = useState(true);
+    const [dialog, setDialog] = useState(false);
     // the rows on show: under a closed group, none
     const shown = TREE.filter((item) => {
         for (let p = item.parent; p; p = TREE.find((t) => t.key === p)?.parent) if (closed.has(p)) return false;
@@ -154,6 +157,32 @@ const GalleryComponents = () => {
                     />
                 </Toolbar>
             </div>
+            <div className="flex w-[480px] flex-col gap-2">
+                <ProgressBar value={0.4} label="Under way" />
+                <ProgressBar value={null} label="How far isn't known" />
+                <div>
+                    <Button onClick={() => setDialog(true)}>Show a dialog</Button>
+                </div>
+            </div>
+            {dialog && (
+                <Dialog
+                    title="Discard"
+                    icon="reset"
+                    footer={
+                        <>
+                            <Button onClick={() => setDialog(false)}>Cancel</Button>
+                            <Button variant="destructive" onClick={() => setDialog(false)}>
+                                Discard
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="kit-dialog-message">Discard the changes to garden?</p>
+                    <p className="kit-dialog-note">
+                        settings.json goes back to how it was when you opened the project.
+                    </p>
+                </Dialog>
+            )}
             <StatusBar className="rounded-kit-island">
                 <span className="px-2">Saved</span>
                 <StatusSpacer />

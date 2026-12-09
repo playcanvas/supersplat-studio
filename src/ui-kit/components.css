@@ -1075,3 +1075,134 @@
         cursor: default;
     }
 }
+
+@layer components {
+    /* --- dialog: the editor's settings-dialog.scss --- */
+
+    .kit-dialog-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--kit-bg-backdrop);
+    }
+
+    .kit-dialog {
+        display: flex;
+        flex-direction: column;
+        width: 400px;
+        max-width: calc(100vw - 48px);
+        max-height: calc(100vh - 48px);
+        border-radius: var(--kit-radius-island);
+        background: var(--kit-bg-primary);
+        color: var(--kit-text-secondary);
+        filter: var(--kit-shadow-float);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+        outline: none;
+    }
+
+    .kit-dialog-header {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 8px;
+        height: var(--kit-header-height);
+        padding: 0 12px;
+        border-radius: var(--kit-radius-island) var(--kit-radius-island) 0 0;
+        background: var(--kit-bg-darker);
+    }
+
+    .kit-dialog-icon {
+        display: flex;
+        color: var(--kit-accent-2);
+    }
+
+    .kit-dialog-title {
+        margin: 0;
+        color: var(--kit-text-primary);
+        font-size: var(--kit-font-size);
+        font-weight: var(--kit-font-weight-bold);
+        text-transform: uppercase;
+    }
+
+    .kit-dialog-content {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-height: 0;
+        padding: 12px;
+        overflow-y: auto;
+        line-height: 18px;
+    }
+
+    /* the dialog's question, or main message */
+    .kit-dialog-message {
+        margin: 0;
+        color: var(--kit-text-primary);
+    }
+
+    .kit-dialog-note {
+        margin: 0;
+    }
+
+    .kit-dialog-error {
+        margin: 0;
+        color: var(--kit-error);
+    }
+
+    .kit-dialog-footer {
+        display: flex;
+        flex-shrink: 0;
+        justify-content: center;
+        gap: 8px;
+        padding: 4px 12px 16px;
+    }
+
+    /* 120x30, and white on the accent on hover, whatever the button's own colour */
+    .kit-dialog-footer .kit-button {
+        min-width: 120px;
+        height: 30px;
+        border-radius: var(--kit-radius-button);
+        background: var(--kit-bg-darker);
+    }
+
+    .kit-dialog-footer .kit-button:hover:not(:disabled) {
+        background: var(--kit-accent);
+        color: var(--kit-glyph-active);
+    }
+
+    /* --- progress bar: the editor's progress.scss --- */
+
+    .kit-progress {
+        display: block;
+        width: 100%;
+        height: 12px;
+        overflow: hidden;
+        border: 1px solid var(--kit-bg-dark);
+        border-radius: 6px;
+        background: #505050;
+        appearance: none;
+        animation: kit-progress-pulse 1s ease-in-out infinite alternate;
+    }
+
+    .kit-progress::-webkit-progress-bar {
+        background: transparent;
+    }
+
+    .kit-progress::-webkit-progress-value {
+        background: var(--kit-accent);
+    }
+
+    .kit-progress::-moz-progress-bar {
+        background: var(--kit-accent);
+    }
+
+    @keyframes kit-progress-pulse {
+        to {
+            background-color: #404040;
+        }
+    }
+}

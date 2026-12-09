@@ -1,6 +1,7 @@
 // Studio's UI kit: the SuperSplat editor's look and components, in React, with Studio's accent
 // (see ./tokens.css). Built here first, to become a package both apps share.
 
+export { Dialog } from './dialog';
 export { Icon, iconNames } from './icon';
 export {
     Button,
@@ -17,6 +18,7 @@ export type { Vec3 } from './inputs';
 export { Menu, MenuBar } from './menu';
 export type { MenuItem } from './menu';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
+export { ProgressBar } from './progress';
 export { PropertyRow, useRow } from './row';
 export { StatusBar, StatusButton, StatusSpacer } from './status-bar';
 export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';

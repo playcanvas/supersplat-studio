@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { ACCEPTED, kindsFor, queue } from '../convert/queue';
 import type { ConvertItem } from '../convert/queue';
 import { formatBytes, formatCount, formatDuration } from '../convert/streamed-sog/progress-model';
-import { Button } from '../ui/button';
+import { Button, Panel, PanelHeader, ProgressBar } from '../ui-kit';
 
 type ConvertScreenProps = {
     onError: (message: string) => void;
@@ -78,13 +78,7 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                         <div className="convert-line">
                             <span className="convert-name">{item.file.name}</span>
                             <span className="muted">{describeFile(item)}</span>
-                            <Button
-                                size="sm"
-                                variant="link"
-                                className="link h-auto p-0"
-                                title="Remove"
-                                onClick={() => queue.remove(item.id)}
-                            >
+                            <Button small title="Remove" onClick={() => queue.remove(item.id)}>
                                 Remove
                             </Button>
                         </div>
@@ -108,12 +102,7 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                 return (
                     <>
                         <div className="convert-line">{name}</div>
-                        <progress
-                            className="convert-progress"
-                            value={item.fraction ?? undefined}
-                            max={1}
-                            aria-label={`${item.file.name} progress`}
-                        />
+                        <ProgressBar value={item.fraction} label={`${item.file.name} progress`} />
                         <div className="convert-line">
                             <span className="convert-activity">
                                 {item.activity}
@@ -122,11 +111,11 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                             <span className="muted">{timeLeft(item) ?? elapsed(item)}</span>
                             <span className="convert-buttons">
                                 {item.kind === 'streamed' && (
-                                    <Button size="sm" variant="outline" onClick={() => queue.pause()}>
+                                    <Button small onClick={() => queue.pause()}>
                                         Pause
                                     </Button>
                                 )}
-                                <Button size="sm" variant="outline" onClick={() => queue.cancel(item.id)}>
+                                <Button small onClick={() => queue.cancel(item.id)}>
                                     Cancel
                                 </Button>
                             </span>
@@ -140,10 +129,10 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                         {/* the step that was running starts again */}
                         <span className="muted">Paused: it carries on from the last finished step</span>
                         <span className="convert-buttons">
-                            <Button size="sm" variant="outline" disabled={running} onClick={() => void queue.start()}>
+                            <Button small disabled={running} onClick={() => void queue.start()}>
                                 Resume
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => queue.cancel(item.id)}>
+                            <Button small onClick={() => queue.cancel(item.id)}>
                                 Cancel
                             </Button>
                         </span>
@@ -167,12 +156,7 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                         {name}
                         <span className="convert-error">{item.error}</span>
                         <span className="convert-buttons">
-                            <Button
-                                size="sm"
-                                variant="link"
-                                className="link h-auto p-0"
-                                onClick={() => queue.remove(item.id)}
-                            >
+                            <Button small onClick={() => queue.remove(item.id)}>
                                 Remove
                             </Button>
                         </span>
@@ -184,12 +168,7 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                         {name}
                         <span className="muted">Cancelled</span>
                         <span className="convert-buttons">
-                            <Button
-                                size="sm"
-                                variant="link"
-                                className="link h-auto p-0"
-                                onClick={() => queue.remove(item.id)}
-                            >
+                            <Button small onClick={() => queue.remove(item.id)}>
                                 Remove
                             </Button>
                         </span>
@@ -200,73 +179,70 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
 
     return (
         <div className="convert">
-            <h1>Convert</h1>
-            {returnTo && (
-                <p className="convert-return">
-                    {running
-                        ? `When these finish, ${returnTo} reopens with them.`
-                        : `${returnTo} reopens with what has finished: use Back to ${returnTo}. A paused one can be resumed later from the start screen.`}
-                </p>
-            )}
-            {items.length === 0 ? (
-                <div className="convert-drop">
-                    <p>
-                        Drop splat files here, or{' '}
-                        <Button size="sm" variant="outline" onClick={chooseFiles}>
-                            Choose files…
-                        </Button>
+            <Panel island className="convert-panel">
+                <PanelHeader icon="export" title="Convert" />
+                {returnTo && (
+                    <p className="convert-return">
+                        {running
+                            ? `When these finish, ${returnTo} reopens with them.`
+                            : `${returnTo} reopens with what has finished: use Back to ${returnTo}. A paused one can be resumed later from the start screen.`}
                     </p>
-                    <p className="muted">
-                        {`${ACCEPTED}. Each becomes a SOG, one compact file, or a streamed SOG, detail levels that load progressively: best for large scenes.`}
-                    </p>
-                </div>
-            ) : (
-                <ul className="convert-list">
-                    {items.map((item) => (
-                        <li key={item.id} className={`convert-item ${item.status}`}>
-                            {row(item)}
-                        </li>
-                    ))}
-                </ul>
-            )}
+                )}
+                {items.length === 0 ? (
+                    <div className="convert-drop">
+                        <p>
+                            Drop splat files here, or{' '}
+                            <Button icon="open" onClick={chooseFiles}>
+                                Choose files…
+                            </Button>
+                        </p>
+                        <p className="muted">
+                            {`${ACCEPTED}. Each becomes a SOG, one compact file, or a streamed SOG, detail levels that load progressively: best for large scenes.`}
+                        </p>
+                    </div>
+                ) : (
+                    <ul className="convert-list">
+                        {items.map((item) => (
+                            <li key={item.id} className={`convert-item ${item.status}`}>
+                                {row(item)}
+                            </li>
+                        ))}
+                    </ul>
+                )}
 
-            {waiting.length > 0 && (
-                <div className="convert-footer">
-                    <span className="new-label">Save to</span>
-                    <span className="new-value">
-                        {folder ? folder.name : <span className="muted">None chosen</span>}
-                    </span>
-                    <Button size="sm" variant="outline" disabled={running} onClick={chooseFolder}>
-                        {folder ? 'Change…' : 'Choose…'}
-                    </Button>
-                    <span className="spacer" />
-                    <Button size="sm" variant="outline" onClick={chooseFiles}>
-                        Add files…
-                    </Button>
-                    <Button
-                        size="sm"
-                        className="primary"
-                        disabled={!folder || reading || running}
-                        onClick={() => void queue.start()}
-                    >
-                        {running ? 'Converting…' : 'Convert'}
-                    </Button>
-                </div>
-            )}
-            {waiting.length > 0 && !running && (
-                <p className="muted convert-hint">
-                    Converting uses the GPU and a lot of memory: a streamed SOG of a large scene can take several
-                    gigabytes and many minutes. Work files go in the folder and are removed at the end.
-                </p>
-            )}
-            {finished && !paused && (
-                <div className="convert-footer">
-                    <span className="spacer" />
-                    <Button size="sm" variant="outline" onClick={() => queue.clearFinished()}>
-                        Convert more
-                    </Button>
-                </div>
-            )}
+                {waiting.length > 0 && (
+                    <div className="convert-footer">
+                        <span className="new-label">Save to</span>
+                        <span className="new-value">
+                            {folder ? folder.name : <span className="muted">None chosen</span>}
+                        </span>
+                        <Button disabled={running} onClick={chooseFolder}>
+                            {folder ? 'Change…' : 'Choose…'}
+                        </Button>
+                        <span className="spacer" />
+                        <Button onClick={chooseFiles}>Add files…</Button>
+                        <Button
+                            variant="primary"
+                            disabled={!folder || reading || running}
+                            onClick={() => void queue.start()}
+                        >
+                            {running ? 'Converting…' : 'Convert'}
+                        </Button>
+                    </div>
+                )}
+                {waiting.length > 0 && !running && (
+                    <p className="muted convert-hint">
+                        Converting uses the GPU and a lot of memory: a streamed SOG of a large scene can take several
+                        gigabytes and many minutes. Work files go in the folder and are removed at the end.
+                    </p>
+                )}
+                {finished && !paused && (
+                    <div className="convert-footer">
+                        <span className="spacer" />
+                        <Button onClick={() => queue.clearFinished()}>Convert more</Button>
+                    </div>
+                )}
+            </Panel>
         </div>
     );
 };

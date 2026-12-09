@@ -13,13 +13,15 @@
 
     input[type='radio'],
     input[type='checkbox'] {
-        @apply accent-primary;
+        accent-color: var(--kit-accent);
     }
 }
 
 @layer components {
     .studio {
-        @apply flex h-full flex-col bg-background text-foreground;
+        @apply flex h-full flex-col bg-kit-darkest text-kit-secondary;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
     }
 
     /* --- the shell: the kit's menu bar on top, the status bar under the workspace --- */
@@ -88,17 +90,19 @@
     }
 
     .stage {
-        @apply relative min-w-0 flex-1 bg-background;
+        @apply relative min-w-0 flex-1 bg-kit-darkest;
     }
 
     /* over the viewport of an experience with no splats yet */
     .empty-hint {
-        @apply pointer-events-none absolute inset-0 flex items-center justify-center p-10 text-center text-sm text-muted-foreground;
+        @apply pointer-events-none absolute inset-0 flex items-center justify-center p-10 text-center text-kit-secondary;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
     }
 
     /* an experience's page, reloaded or come back to: the folder needs a click to open again */
     .reopen {
-        @apply mx-auto flex h-full max-w-md flex-col items-start justify-center gap-3 p-10;
+        @apply mx-auto flex h-full max-w-md flex-col justify-center p-10;
     }
 
     .viewer-view,
@@ -107,7 +111,7 @@
     }
 
     .viewer-error {
-        @apply absolute top-3 left-3 rounded-md border border-destructive/40 bg-destructive/15 px-3 py-2 text-sm text-destructive;
+        @apply absolute top-3 left-3 rounded-kit-island bg-kit-dark px-3 py-2 text-kit-error;
     }
 
     /* the tree column: a panel of the UI kit, as the editor's Scene Manager; its rows are the kit's */
@@ -131,155 +135,122 @@
     }
 
     .muted {
-        @apply text-muted-foreground;
+        color: var(--kit-text-dark);
     }
 
-    /* --- the start screen --- */
+    /* --- the start screen: panels over the darkest grey --- */
 
     .welcome {
-        @apply mx-auto flex h-full max-w-2xl flex-col justify-center gap-6 overflow-y-auto p-10;
+        @apply mx-auto flex h-full max-w-xl flex-col justify-center gap-4 overflow-y-auto p-10;
+    }
+
+    .welcome-title {
+        @apply m-0 mb-2 flex items-center gap-3 text-kit-text;
+        font-family: var(--kit-font-ui);
+        font-size: 20px;
+        font-weight: var(--kit-font-weight-bold);
     }
 
     /* the start page's groups: what to do with experiences, and with files to convert */
     .start-group {
-        @apply space-y-3 rounded-lg border border-border bg-card/40 p-5;
+        @apply shrink-0;
     }
 
-    .start-group h2 {
-        @apply text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    .start-body {
+        @apply flex flex-col gap-3 p-3;
     }
 
-    .start-group p {
-        @apply text-sm;
-    }
-
-    .welcome h1 {
-        @apply text-2xl font-semibold;
-    }
-
-    .welcome p {
-        @apply text-muted-foreground;
+    .start-body p {
+        @apply m-0 leading-[18px];
     }
 
     .welcome-actions {
         @apply flex flex-wrap gap-2;
     }
 
-    .unfinished {
-        @apply flex items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-2;
-    }
-
-    .unfinished > span {
-        @apply flex-1;
-    }
-
-    .recent {
-        @apply space-y-1 pt-1;
-    }
-
-    .recent h3 {
-        @apply mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    /* a recent project: a 32px row, as a menu's, with its remove button on hover */
+    .recent-row {
+        @apply flex items-center pr-1 hover:bg-kit-darkest;
     }
 
     .recent-item {
-        @apply flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-accent/60;
+        @apply flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-3 text-left text-kit-secondary outline-none;
+        font: inherit;
     }
 
-    .recent-row {
-        @apply flex items-center gap-1;
+    .recent-row:hover .recent-item,
+    .recent-item:focus-visible {
+        @apply text-kit-text;
+    }
+
+    .recent-item > span:first-child {
+        @apply truncate;
     }
 
     /* shown on the row's hover, or when it has the keyboard's focus */
     .recent-remove {
-        @apply text-muted-foreground opacity-0 focus-visible:opacity-100;
+        @apply flex cursor-pointer border-0 bg-transparent p-1 text-kit-secondary opacity-0 outline-none hover:text-kit-text focus-visible:opacity-100;
     }
 
     .recent-row:hover .recent-remove {
         @apply opacity-100;
     }
 
-    /* --- dialogs --- */
-
-    .dialog-backdrop {
-        @apply fixed inset-0 z-50 flex items-center justify-center bg-black/50;
+    .unfinished {
+        @apply flex items-center gap-2 px-3 py-1.5;
     }
 
-    .dialog {
-        @apply w-full max-w-lg space-y-3 rounded-lg border border-border bg-background p-6 shadow-lg;
-    }
-
-    .dialog h2 {
-        @apply text-lg font-semibold;
-    }
-
-    .dialog-error {
-        @apply text-sm text-destructive;
-    }
-
-    .dialog-note {
-        @apply rounded-md border border-border bg-muted/40 px-3 py-2 text-sm;
-    }
-
-    .dialog-actions {
-        @apply flex justify-end gap-2 pt-2;
-    }
-
-    .discard-files {
-        @apply list-disc space-y-0.5 pl-5;
-    }
-
-    .new-label {
-        @apply w-16 shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
-    }
-
-    .new-value {
+    .unfinished > span {
         @apply min-w-0 flex-1 truncate;
     }
 
-    .import-dialog {
-        @apply max-w-xl;
-    }
+    /* --- dialogs: the kit's; what's particular to Studio's --- */
 
-    .import-row {
-        @apply space-y-2 rounded-md border border-border bg-muted/40 p-3;
+    .discard-files {
+        @apply m-0 list-disc space-y-0.5 pl-5 text-kit-text;
     }
 
     .drop-hint {
-        @apply pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-lg font-medium;
+        @apply pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-kit-island border-2 border-dashed border-kit-accent bg-kit-accent-faint text-kit-text;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size-l);
+        font-weight: var(--kit-font-weight-bold);
     }
 
     .drop-hint.refused {
-        @apply border-destructive bg-destructive/10 text-destructive;
+        border-color: var(--kit-error);
+        background: rgb(251 34 47 / 10%);
+        color: var(--kit-error);
     }
 
-    /* --- converting --- */
+    /* --- converting: one panel, its files as rows --- */
 
     .convert {
-        @apply mx-auto h-full w-full max-w-3xl space-y-4 overflow-y-auto p-8;
-    }
-
-    .convert h1 {
-        @apply text-xl font-semibold;
+        @apply mx-auto h-full w-full max-w-3xl overflow-y-auto p-8;
     }
 
     .convert-return {
-        @apply text-muted-foreground;
+        @apply m-0 px-3 pt-3;
     }
 
     .convert-drop {
-        @apply space-y-2 rounded-lg border-2 border-dashed border-border p-10 text-center;
+        @apply m-3 flex flex-col items-center gap-3 rounded-kit-island border-2 border-dashed border-kit-light p-10 text-center;
+    }
+
+    .convert-drop p {
+        @apply m-0;
     }
 
     .convert-list {
-        @apply m-0 list-none space-y-2 p-0;
+        @apply m-0 list-none p-0;
     }
 
     .convert-item {
-        @apply space-y-2 rounded-md border border-border bg-card/90 p-3;
+        @apply flex flex-col gap-2 border-b border-kit-dark px-3 py-2.5;
     }
 
     .convert-item.running {
-        @apply border-primary/50;
+        box-shadow: inset 2px 0 0 var(--kit-accent);
     }
 
     .convert-line {
@@ -287,11 +258,7 @@
     }
 
     .convert-name {
-        @apply min-w-0 truncate font-medium;
-    }
-
-    .convert-activity {
-        @apply text-sm;
+        @apply min-w-0 truncate font-semibold text-kit-text;
     }
 
     .convert-buttons {
@@ -306,20 +273,29 @@
         @apply flex cursor-pointer items-center gap-1.5;
     }
 
-    .convert-progress {
-        @apply h-2 w-full overflow-hidden rounded-full accent-primary;
+    .convert-error {
+        @apply flex-1 text-kit-error;
     }
 
-    .convert-error {
-        @apply flex-1 text-destructive;
+    .spacer {
+        @apply flex-1;
     }
 
     .convert-footer {
-        @apply flex items-center gap-3 rounded-md border border-border bg-card/90 p-3;
+        @apply flex items-center gap-2 bg-kit-dark px-3 py-2;
+    }
+
+    .new-label {
+        @apply w-16 shrink-0 font-semibold uppercase;
+        font-size: var(--kit-font-size-s);
+    }
+
+    .new-value {
+        @apply min-w-0 flex-1 truncate text-kit-text;
     }
 
     .convert-hint {
-        @apply text-xs;
+        @apply m-0 px-3 py-2.5;
     }
 }
 
