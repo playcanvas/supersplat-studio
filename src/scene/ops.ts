@@ -146,8 +146,8 @@ const addNode = ({ doc, ids }: Scene, parent: number) => {
 };
 
 /**
- * Deletes a node, the nodes below it and the elements on them. Refused when that would take the
- * scene's last splat, or an element the start or an animation uses.
+ * Deletes a node, the nodes below it and the elements on them. Refused when that would take an
+ * element the start or an animation uses.
  *
  * @param scene - The document and its ids.
  * @param index - The node.
@@ -155,15 +155,11 @@ const addNode = ({ doc, ids }: Scene, parent: number) => {
  */
 const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
     const gone = new Set(subtree(doc, index));
-    if (gone.size === doc.nodes.length) return 'A scene keeps at least one node';
     const elementMaps: Record<string, number[]> = {};
     const elements: Record<string, unknown[]> = {};
     const elementIds: Record<string, string[]> = {};
     for (const [type, list] of Object.entries(doc.elements ?? {}) as [string, { node?: number }[]][]) {
         const removed = new Set(list.flatMap((e, i) => (e.node !== undefined && gone.has(e.node) ? [i] : [])));
-        if (type === 'splat' && removed.size > 0 && removed.size === list.length) {
-            return 'It places the scene’s last splat, and a scene keeps at least one';
-        }
         for (const i of removed) {
             const uses = usedBy(doc, type, i);
             if (uses.length) return `Its ${type} ${i} is used by ${uses.join(', ')}`;
@@ -345,8 +341,7 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
 };
 
 /**
- * Deletes an element. Refused for the scene's last splat, and for an element the start or an
- * animation uses.
+ * Deletes an element. Refused for an element the start or an animation uses.
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
@@ -355,7 +350,6 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
  */
 const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene | string => {
     const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
-    if (type === 'splat' && list.length <= 1) return 'A scene keeps at least one splat';
     const uses = usedBy(doc, type, index);
     if (uses.length) return `It is used by ${uses.join(', ')}`;
     const kept = list.filter((_, i) => i !== index);

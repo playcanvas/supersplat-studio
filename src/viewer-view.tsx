@@ -48,6 +48,8 @@ const ViewerView = ({
     const [error, setError] = useState<string | null>(null);
     // the document the viewer was created with or last given
     const applied = useRef<ExperienceSettingsV3 | null>(null);
+    // the editor in use: the render that replaces a viewer still holds the one destroyed with it
+    const live = useRef<Editor | null>(null);
     // the latest callbacks, for the editor made once per viewer
     const callbacks = useRef({ onSelect, onCommit });
     useEffect(() => {
@@ -81,6 +83,7 @@ const ViewerView = ({
                     select: (t) => callbacks.current.onSelect(t),
                     commit: (e) => callbacks.current.onCommit(e)
                 });
+                live.current = made;
                 setViewer(created);
                 setEditor(made);
                 setError(null);
@@ -91,6 +94,7 @@ const ViewerView = ({
         );
         return () => {
             cancelled = true;
+            live.current = null;
             made?.destroy();
             handle?.destroy();
             setViewer(null);
@@ -100,16 +104,22 @@ const ViewerView = ({
 
     useEffect(() => onViewer?.(viewer, editor), [viewer, editor, onViewer]);
 
-    // every edit after creation
+    // every edit after creation, to the viewer in use (not one destroyed in this render)
     useEffect(() => {
-        if (!viewer || applied.current === document) return;
+        if (!viewer || editor !== live.current || applied.current === document) return;
         applied.current = document;
         viewer.applySettings(document);
-    }, [viewer, document]);
+    }, [viewer, editor, document]);
 
-    useEffect(() => editor?.setDocument(document), [editor, document]);
-    useEffect(() => editor?.setSelection(target), [editor, target]);
-    useEffect(() => editor?.setTool(tool), [editor, tool]);
+    useEffect(() => {
+        if (editor === live.current) editor?.setDocument(document);
+    }, [editor, document]);
+    useEffect(() => {
+        if (editor === live.current) editor?.setSelection(target);
+    }, [editor, target]);
+    useEffect(() => {
+        if (editor === live.current) editor?.setTool(tool);
+    }, [editor, tool]);
 
     // play starts the experience over; stop comes back to editing where it was left
     useEffect(() => {

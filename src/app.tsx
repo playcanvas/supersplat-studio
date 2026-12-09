@@ -2,11 +2,12 @@ import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { ArrowLeft, Download, Move, Play, Redo2, Rotate3d, RotateCcw, Square, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Download, Hammer, Move, Play, Redo2, Rotate3d, RotateCcw, Square, Undo2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { runProxy } from './convert/proxy/run-proxy';
 import { ACCEPTED, discardConversion, queue, unfinishedConversions } from './convert/queue';
-import type { ConvertItem, ConvertKind } from './convert/queue';
+import type { ConvertKind } from './convert/queue';
 import type { SavedJob } from './convert/streamed-sog/job-persistence';
 import { formatBytes } from './convert/streamed-sog/progress-model';
 import type { Editor, EditorTarget, Tool, ViewportEdit } from './editor/editor';
@@ -14,16 +15,14 @@ import { BackgroundPanel } from './panels/background-panel';
 import { CameraInspector } from './panels/camera-inspector';
 import { ConvertScreen } from './panels/convert-screen';
 import { ElementInspector } from './panels/element-inspector';
-import { ImportDialog } from './panels/import-dialog';
-import type { ImportChoice, ImportFile } from './panels/import-dialog';
 import { LookPanel } from './panels/look-panel';
-import { NewExperienceDialog } from './panels/new-experience-dialog';
 import { NodeInspector } from './panels/node-inspector';
 import { Outliner } from './panels/outliner';
+import { parseRoute, showRoute } from './route';
+import type { Route } from './route';
 import { entryBytes, removeEntry, writeText } from './scene/folder';
-import { openFolder, openUrl } from './scene/load';
+import { openUrl } from './scene/load';
 import type { OpenScene } from './scene/load';
-import { copyIn, createExperience, pickSplats, splatFormat } from './scene/new';
 import {
     addCamera,
     addNode,
@@ -36,8 +35,25 @@ import {
     moveNode
 } from './scene/ops';
 import type { Scene, Selection } from './scene/ops';
+import {
+    checkSource,
+    createProject,
+    defaultCompression,
+    isBuilt,
+    isProject,
+    openProject,
+    plannedAsset,
+    rememberSource,
+    sameStat,
+    statOf,
+    withProxies,
+    writeProxy,
+    writeStudio
+} from './scene/project';
+import type { Compression, SourceRecord, Stat, StudioFile } from './scene/project';
 import { addRecent, listRecent, removeRecent, requestAccess } from './scene/recent';
 import type { RecentFolder } from './scene/recent';
+import { copyIn, pickSplats, splatFormat } from './scene/splat-files';
 import { useDocumentStore } from './scene/store';
 import { Button } from './ui/button';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
@@ -96,13 +112,16 @@ const download = (name: string, text: string) => {
     URL.revokeObjectURL(url);
 };
 
+// development: ?scene=<served folder>/ opens a scene from a url, in place of the page in the path
+const devScene = !!new URLSearchParams(location.search).get('scene');
+
 // a keydown in a text field undoes the text, not the document
 const typingIn = (target: EventTarget | null) =>
     target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text');
 
 const App = () => {
     const store = useDocumentStore();
-    const { scene, edit, reset, replace, undo, redo } = store;
+    const { scene, edit, reset, replace, amend, undo, redo } = store;
     const doc = scene?.doc ?? null;
     // the scene now, for work that finishes after an await
     const sceneRef = useRef(scene);
@@ -129,29 +148,50 @@ const App = () => {
     const [tool, setTool] = useState<Tool>('translate');
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
-    // asking before closing a project with changes that aren't written
-    const [closing, setClosing] = useState(false);
+    // asking before closing a project with changes that aren't written, and where to go once it closes
+    const [closing, setClosing] = useState<Route | null>(null);
     // asking before Discard, with what it removes
     const [discarding, setDiscarding] = useState<{ name: string; bytes: number }[] | null>(null);
-    // the New experience dialog is open, with a splat chosen already when it comes from a conversion
-    const [creating, setCreating] = useState<false | { splat?: FileSystemFileHandle }>(false);
+    // the open folder project's id in the recent list, which its url names
+    const [openedId, setOpenedId] = useState<string | null>(null);
+    // an experience's page with nothing open (reloaded, or come back to): its folder, to reopen
+    // with a click, as the browser asks for permission again
+    const [reopenTarget, setReopenTarget] = useState<RecentFolder | null>(null);
     // converting files, the third place beside the start screen and a project
-    const [converting, setConverting] = useState(false);
+    const [converting, setConverting] = useState(() => !devScene && parseRoute(location.pathname).page === 'convert');
     const convertState = useSyncExternalStore(queue.subscribe, queue.getState);
     // streamed SOGs left unfinished, which the start screen offers to resume
     const [unfinished, setUnfinished] = useState<SavedJob[]>([]);
+    // the open project's studio.json, as Studio last wrote it; the ref for work across awaits
+    const [studio, setStudio] = useState<StudioFile | null>(null);
+    const studioRef = useRef<StudioFile | null>(null);
+    // what each source was found to be when last checked, by record id: absent until checked
+    const [checks, setChecks] = useState<Record<string, 'ok' | 'missing' | 'unchecked'>>({});
+    // making proxies, in words, while it goes
+    const [proxying, setProxying] = useState<string | null>(null);
 
     const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
+    // puts the url back to the page showing, for handlers set up before it's known
+    const restoring = useRef<() => void>(() => undefined);
+    // counts closings, so a write scheduled before one, or a url for the project closed, never
+    // happens after it
+    const closings = useRef(0);
 
     useEffect(() => {
         listRecent().then(setRecent, () => setRecent([]));
     }, []);
 
     // Opens a scene. A folder project's session starts here, or carries on from the one that
-    // closed it to convert
+    // closed it to convert. A folder project's page is its own url: a new history entry, or in
+    // place of the current one (coming back from converting for it)
     const open = useCallback(
-        (next: OpenScene, carried?: Session) => {
+        (next: OpenScene, carried?: Session, replaceRoute = false) => {
             setOpened(next);
+            studioRef.current = next.studio ?? null;
+            setStudio(next.studio ?? null);
+            setChecks({});
+            setOpenedId(null);
+            setReopenTarget(null);
             setPlaying(false);
             reset(next.document);
             setSelection({ kind: 'scene' });
@@ -171,8 +211,16 @@ const App = () => {
                     : `Migrated from v${next.loadedVersion}. Your first change writes settings.json as v3.`
             );
             if (next.source.kind === 'folder') {
-                addRecent(next.source.handle).then(setRecent, (err: Error) =>
-                    console.warn('Studio could not remember the folder:', err)
+                // the url is for the project still open, not one closed while the list was written
+                const at = closings.current;
+                addRecent(next.source.root).then(
+                    (list) => {
+                        setRecent(list);
+                        if (closings.current !== at) return;
+                        setOpenedId(list[0].id);
+                        showRoute({ page: 'experience', id: list[0].id, convert: false }, replaceRoute);
+                    },
+                    (err: Error) => console.warn('Studio could not remember the folder:', err)
                 );
             }
         },
@@ -182,7 +230,7 @@ const App = () => {
     const onOpenFolder = async () => {
         try {
             const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-            open(await openFolder(handle));
+            open(await openProject(handle));
         } catch (err) {
             if ((err as Error).name !== 'AbortError') fail(err);
         }
@@ -194,25 +242,56 @@ const App = () => {
                 setMessage(`Studio needs permission to open ${folder.name}`);
                 return;
             }
-            open(await openFolder(folder.handle));
+            // a folder that isn't a project (one from before projects) leaves the list
+            if (!(await isProject(folder.handle))) {
+                await onForgetRecent(folder);
+                setMessage(`${folder.name} isn't a Studio project, so it's off the recent list`);
+                setReopenTarget(null);
+                showRoute({ page: 'start' }, true);
+                return;
+            }
+            open(await openProject(folder.handle));
         } catch (err) {
-            // a folder that has gone, or lost its settings, leaves the list
+            // a folder that has gone leaves the list
             if ((err as Error).name === 'NotFoundError') {
                 setRecent(await removeRecent(folder.handle));
                 setMessage(`${folder.name} is no longer there`);
+                setReopenTarget(null);
+                showRoute({ page: 'start' }, true);
             } else {
                 fail(err);
             }
         }
     };
 
-    const onNew = () => {
+    // takes a folder off the recent list, leaving the folder as it is
+    const onForgetRecent = async (folder: RecentFolder) => {
+        try {
+            setRecent(await removeRecent(folder.handle));
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // A new experience is a project in a folder chosen: studio.json, and an empty document for its
+    // build folder. A folder that holds a project or an experience already opens instead
+    const onNew = async () => {
         setMessage(null);
-        setCreating({});
+        try {
+            const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            if (await isProject(handle)) {
+                open(await openProject(handle));
+                setMessage((m) => `${handle.name} holds a project already, so it opened${m ? `. ${m}` : ''}`);
+            } else {
+                open(await createProject(handle));
+            }
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
     };
 
     // the start screen lists unfinished conversions whenever it shows
-    const onStart = !opened && !converting;
+    const onStart = !opened && !converting && !reopenTarget;
     useEffect(() => {
         if (!onStart) return;
         let cancelled = false;
@@ -238,6 +317,7 @@ const App = () => {
             }
             setMessage(null);
             setConverting(true);
+            showRoute({ page: 'convert' });
             void queue.resume(saved).catch(fail);
         } catch (err) {
             fail(err);
@@ -248,42 +328,6 @@ const App = () => {
         await discardConversion(saved);
         setUnfinished((jobs) => jobs.filter((job) => job.snapshot.id !== saved.snapshot.id));
     };
-
-    // a finished conversion becomes an experience: a streamed SOG's folder is one already; a SOG
-    // goes to the New experience dialog, chosen
-    const onMakeExperience = async (item: ConvertItem) => {
-        if (!item.result || !item.folder) return;
-        try {
-            if (item.kind === 'streamed') {
-                const dir = await item.folder.getDirectoryHandle(item.result.name);
-                setConverting(false);
-                open(await createExperience(dir, null));
-            } else {
-                setCreating({ splat: await item.folder.getFileHandle(item.result.path) });
-            }
-        } catch (err) {
-            fail(err);
-        }
-    };
-
-    const onCreated = (created: OpenScene) => {
-        setCreating(false);
-        setConverting(false);
-        open(created);
-    };
-
-    // the folder chosen for a new experience holds one already
-    const onOpenExisting = async (handle: FileSystemDirectoryHandle) => {
-        setCreating(false);
-        setConverting(false);
-        try {
-            open(await openFolder(handle));
-        } catch (err) {
-            fail(err);
-        }
-    };
-
-    const onCancelNew = useCallback(() => setCreating(false), []);
 
     // development: ?scene=<served folder>/&content=<splat file, for v1 and v2 settings>
     useEffect(() => {
@@ -297,8 +341,17 @@ const App = () => {
     useEffect(() => {
         if (!import.meta.env.DEV) return;
         const hooks = window as unknown as Record<string, unknown>;
-        hooks.studioOpenFolder = async (handle: FileSystemDirectoryHandle) => open(await openFolder(handle));
-        hooks.studioNew = async (handle: FileSystemDirectoryHandle) => open(await createExperience(handle, null));
+        hooks.studioOpenFolder = async (handle: FileSystemDirectoryHandle) => open(await openProject(handle));
+        hooks.studioNew = async (handle: FileSystemDirectoryHandle) => open(await createProject(handle));
+        // a new project in a folder, with a file at its top copied into build/ on a node
+        hooks.studioMakeExperience = async (handle: FileSystemDirectoryHandle, asset: GsplatAsset) => {
+            const scene = await createProject(handle);
+            if (scene.source.kind !== 'folder') return;
+            const url = await copyIn(scene.source.handle, await handle.getFileHandle(asset.url));
+            const document = addSplat({ doc: scene.document, ids: makeIds(scene.document) }, { ...asset, url }).scene
+                .doc;
+            open({ ...scene, document, created: [url] });
+        };
         hooks.studioDocument = () => doc;
         hooks.studioViewer = () => viewer;
         hooks.studioEditor = () => editor;
@@ -337,13 +390,12 @@ const App = () => {
             // the close and discard dialogs take the keyboard: Escape cancels them
             if (closing || discarding) {
                 if (e.key === 'Escape') {
-                    setClosing(false);
+                    setClosing(null);
                     setDiscarding(null);
+                    restoring.current();
                 }
                 return;
             }
-            // the New experience dialog handles its own keys
-            if (creating) return;
             if (playing || typingIn(e.target) || e.target instanceof HTMLSelectElement) return;
             const key = e.key.toLowerCase();
             if (e.metaKey || e.ctrlKey) {
@@ -365,7 +417,30 @@ const App = () => {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo, playing, editor, closing, discarding, creating]);
+    }, [undo, redo, playing, editor, closing, discarding]);
+
+    // A change to the project's studio.json: shown at once, and written to its folder in order
+    const studioWrites = useRef<Promise<unknown>>(Promise.resolve());
+    const updateStudio = (change: (s: StudioFile) => StudioFile) => {
+        const root = opened?.source.kind === 'folder' ? opened.source.root : null;
+        if (!studioRef.current || !root) return;
+        const next = change(studioRef.current);
+        studioRef.current = next;
+        setStudio(next);
+        studioWrites.current = studioWrites.current.then(() => writeStudio(root, next)).catch(fail);
+    };
+    const updateRecord = (id: string, change: Partial<SourceRecord>) =>
+        updateStudio((s) => ({ ...s, sources: s.sources.map((r) => (r.id === id ? { ...r, ...change } : r)) }));
+
+    // the document as the viewer shows it: a splat not built from its source as it is, its proxy
+    const shownInitial = useMemo(() => opened && withProxies(opened.document, opened.studio), [opened]);
+    const shown = useMemo(() => doc && withProxies(doc, studio), [doc, studio]);
+    // the project's sources the document uses, and those whose splats need building
+    const usedSources = useMemo(
+        () => (studio && doc ? studio.sources.filter((r) => doc.assets.gsplat?.some((a) => a.url === r.url)) : []),
+        [studio, doc]
+    );
+    const unbuilt = usedSources.filter((r) => !isBuilt(r));
 
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
@@ -408,117 +483,269 @@ const App = () => {
             next = added.scene;
             id = added.id;
         }
-        if (next && id) apply(next, { kind: 'node', id });
+        if (next && id) addToScene(next, id);
         if (skipped.length) {
             setMessage(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz and .lcc2 files`);
         }
     };
 
-    // splats coming into the project go through the import dialog: as is, or converted
-    const [importing, setImporting] = useState<ImportFile[] | null>(null);
-    // a project closed to convert its imports, which reopens with the results
+    // splats just added, with the last one's node selected so the gizmo is on it
+    const addToScene = (next: Scene, id: string) => {
+        apply(next, { kind: 'node', id });
+        // the viewer doesn't reveal a scene it opened with no splats, even once one is added: the
+        // first one starts it again, with the document (and project) as they are now
+        const withSplats = next.doc;
+        const project = studioRef.current ?? undefined;
+        setOpened((o) =>
+            o && !o.document.elements?.splat?.length ? { ...o, document: withSplats, studio: project } : o
+        );
+    };
+
+    // A proxy of a source as it is now, written over its old one or as a new one
+    const makeProxyOf = async (file: File, replaces?: string) => {
+        const root = opened?.source.kind === 'folder' ? opened.source.root : null;
+        if (!root || !studioRef.current) throw new Error('No project is open');
+        setProxying(`Making a proxy of ${file.name}`);
+        try {
+            const result = await runProxy(file, studioRef.current.proxyTarget, (done) =>
+                setProxying(`Making a proxy of ${file.name}: ${Math.round(done * 100)}%`)
+            );
+            return { ...result, path: await writeProxy(root, file.name, result.ply, replaces) };
+        } finally {
+            setProxying(null);
+        }
+    };
+
+    // Files coming into a project: a PLY is a source, kept where it is, shown by a proxy made now
+    // and built later; a file in a format the viewer reads as it is is copied into the build
+    // folder. Each joins on a node of its own, in one undo step
+    const addFiles = async (files: { file: File; handle: FileSystemFileHandle | null }[]) => {
+        const source = opened?.source;
+        if (source?.kind !== 'folder' || !studioRef.current) return;
+        const plys = files.filter(({ file }) => file.name.toLowerCase().endsWith('.ply'));
+        const others = files.filter((f) => !plys.includes(f));
+        const refused: string[] = [];
+        const assets: GsplatAsset[] = [];
+        try {
+            for (const { file, handle } of plys) {
+                // a source is read again to check and build it, which takes its handle
+                if (!handle) {
+                    refused.push(file.name);
+                    continue;
+                }
+                const proxy = await makeProxyOf(file);
+                const compression = defaultCompression(proxy.sourceCount);
+                const asset = await plannedAsset(source.handle, studioRef.current, file.name, compression);
+                const record: SourceRecord = {
+                    id: crypto.randomUUID(),
+                    url: asset.url,
+                    name: file.name,
+                    ...statOf(file),
+                    count: proxy.sourceCount,
+                    proxy: proxy.path,
+                    compression,
+                    built: null
+                };
+                await rememberSource(studioRef.current, record, handle);
+                updateStudio((s) => ({ ...s, sources: [...s.sources, record] }));
+                assets.push(asset);
+            }
+        } catch (err) {
+            fail(err);
+        }
+        let next = sceneRef.current;
+        let id: string | null = null;
+        for (const asset of assets) {
+            if (!next) break;
+            const added = addSplat(next, asset);
+            next = added.scene;
+            id = added.id;
+        }
+        if (next && id) addToScene(next, id);
+        if (others.length) await addSplatFiles(others.map((f) => f.handle ?? f.file));
+        if (refused.length) {
+            setMessage(
+                `Studio can't keep track of ${refused.join(', ')}: add it with + Splat, or drag it from Finder or Explorer`
+            );
+        }
+    };
+
+    // A source found changed has its proxy made again, and its splat needs building; one Studio
+    // can't read is marked. Without asking: a source this visit has no access to stays unchecked
+    const checkSources = async (ask: boolean, only?: SourceRecord[]) => {
+        const project = studioRef.current;
+        if (!project) return [];
+        const found: { record: SourceRecord; file: File | null; handle: FileSystemFileHandle | null }[] = [];
+        for (const record of only ?? usedSources) {
+            const check = await checkSource(project, record, ask).catch(() => ({ state: 'missing' as const }));
+            setChecks((c) => ({ ...c, [record.id]: check.state }));
+            if (check.state !== 'ok') {
+                found.push({ record, file: null, handle: null });
+                continue;
+            }
+            let current = record;
+            if (!sameStat(statOf(check.file), record)) {
+                const proxy = await makeProxyOf(check.file, record.proxy);
+                current = { ...record, ...statOf(check.file), count: proxy.sourceCount };
+                updateRecord(record.id, current);
+            }
+            found.push({ record: current, file: check.file, handle: check.handle });
+        }
+        return found;
+    };
+    const checkRef = useRef(checkSources);
+    useEffect(() => {
+        checkRef.current = checkSources;
+    });
+    // when a project opens, and whenever Studio comes back to the front (a source may have been
+    // saved from the editor meanwhile)
+    const projectOpen = !!studio && !!opened;
+    useEffect(() => {
+        if (!projectOpen) return;
+        let checking = false;
+        const check = () => {
+            if (checking || document.visibilityState !== 'visible') return;
+            checking = true;
+            void checkRef
+                .current(false)
+                .catch(fail)
+                .finally(() => {
+                    checking = false;
+                });
+        };
+        check();
+        window.addEventListener('focus', check);
+        return () => window.removeEventListener('focus', check);
+    }, [projectOpen, opened, fail]);
+
+    // a project closed to build, which reopens with what was built
     const [returnTo, setReturnTo] = useState<{
         handle: FileSystemDirectoryHandle;
         name: string;
+        /** Its id in the recent list, for the url. */
+        id: string | null;
         /** The project's session, which carries on when it reopens. */
         session: Session;
-        /** Files copied in to use as they are, added when it reopens. */
-        asIs: GsplatAsset[];
-        /** The conversions' queue items. */
+        /** The builds' queue items. */
         ids: string[];
+        /** Each build: its queue item, its source, and what it was built from. */
+        builds: { id: string; record: string; stat: Stat; compression: Compression }[];
     } | null>(null);
 
     const onAddSplat = async () => {
         try {
             const handles = await pickSplats();
             if (!handles.length) return;
-            setImporting(await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle }))));
+            await addFiles(
+                await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })))
+            );
         } catch (err) {
             fail(err);
         }
     };
 
-    // The import dialog's choices. All as is: added in place. With conversions: the project's
-    // changes are written and it closes, the files used as they are copied in, and the rest
-    // converted into its folder; it reopens with all of them
-    const onImport = async (choices: (ImportFile & { choice: ImportChoice })[]) => {
-        setImporting(null);
+    // Build: each splat whose output isn't from its source as it is now, compressed as it is to be,
+    // is converted into the build folder. Sources are read again first, asking for access (from
+    // the click). Converting needs the whole machine, so the project closes, and reopens after
+    const onBuild = async () => {
         const source = opened?.source;
-        if (source?.kind !== 'folder') return;
-        const asIs = choices.filter((c) => c.choice === 'asis');
-        const convert = choices.filter((c) => c.choice !== 'asis');
-        if (!convert.length) {
-            await addSplatFiles(asIs.map((c) => c.handle ?? c.file));
-            return;
-        }
-        if (!(await flush())) {
-            setMessage(`Fix this first, so the project can be written before converting: ${error}`);
-            return;
-        }
+        if (source?.kind !== 'folder' || !studioRef.current) return;
+        setMessage(null);
         try {
-            const assets: GsplatAsset[] = [];
-            for (const c of asIs) {
-                const url = await copyIn(source.handle, c.handle ?? c.file);
-                assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format: splatFormat(url)! });
+            const found = await checkSources(true);
+            const unread = found.filter((f) => !f.file).map((f) => f.record.name);
+            const toBuild = found.filter((f) => f.file && !isBuilt(f.record));
+            if (!toBuild.length) {
+                setMessage(
+                    unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Every splat is built'
+                );
+                return;
             }
-            const carried: Session = {
-                original: session?.original ?? null,
-                created: [...(session?.created ?? []), ...assets.map((a) => a.url)]
-            };
+            if (!(await flush())) {
+                setMessage(`Fix this first, so the project can be written before building: ${error}`);
+                return;
+            }
+            await studioWrites.current;
             const { ids } = queue.add(
-                convert.map((c) => ({
-                    file: c.file,
-                    handle: c.handle,
-                    kind: c.choice as ConvertKind,
+                toBuild.map((f) => ({
+                    file: f.file!,
+                    handle: f.handle,
+                    kind: (f.record.compression.format === 'streamed-sog' ? 'streamed' : 'sog') as ConvertKind,
                     folder: source.handle
                 }))
             );
-            setReturnTo({ handle: source.handle, name: source.name, session: carried, asIs: assets, ids });
+            setReturnTo({
+                handle: source.root,
+                name: source.name,
+                id: openedId,
+                session: session ?? { original: null, created: [] },
+                ids,
+                builds: toBuild.map((f, i) => ({
+                    id: ids[i],
+                    record: f.record.id,
+                    stat: statOf(f.file!),
+                    compression: f.record.compression
+                }))
+            });
             closeProject();
             setConverting(true);
+            if (openedId) showRoute({ page: 'experience', id: openedId, convert: true });
             void queue.start().catch(fail);
+            if (unread.length) setMessage(`Studio can't read ${unread.join(', ')}, so is building the rest`);
         } catch (err) {
             fail(err);
         }
     };
 
-    // The project back from converting, with what was imported: the files used as they are and the
-    // conversions that finished, each on a node of its own. One left paused or failed is named, and
-    // stays to resume from the start screen
+    // The project back from building: each splat built names its output, and the output it
+    // replaces goes. One that didn't finish is named, to build again
     const reopenProject = async () => {
         const back = returnTo;
         if (!back) return;
         setReturnTo(null);
         const items = queue.getState().items.filter((item) => back.ids.includes(item.id));
-        const results: GsplatAsset[] = items.flatMap((item) =>
-            item.status === 'done' && item.result
-                ? [
-                      {
-                          name: item.result.name,
-                          url: item.result.path,
-                          format: item.kind === 'streamed' ? ('streamed-sog' as const) : ('sog' as const)
-                      }
-                  ]
-                : []
-        );
         const unfinished = items.filter((item) => item.status !== 'done').map((item) => item.file.name);
         queue.removeAll(items.filter((item) => item.status !== 'paused').map((item) => item.id));
         try {
-            const scene = await openFolder(back.handle);
-            const added = [...back.asIs, ...results];
-            let next: Scene = { doc: scene.document, ids: makeIds(scene.document) };
-            for (const asset of added) next = addSplat(next, asset).scene;
+            const scene = await openProject(back.handle);
+            let doc = scene.document;
+            let project = scene.studio;
+            const built: string[] = [];
+            if (project && scene.source.kind === 'folder') {
+                for (const b of back.builds) {
+                    const item = items.find((i) => i.id === b.id);
+                    const record: SourceRecord | undefined = project.sources.find((r) => r.id === b.record);
+                    if (item?.status !== 'done' || !item.result || !record) continue;
+                    const url = item.result.path;
+                    if (record.url !== url) {
+                        const gsplat = doc.assets.gsplat?.map((a) =>
+                            a.url === record.url ? { ...a, url, format: b.compression.format } : a
+                        );
+                        doc = { ...doc, assets: { ...doc.assets, gsplat } };
+                        const old = record.url.split('/')[0];
+                        if (old !== url.split('/')[0]) await removeEntry(scene.source.handle, old);
+                    }
+                    project = {
+                        ...project,
+                        sources: project.sources.map((r): SourceRecord =>
+                            r.id === record.id
+                                ? { ...r, ...b.stat, url, built: { ...b.stat, compression: b.compression } }
+                                : r
+                        )
+                    };
+                    built.push(record.name);
+                }
+                await writeStudio(back.handle, project);
+            }
             setConverting(false);
-            // the results are Studio's too, for Close and Discard
             open(
-                { ...scene, document: next.doc, unsaved: scene.unsaved || added.length > 0 },
-                { ...back.session, created: [...back.session.created, ...results.map((r) => r.url.split('/')[0])] }
+                { ...scene, document: doc, studio: project, unsaved: scene.unsaved || doc !== scene.document },
+                back.session,
+                true
             );
             const parts = [
-                added.length ? `Added ${added.length} ${added.length === 1 ? 'splat' : 'splats'} to ${back.name}` : '',
-                unfinished.length
-                    ? `${unfinished.join(', ')} didn't finish: resume from the start screen, then add with + Splat`
-                    : ''
+                built.length ? `Built ${built.join(', ')}` : '',
+                unfinished.length ? `${unfinished.join(', ')} didn't finish building: Build again to retry` : ''
             ].filter(Boolean);
             setMessage(parts.join('. ') || null);
         } catch (err) {
@@ -554,8 +781,8 @@ const App = () => {
             ? 'Only a project opened from a folder can add splats'
             : playing
               ? 'Stop playing to add splats'
-              : importing
-                ? 'Finish importing first'
+              : proxying
+                ? 'Wait for the proxy to be made'
                 : null;
     const [dragging, setDragging] = useState(false);
     // dropped files go to the project, or to Convert, which keeps their handles so a streamed SOG
@@ -568,7 +795,7 @@ const App = () => {
             })
         );
         if (!converting) {
-            setImporting(files);
+            await addFiles(files);
             return;
         }
         const { skipped } = queue.add(files);
@@ -632,8 +859,6 @@ const App = () => {
     // A folder project keeps its folder in step: each change is written to settings.json shortly
     // after it's made, once the document is valid. Writes go one at a time, in order
     const writing = useRef<Promise<unknown>>(Promise.resolve());
-    // counts closings, so a write scheduled before one never happens after it
-    const closings = useRef(0);
     const write = useCallback(
         (handle: FileSystemDirectoryHandle, next: ExperienceSettingsV3) => {
             const done = writing.current.then(async () => {
@@ -675,7 +900,7 @@ const App = () => {
     // Back to the start screen, where another project is opened or started
     const closeProject = () => {
         closings.current++;
-        setClosing(false);
+        setClosing(null);
         setDiscarding(null);
         setOpened(null);
         // the viewport unmounts with its viewer, which is destroyed
@@ -687,14 +912,57 @@ const App = () => {
         setSelection({ kind: 'scene' });
         setPlaying(false);
         setMessage(null);
-        // a development url's scene stays closed on reload
-        if (location.search) history.replaceState(null, '', location.pathname);
     };
+
+    // An experience's page with nothing open shows its folder, to reopen with a click: the browser
+    // asks for permission again. A conversion that was under way for it is gone
+    const showReopen = (id: string) => {
+        showRoute({ page: 'experience', id, convert: false }, true);
+        listRecent().then((list) => {
+            const found = list.find((f) => f.id === id);
+            if (found) {
+                setReopenTarget(found);
+            } else {
+                setMessage("Studio doesn't remember that experience: open its folder again");
+                showRoute({ page: 'start' }, true);
+            }
+        }, fail);
+    };
+
+    // A page entered from the start page, or once a project closes: its url, and what it shows
+    const enter = (route: Route, replace = false) => {
+        setReopenTarget(null);
+        if (route.page === 'convert') {
+            setConverting(true);
+            showRoute(route, replace);
+        } else if (route.page === 'experience') {
+            showReopen(route.id);
+        } else {
+            showRoute(route, replace);
+        }
+    };
+
+    // the page showing now, as a route
+    const currentRoute = (): Route =>
+        converting
+            ? returnTo?.id
+                ? { page: 'experience', id: returnTo.id, convert: true }
+                : { page: 'convert' }
+            : opened
+              ? openedId
+                  ? { page: 'experience', id: openedId, convert: false }
+                  : { page: 'start' }
+              : reopenTarget
+                ? { page: 'experience', id: reopenTarget.id, convert: false }
+                : { page: 'start' };
+
+    // back to the page showing, after the browser's back or forward was refused
+    const restoreRoute = () => showRoute(currentRoute());
 
     // Closing a folder project writes what's left to write, then removes the files Studio put in
     // the folder that settings.json doesn't use: an import undone, or a splat deleted. Its last
     // changes, if they're invalid, aren't written: closing asks first
-    const finishAndClose = async () => {
+    const finishAndClose = async (to: Route) => {
         const handle = folderHandle;
         const created = session?.created ?? [];
         try {
@@ -706,12 +974,67 @@ const App = () => {
             return;
         }
         closeProject();
+        enter(to);
     };
 
-    const onClose = () => {
-        if (folderHandle ? !!error && doc !== saved : doc !== saved) setClosing(true);
-        else void finishAndClose();
+    // Leaving the project for another page closes it, asking first when that loses changes
+    const leave = (to: Route) => {
+        if (folderHandle ? !!error && doc !== saved : doc !== saved) setClosing(to);
+        else void finishAndClose(to);
     };
+
+    const onClose = () => leave({ page: 'start' });
+
+    const cancelClosing = () => {
+        setClosing(null);
+        restoreRoute();
+    };
+
+    useEffect(() => {
+        restoring.current = restoreRoute;
+    });
+
+    // The browser's back and forward go to the page in the url: a project leaves as Close does,
+    // asking first when that loses changes. A conversion running, or a dialog up, keeps the page
+    const popping = useRef<(route: Route) => void>(() => undefined);
+    useEffect(() => {
+        popping.current = (route) => {
+            if (closing || discarding) {
+                restoreRoute();
+            } else if (converting) {
+                if (convertState.running) {
+                    setMessage('Pause or cancel the conversion first');
+                    restoreRoute();
+                } else if (returnTo) {
+                    // back to the project it was converting for, with what finished
+                    void reopenProject();
+                } else {
+                    setConverting(false);
+                    enter(route);
+                }
+            } else if (opened) {
+                if (route.page !== 'experience' || route.id !== openedId || route.convert) leave(route);
+            } else {
+                enter(route);
+            }
+        };
+    });
+    useEffect(() => {
+        const onPop = () => popping.current(parseRoute(location.pathname));
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, []);
+
+    // the page in the url when Studio loads (Convert shows from the start), unless a development
+    // scene opens instead
+    useEffect(() => {
+        if (devScene) return;
+        const route = parseRoute(location.pathname);
+        if (route.page === 'experience') showReopen(route.id);
+        else showRoute(route, true);
+        // once, on load
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // Discard puts the folder back as it was when the project opened, after asking with what goes
     const onDiscard = async () => {
@@ -730,16 +1053,18 @@ const App = () => {
     // The project reopens as it was, or a new one closes
     const discard = async () => {
         const handle = folderHandle;
+        const root = opened?.source.kind === 'folder' ? opened.source.root : null;
         const was = session;
-        if (!handle || !was) return;
+        if (!handle || !root || !was) return;
         closeProject();
         try {
             await writing.current;
             if (was.original === null) await removeEntry(handle, 'settings.json');
             else await writeText(handle, 'settings.json', was.original);
             for (const name of new Set(was.created)) await removeEntry(handle, name);
-            if (was.original !== null) open(await openFolder(handle));
-            setMessage(`Discarded the changes to ${handle.name}`);
+            if (was.original !== null) open(await openProject(root));
+            else enter({ page: 'start' });
+            setMessage(`Discarded the changes to ${root.name}`);
         } catch (err) {
             fail(err);
         }
@@ -769,6 +1094,22 @@ const App = () => {
         [viewer]
     );
     const loaded = useSyncExternalStore(subscribeLoaded, () => !!viewer?.state.loaded);
+
+    // A scene's first splat gives it a start camera: once loaded, the editor frames it, and the
+    // camera takes that view, on the splat's node. It joins the step that added the splat, so the
+    // document is only briefly without one, and undo takes both back
+    const awaitingStart = !!doc?.elements?.splat?.length && doc.start?.camera === undefined;
+    // an experience with no splats yet, whose viewer has nothing to load
+    const emptyScene = !!opened && !!doc && !doc.elements?.splat?.length;
+    useEffect(() => {
+        const current = sceneRef.current;
+        if (!awaitingStart || !loaded || !viewer || !editor || !viewer.sceneBounds || !current) return;
+        const node = current.doc.elements!.splat![0].node;
+        const added = addCamera(current, node, getViewPose(viewer, node)).scene;
+        const cameras = [...added.doc.elements!.camera!];
+        cameras[cameras.length - 1] = { ...cameras[cameras.length - 1], name: 'Start' };
+        amend({ ...added, doc: { ...added.doc, elements: { ...added.doc.elements, camera: cameras } } });
+    }, [awaitingStart, loaded, viewer, editor, amend]);
 
     // what the viewport's gizmos are on: a node or a camera
     const targetKind =
@@ -836,6 +1177,14 @@ const App = () => {
     };
 
     // the inspector for a selected node or element, or null for the scene
+    // a splat element's source, with what Studio last found it to be
+    const sourceOf = (d: ExperienceSettingsV3, type: string, index: number) => {
+        const gsplat = type === 'splat' ? d.elements?.splat?.[index]?.gsplat : undefined;
+        const url = gsplat === undefined ? undefined : d.assets.gsplat?.[gsplat]?.url;
+        const record = studio?.sources.find((r) => r.url === url);
+        return record ? { record, check: checks[record.id] ?? null } : null;
+    };
+
     const selectedInspector = (scene: Scene, doc: ExperienceSettingsV3) => {
         if (current.kind === 'node') {
             return (
@@ -876,6 +1225,8 @@ const App = () => {
                     type={current.type}
                     index={index}
                     edit={edit}
+                    source={sourceOf(doc, current.type, index)}
+                    onCompression={(id, compression) => updateRecord(id, { compression })}
                     onDelete={() => apply(deleteElement(scene, current.type, index), { kind: 'scene' })}
                 />
             );
@@ -924,7 +1275,14 @@ const App = () => {
                                           ? `Reopen ${returnTo.name} with what has finished`
                                           : 'Back to the start screen'
                                 }
-                                onClick={() => (returnTo ? void reopenProject() : setConverting(false))}
+                                onClick={() => {
+                                    if (returnTo) {
+                                        void reopenProject();
+                                    } else {
+                                        setConverting(false);
+                                        enter({ page: 'start' });
+                                    }
+                                }}
                             >
                                 <ArrowLeft />
                                 {returnTo ? `Back to ${returnTo.name}` : 'Back'}
@@ -993,6 +1351,23 @@ const App = () => {
                                     Download settings.json
                                 </Button>
                             )}
+                            {studio && (
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className={unbuilt.length ? 'build needed' : 'build'}
+                                    disabled={!usedSources.length || !!proxying}
+                                    title={
+                                        unbuilt.length
+                                            ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
+                                            : 'Check the sources, and build any that have changed'
+                                    }
+                                    onClick={onBuild}
+                                >
+                                    <Hammer />
+                                    {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
+                                </Button>
+                            )}
                             <span className="spacer" />
                             {doc && (
                                 <div className="mode-tools">
@@ -1032,37 +1407,26 @@ const App = () => {
                             )}
                             <span className="spacer" />
                             {doc && (
-                                <span className={error ? 'status invalid' : 'status valid'} title={error ?? undefined}>
-                                    {error
-                                        ? `Invalid, not saved: ${error}`
-                                        : !folderHandle
-                                          ? 'Valid v3'
-                                          : dirty
-                                            ? 'Saving…'
-                                            : 'Saved'}
+                                <span
+                                    className={error && !awaitingStart ? 'status invalid' : 'status valid'}
+                                    title={error ?? undefined}
+                                >
+                                    {proxying
+                                        ? `${proxying}…`
+                                        : awaitingStart
+                                          ? 'Loading the splat…'
+                                          : error
+                                            ? `Invalid, not saved: ${error}`
+                                            : !folderHandle
+                                              ? 'Valid v3'
+                                              : dirty
+                                                ? 'Saving…'
+                                                : 'Saved'}
                                 </span>
                             )}
                         </>
                     )}
                 </header>
-            )}
-
-            {importing && opened && (
-                <ImportDialog
-                    files={importing}
-                    project={opened.source.name}
-                    onImport={onImport}
-                    onCancel={() => setImporting(null)}
-                />
-            )}
-
-            {creating && (
-                <NewExperienceDialog
-                    onCreate={onCreated}
-                    onOpenExisting={onOpenExisting}
-                    onCancel={onCancelNew}
-                    initialSplat={creating.splat}
-                />
             )}
 
             {closing && opened && (
@@ -1086,14 +1450,14 @@ const App = () => {
                             </>
                         )}
                         <div className="dialog-actions">
-                            <Button size="sm" variant="outline" onClick={() => setClosing(false)}>
+                            <Button size="sm" variant="outline" onClick={cancelClosing}>
                                 Cancel
                             </Button>
                             <Button
                                 size="sm"
                                 variant="outline"
                                 className={folderHandle ? 'primary' : undefined}
-                                onClick={() => void finishAndClose()}
+                                onClick={() => void finishAndClose(closing)}
                             >
                                 {folderHandle ? 'Close' : "Don't download"}
                             </Button>
@@ -1105,6 +1469,7 @@ const App = () => {
                                     onClick={() => {
                                         onDownload();
                                         closeProject();
+                                        enter(closing);
                                     }}
                                 >
                                     Download
@@ -1138,7 +1503,14 @@ const App = () => {
                             </>
                         )}
                         <div className="dialog-actions">
-                            <Button size="sm" variant="outline" onClick={() => setDiscarding(null)}>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setDiscarding(null);
+                                    restoreRoute();
+                                }}
+                            >
                                 Cancel
                             </Button>
                             <Button size="sm" className="primary" onClick={() => void discard()}>
@@ -1196,18 +1568,14 @@ const App = () => {
                     />
                 )}
 
-                <div className="stage">
+                <div className={emptyScene ? 'stage empty' : 'stage'}>
                     {converting ? (
-                        <ConvertScreen
-                            onMakeExperience={onMakeExperience}
-                            onError={setMessage}
-                            returnTo={returnTo?.name ?? null}
-                        />
+                        <ConvertScreen onError={setMessage} returnTo={returnTo?.name ?? null} />
                     ) : opened && doc ? (
                         <ViewerView
                             source={opened.source}
-                            initial={opened.document}
-                            document={doc}
+                            initial={shownInitial ?? opened.document}
+                            document={shown ?? doc}
                             playing={playing}
                             target={target}
                             tool={tool}
@@ -1215,67 +1583,107 @@ const App = () => {
                             onCommit={onViewportCommit}
                             onViewer={onViewer}
                         />
+                    ) : reopenTarget ? (
+                        <div className="reopen">
+                            <h1 className="text-xl font-semibold">{reopenTarget.name}</h1>
+                            <p className="muted text-sm">Studio needs your permission to open this folder again.</p>
+                            <div className="welcome-actions">
+                                <Button size="sm" onClick={() => onOpenRecent(reopenTarget)}>
+                                    Reopen {reopenTarget.name}
+                                </Button>
+                                <Button size="sm" variant="ghost" onClick={() => enter({ page: 'start' })}>
+                                    Start page
+                                </Button>
+                            </div>
+                        </div>
                     ) : (
                         <div className="welcome">
                             <h1>SuperSplat Studio</h1>
-                            <p>
-                                Open a scene folder (a settings.json, v1, v2 or v3, and the files it uses), or start a
-                                new experience from a splat.
-                            </p>
-                            <div className="welcome-actions">
-                                <Button size="sm" variant="outline" onClick={onOpenFolder}>
-                                    Open folder…
-                                </Button>
-                                <Button size="sm" variant="outline" onClick={onNew}>
-                                    New experience…
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setMessage(null);
-                                        setConverting(true);
-                                    }}
-                                >
-                                    Convert files…
-                                </Button>
-                            </div>
-                            {unfinished.map((saved) => (
-                                <div key={saved.snapshot.id} className="unfinished">
-                                    <span>
-                                        {`Unfinished conversion: ${saved.snapshot.input.name} → streamed SOG`}
-                                        <span className="muted">{` in ${saved.workingDir.name}`}</span>
-                                    </span>
-                                    <Button size="sm" variant="outline" onClick={() => onResumeConversion(saved)}>
-                                        Resume
+                            <section className="start-group experience-group">
+                                <h2>Experience</h2>
+                                <p className="muted">
+                                    A project folder: your PLY sources shown by proxies, and the experience built into
+                                    build/.
+                                </p>
+                                <div className="welcome-actions">
+                                    <Button size="sm" variant="outline" onClick={onNew}>
+                                        New…
                                     </Button>
+                                    <Button size="sm" variant="outline" onClick={onOpenFolder}>
+                                        Open…
+                                    </Button>
+                                </div>
+                                {recent.length > 0 && (
+                                    <div className="recent">
+                                        <h3>Recent</h3>
+                                        {recent.map((f) => (
+                                            <div key={f.id} className="recent-row">
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="recent-item h-auto w-full justify-between"
+                                                    onClick={() => onOpenRecent(f)}
+                                                >
+                                                    <span>{f.name}</span>
+                                                    <span className="muted">
+                                                        {new Date(f.openedAt).toLocaleString()}
+                                                    </span>
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="recent-remove size-7 shrink-0 p-0"
+                                                    title={`Remove ${f.name} from the list (the folder stays)`}
+                                                    aria-label={`Remove ${f.name} from the recent list`}
+                                                    onClick={() => onForgetRecent(f)}
+                                                >
+                                                    <X />
+                                                </Button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+                            <section className="start-group convert-group">
+                                <h2>Convert</h2>
+                                <p className="muted">{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
+                                <div className="welcome-actions">
                                     <Button
                                         size="sm"
-                                        variant="link"
-                                        className="link h-auto p-0"
-                                        onClick={() => onDiscardConversion(saved)}
+                                        variant="outline"
+                                        onClick={() => {
+                                            setMessage(null);
+                                            enter({ page: 'convert' });
+                                        }}
                                     >
-                                        Discard
+                                        Convert files…
                                     </Button>
                                 </div>
-                            ))}
-                            {recent.length > 0 && (
-                                <div className="recent">
-                                    <h3>Recent</h3>
-                                    {recent.map((f) => (
+                                {unfinished.map((saved) => (
+                                    <div key={saved.snapshot.id} className="unfinished">
+                                        <span>
+                                            {`Unfinished: ${saved.snapshot.input.name} → streamed SOG`}
+                                            <span className="muted">{` in ${saved.workingDir.name}`}</span>
+                                        </span>
+                                        <Button size="sm" variant="outline" onClick={() => onResumeConversion(saved)}>
+                                            Resume
+                                        </Button>
                                         <Button
                                             size="sm"
-                                            variant="ghost"
-                                            key={`${f.name}-${f.openedAt}`}
-                                            className="recent-item h-auto"
-                                            onClick={() => onOpenRecent(f)}
+                                            variant="link"
+                                            className="link h-auto p-0"
+                                            onClick={() => onDiscardConversion(saved)}
                                         >
-                                            <span>{f.name}</span>
-                                            <span className="muted">{new Date(f.openedAt).toLocaleString()}</span>
+                                            Discard
                                         </Button>
-                                    ))}
-                                </div>
-                            )}
+                                    </div>
+                                ))}
+                            </section>
+                        </div>
+                    )}
+                    {emptyScene && !playing && (
+                        <div className="empty-hint">
+                            This experience has no splats yet. Add one with + Splat in the tree, or drop a file here.
                         </div>
                     )}
                 </div>

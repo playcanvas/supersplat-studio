@@ -80,14 +80,16 @@ const ensureWorker = () => {
  * Serves a folder to the viewer.
  *
  * @param handle - The folder.
- * @param probe - A file the folder has, fetched once to check the worker serves it.
+ * @param probe - A file the folder has, fetched once to check the worker serves it. A new
+ * experience's folder may have none to fetch.
  * @returns The url its files are served under, ending in a slash.
  */
-const serveFolder = async (handle: FileSystemDirectoryHandle, probe: string) => {
+const serveFolder = async (handle: FileSystemDirectoryHandle, probe?: string) => {
     await ensureWorker();
     const id = crypto.randomUUID();
     folders.set(id, handle);
     const base = new URL(`${import.meta.env.BASE_URL}__folder/${id}/`, location.href).href;
+    if (!probe) return base;
 
     // A request the worker doesn't take reaches the web server instead, which answers with the
     // app's own page (or a 404): the engine would then report a broken file. DevTools' "Bypass

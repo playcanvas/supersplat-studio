@@ -7,6 +7,8 @@ const KEY = 'folders';
 const LIMIT = 10;
 
 type RecentFolder = {
+    /** Names the folder in Studio's urls; kept while it stays on the list. */
+    id: string;
     handle: FileSystemDirectoryHandle;
     name: string;
     /** When it was last opened, in ms since the epoch. */
@@ -34,31 +36,37 @@ const run = async <T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
     }
 };
 
-/** The recent folders, newest first. */
+/** The recent folders, newest first. One remembered before folders had ids is given one. */
 const listRecent = async (): Promise<RecentFolder[]> =>
-    ((await run<RecentFolder[] | undefined>('readonly', (store) => store.get(KEY))) ?? []).filter((f) => f.handle);
+    ((await run<RecentFolder[] | undefined>('readonly', (store) => store.get(KEY))) ?? [])
+        .filter((f) => f.handle)
+        .map((f) => (f.id ? f : { ...f, id: crypto.randomUUID() }));
 
 const save = (folders: RecentFolder[]) => run('readwrite', (store) => store.put(folders, KEY));
 
-// The list without the folder: handles are compared by the entry they point at
+// The list without the folder, and the folder's entry if it had one: handles are compared by
+// the entry they point at
 const without = async (folders: RecentFolder[], handle: FileSystemDirectoryHandle) => {
     const keep: RecentFolder[] = [];
+    let found: RecentFolder | null = null;
     for (const folder of folders) {
-        if (!(await folder.handle.isSameEntry(handle))) keep.push(folder);
+        if (await folder.handle.isSameEntry(handle)) found = folder;
+        else keep.push(folder);
     }
-    return keep;
+    return { keep, found };
 };
 
 /**
- * Puts a folder at the top of the list.
+ * Puts a folder at the top of the list, keeping its id if it was on it.
  *
  * @param handle - The folder just opened.
- * @returns The list.
+ * @returns The list, the folder first.
  */
 const addRecent = async (handle: FileSystemDirectoryHandle) => {
+    const { keep, found } = await without(await listRecent(), handle);
     const folders = [
-        { handle, name: handle.name, openedAt: Date.now() },
-        ...(await without(await listRecent(), handle))
+        { id: found?.id ?? crypto.randomUUID(), handle, name: handle.name, openedAt: Date.now() },
+        ...keep
     ];
     await save(folders.slice(0, LIMIT));
     return folders.slice(0, LIMIT);
@@ -71,9 +79,9 @@ const addRecent = async (handle: FileSystemDirectoryHandle) => {
  * @returns The list.
  */
 const removeRecent = async (handle: FileSystemDirectoryHandle) => {
-    const folders = await without(await listRecent(), handle);
-    await save(folders);
-    return folders;
+    const { keep } = await without(await listRecent(), handle);
+    await save(keep);
+    return keep;
 };
 
 /**
@@ -89,5 +97,25 @@ const requestAccess = async (handle: FileSystemDirectoryHandle) => {
     return (await handle.requestPermission(options)) === 'granted';
 };
 
+/**
+ * Keeps a value (such as a file handle) in Studio's database under a key of its own, beside the
+ * recent list.
+ *
+ * @param key - The key, not the recent list's.
+ * @param value - The value, or undefined to forget it.
+ */
+const remember = async (key: string, value: unknown) => {
+    if (value === undefined) await run('readwrite', (store) => store.delete(key));
+    else await run('readwrite', (store) => store.put(value, key));
+};
+
+/**
+ * A value kept with {@link remember}.
+ *
+ * @param key - Its key.
+ * @returns The value, or undefined.
+ */
+const recall = <T>(key: string) => run<T | undefined>('readonly', (store) => store.get(key));
+
 export type { RecentFolder };
-export { addRecent, listRecent, removeRecent, requestAccess };
+export { addRecent, listRecent, recall, remember, removeRecent, requestAccess };

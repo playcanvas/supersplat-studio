@@ -93,6 +93,16 @@
         @apply relative min-w-0 flex-1 bg-background;
     }
 
+    /* over the viewport of an experience with no splats yet */
+    .empty-hint {
+        @apply pointer-events-none absolute inset-0 flex items-center justify-center p-10 text-center text-sm text-muted-foreground;
+    }
+
+    /* an experience's page, reloaded or come back to: the folder needs a click to open again */
+    .reopen {
+        @apply mx-auto flex h-full max-w-md flex-col items-start justify-center gap-3 p-10;
+    }
+
     .viewer-view,
     .viewer-container {
         @apply absolute inset-0;
@@ -170,7 +180,20 @@
     /* --- the start screen --- */
 
     .welcome {
-        @apply mx-auto flex h-full max-w-2xl flex-col justify-center gap-4 overflow-y-auto p-10;
+        @apply mx-auto flex h-full max-w-2xl flex-col justify-center gap-6 overflow-y-auto p-10;
+    }
+
+    /* the start page's groups: what to do with experiences, and with files to convert */
+    .start-group {
+        @apply space-y-3 rounded-lg border border-border bg-card/40 p-5;
+    }
+
+    .start-group h2 {
+        @apply text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+    }
+
+    .start-group p {
+        @apply text-sm;
     }
 
     .welcome h1 {
@@ -194,7 +217,7 @@
     }
 
     .recent {
-        @apply mt-4 space-y-1;
+        @apply space-y-1 pt-1;
     }
 
     .recent h3 {
@@ -203,6 +226,19 @@
 
     .recent-item {
         @apply flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-accent/60;
+    }
+
+    .recent-row {
+        @apply flex items-center gap-1;
+    }
+
+    /* shown on the row's hover, or when it has the keyboard's focus */
+    .recent-remove {
+        @apply text-muted-foreground opacity-0 focus-visible:opacity-100;
+    }
+
+    .recent-row:hover .recent-remove {
+        @apply opacity-100;
     }
 
     /* --- dialogs --- */
@@ -235,20 +271,12 @@
         @apply list-disc space-y-0.5 pl-5;
     }
 
-    .new-step {
-        @apply flex items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-2;
-    }
-
     .new-label {
         @apply w-16 shrink-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
     }
 
     .new-value {
         @apply min-w-0 flex-1 truncate;
-    }
-
-    .new-hint {
-        @apply text-xs;
     }
 
     .import-dialog {
@@ -336,4 +364,10 @@
     .convert-hint {
         @apply text-xs;
     }
+}
+
+/* an experience with no splats yet: the viewer would show its loading bar for ever. Outside the
+   layers, as the viewer's own stylesheet is */
+.stage.empty .sse-loadingWrap {
+    display: none;
 }

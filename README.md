@@ -8,17 +8,19 @@ Studio has no renderer of its own. It edits a v3 settings document and passes ea
 
 Early development. Today Studio:
 
-- opens a scene folder (`settings.json` in v1, v2 or v3), or a recent one, from the start screen; Close goes back there;
-- keeps a folder project's folder in step: each change is written to `settings.json` half a second after it's made, once the document is valid (while it isn't, the folder keeps the last valid version, and Close asks first). Undo and redo are the history; Discard puts the folder back as it was when the project opened, removing the files Studio put in it. Close removes the files Studio put in the folder that `settings.json` no longer uses, such as an import undone. A project from a url can't be written: it downloads its `settings.json`;
-- starts a new experience from a splat and a folder to keep it in (the splat file is copied in, or the folder's own is used), with a start camera from the view;
+- has a start page with an Experience group (New, Open and recent projects) and a Convert group (Convert files, and conversions to resume); Close goes back there;
+- gives each page a url: `/` the start page, `/convert`, `/experience/<id>` for an experience (by its id in the recent list) and `/experience/<id>/convert` while files are converted for it. Back and forward move between them, leaving an experience as Close does; an experience's page reloaded or come back to offers to reopen its folder, as the browser asks for permission again. The host serves `index.html` for every path (`vite preview` does);
+- keeps a project in step: each change is written to `build/settings.json` half a second after it's made, once the document is valid (while it isn't, the folder keeps the last valid version, and Close asks first). Undo and redo are the history; Discard puts `build/` back as it was when the project opened, removing the files Studio put in it. Close removes the files Studio put in `build/` that `settings.json` no longer uses, such as an import undone. A scene from a url (development) can't be written: it downloads its `settings.json`;
+- starts a new experience as a project in a folder chosen, empty (a folder that holds one already opens instead); its first splat gives it a start camera from the view. A project folder holds `studio.json` (the sources splats are built from, and how each is compressed), `proxies/` (a light stand-in for each source) and `build/` (`settings.json` and the compressed splats: the experience as published, as is);
+- in a project, takes a PLY as a source: it stays where it is, and a proxy of it is made in seconds (at most a million gaussians, those covering the most of the picture, grown to cover for the rest), which the viewer shows, editing and playing, until the splat is built. Build compresses each splat whose source or compression has changed since it was last built, into `build/`: to SOG, or above a million gaussians to streamed SOG unless the splat's inspector says otherwise. A source saved again (from the SuperSplat editor, say) is noticed when the project opens or Studio comes back to the front, and its proxy made again;
 - shows the scene as a tree (nodes, and the splats, cameras and other elements on them) beside an inspector for the selection, edited as trees usually are: drag a node onto another to put it under it, or between two to place it beside them, and it keeps its place in the world; drag a camera or other element onto a node to move it there; double-click, F2 or Enter renames, Delete removes, right-click for the rest, and the arrow keys move through the tree and open and close nodes;
-- converts splat files (.ply, .sog, .spz, .splat, .ksplat) to SOG or streamed SOG from the start screen's Convert files, with the project closed so the conversion has the GPU and memory to itself: one at a time into a chosen folder, a streamed SOG pausable and resumable (the start screen offers an unfinished one again after a reload), each result one click from a new experience. The conversion engine is superspl.at's (`src/convert/`, on `@playcanvas/splat-transform`);
-- holds several splats: + Splat, or dropping files on the window, opens an import dialog where each file is used as is (copied into the project folder under a free name) or converted to SOG or streamed SOG; converting closes the project for Convert and reopens it with the results. Each splat goes on a node of its own, and a splat can be deleted, except the scene's last;
+- converts splat files (.ply, .sog, .spz, .splat, .ksplat) to SOG or streamed SOG from the start screen's Convert files, with the project closed so the conversion has the GPU and memory to itself: one at a time into a chosen folder, a streamed SOG pausable and resumable (the start screen offers an unfinished one again after a reload). The conversion engine is superspl.at's (`src/convert/`, on `@playcanvas/splat-transform`);
+- holds several splats: + Splat, or dropping files on the window, adds them. A PLY becomes a source and a SOG, SPZ or LCC2 is copied into `build/`. Building closes the project for Convert and reopens it with the results. Each splat goes on a node of its own, and any splat can be deleted;
 - edits in a viewport of its own: an editor camera (left drag orbits, right drag looks around and W A S D Q E fly while it's held, middle or shift drag pans, the wheel dollies, double-click on a splat orbits the point clicked, F frames the selection), a frustum for each camera (the start camera in green), click to select (a camera's icon or frustum, else the node of the splat clicked; empty space clears it), each animated camera's path with its keys, each splat's bounds and a ground grid;
 - moves and rotates the selected node or camera with gizmos (W move, E rotate), one undo step per drag;
 - plays the experience (Play) over the whole window, from its start camera and start animations, with only Stop above it;
 - adds and deletes nodes, adds cameras from the view, and live-edits the look, background, cameras and node transforms, with undo and redo (⌘Z, ⇧⌘Z);
-- writes v3. A v1 or v2 scene is written, on its first change, as viewer 1.44.0 showed it, including the camera and animation that viewer made up.
+- writes v3. A v1 or v2 scene opened from a url in development (`?scene=`) is migrated as viewer 1.44.0 showed it, including the camera and animation that viewer made up.
 
 Opening a folder uses the File System Access API, so it needs a Chromium-based browser.
 
@@ -37,12 +39,12 @@ npm install
 npm run develop
 ```
 
-| Script | |
-| --- | --- |
-| `npm run develop` | Start the dev server |
-| `npm run build` | Type-check and build to `dist/` |
-| `npm run lint` | ESLint |
-| `npm run fmt` | Prettier check |
+| Script            |                                 |
+| ----------------- | ------------------------------- |
+| `npm run develop` | Start the dev server            |
+| `npm run build`   | Type-check and build to `dist/` |
+| `npm run lint`    | ESLint                          |
+| `npm run fmt`     | Prettier check                  |
 
 ## License
 

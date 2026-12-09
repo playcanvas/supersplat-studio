@@ -54,7 +54,7 @@ type QueueState = {
 
 // Above this many gaussians a streamed SOG is the default: it loads progressively, where one SOG
 // would have to arrive whole
-const STREAMED_ABOVE = 2_000_000;
+const STREAMED_ABOVE = 1_000_000;
 
 const ACCEPTED = 'PLY, SOG, SPZ, SPLAT or KSPLAT';
 

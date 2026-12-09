@@ -27,6 +27,7 @@ type Action =
     | { type: 'replace'; doc: ExperienceSettingsV3 }
     | { type: 'edit'; path: Path; value: unknown; time: number }
     | { type: 'apply'; scene: Scene }
+    | { type: 'amend'; scene: Scene }
     | { type: 'undo' }
     | { type: 'redo' };
 
@@ -70,6 +71,10 @@ const reducer = (state: State, action: Action): State => {
         }
         case 'apply':
             return state.scene ? push(state, action.scene) : state;
+        // a change that finishes the current step, such as the start camera its first splat gives:
+        // undo takes both back together
+        case 'amend':
+            return state.scene ? { ...state, scene: action.scene, lastPath: null } : state;
         case 'undo': {
             const previous = state.past[state.past.length - 1];
             if (!previous || !state.scene) return state;
@@ -109,6 +114,7 @@ const useDocumentStore = () => {
         []
     );
     const apply = useCallback((scene: Scene) => dispatch({ type: 'apply', scene }), []);
+    const amend = useCallback((scene: Scene) => dispatch({ type: 'amend', scene }), []);
     const undo = useCallback(() => dispatch({ type: 'undo' }), []);
     const redo = useCallback(() => dispatch({ type: 'redo' }), []);
     return useMemo(
@@ -120,10 +126,11 @@ const useDocumentStore = () => {
             replace,
             edit,
             apply,
+            amend,
             undo,
             redo
         }),
-        [state, reset, replace, edit, apply, undo, redo]
+        [state, reset, replace, edit, apply, amend, undo, redo]
     );
 };
 

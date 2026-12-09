@@ -2,11 +2,14 @@ import { importSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, MigrationInputs } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
-import { listFiles, readText, serveFolder } from './folder';
+import type { StudioFile } from './project';
 
-/** Where a scene's files live, and how Studio saves it. */
+/**
+ * Where a scene's files live, and how Studio saves it: a project (its folder, `root`, and the
+ * build folder, `handle`, that holds settings.json), or a url, for development.
+ */
 type SceneSource =
-    | { kind: 'folder'; name: string; handle: FileSystemDirectoryHandle; base: string }
+    | { kind: 'folder'; name: string; handle: FileSystemDirectoryHandle; root: FileSystemDirectoryHandle; base: string }
     | { kind: 'url'; name: string; base: string };
 
 /** An open scene: its v3 document, where it came from, and the version it was saved in. */
@@ -21,6 +24,8 @@ type OpenScene = {
     original?: string | null;
     /** The files Studio put in the folder to open it, such as a new experience's splat. */
     created?: string[];
+    /** A project's studio.json as opened. */
+    studio?: StudioFile;
     /**
      * Finishes the document once the viewer has loaded the splat, or returns null while it can't
      * yet. A v1 or v2 file is migrated again with the splat's bounds: the v2 viewer used them to
@@ -28,37 +33,6 @@ type OpenScene = {
      * replays as v2 did. A new experience takes its start camera from the view.
      */
     complete?: (viewer: ViewerHandle) => ExperienceSettingsV3 | null;
-};
-
-// v1 and v2 settings name no assets: the page that showed them passed the splat, skybox and
-// collision urls. Studio finds them in the folder, in this order of preference, and migration
-// writes them into the v3 document, where they are explicit from then on
-const CONTENT_NAMES = [
-    (n: string) => n === 'lod-meta.json',
-    (n: string) => n.endsWith('.sog'),
-    (n: string) => n === 'meta.json',
-    (n: string) => n.endsWith('.ply'),
-    (n: string) => n.endsWith('.spz'),
-    (n: string) => n.endsWith('.lcc2'),
-    (n: string) => n.endsWith('.gsaf')
-];
-const SKYBOX_NAMES = ['skybox.webp', 'skybox.jpg', 'skybox.png'];
-const COLLISION_NAMES = [(n: string) => n.endsWith('.voxel.json'), (n: string) => n.endsWith('.glb')];
-
-/** The splat, skybox and collision files a folder has, by name. */
-const migrationInputs = (names: string[]): MigrationInputs => {
-    const pick = (tests: ((n: string) => boolean)[]) => {
-        for (const test of tests) {
-            const found = names.filter(test).sort()[0];
-            if (found) return found;
-        }
-        return undefined;
-    };
-    return {
-        contentUrl: pick(CONTENT_NAMES),
-        skyboxUrl: SKYBOX_NAMES.find((n) => names.includes(n)),
-        collisionUrl: pick(COLLISION_NAMES)
-    };
 };
 
 const versionOf = (json: unknown) => {
@@ -84,26 +58,6 @@ const opened = (source: SceneSource, json: unknown, inputs: MigrationInputs): Op
 };
 
 /**
- * Opens a scene folder: its `settings.json` (any version), migrated to v3 with the asset files
- * found beside it.
- *
- * @param handle - The folder.
- * @returns The open scene.
- */
-const openFolder = async (handle: FileSystemDirectoryHandle): Promise<OpenScene> => {
-    const names = await listFiles(handle);
-    if (!names.includes('settings.json')) {
-        throw new Error(`${handle.name} has no settings.json`);
-    }
-    const text = await readText(handle, 'settings.json');
-    const base = await serveFolder(handle, 'settings.json');
-    return {
-        ...opened({ kind: 'folder', name: handle.name, handle, base }, JSON.parse(text), migrationInputs(names)),
-        original: text
-    };
-};
-
-/**
  * Opens a scene served over http, for development: `settings.json` at `base`. A served folder
  * can't be listed, so v1 and v2 settings take their splat from `content`.
  *
@@ -121,4 +75,4 @@ const openUrl = async (base: string, content?: string): Promise<OpenScene> => {
 };
 
 export type { OpenScene, SceneSource };
-export { migrationInputs, openFolder, openUrl };
+export { opened, openUrl };

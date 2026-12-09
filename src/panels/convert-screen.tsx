@@ -6,8 +6,6 @@ import { formatBytes, formatCount, formatDuration } from '../convert/streamed-so
 import { Button } from '../ui/button';
 
 type ConvertScreenProps = {
-    /** Starts an experience from a finished conversion. */
-    onMakeExperience: (item: ConvertItem) => void;
     onError: (message: string) => void;
     /** The project these conversions came from, which reopens with them; null when none. */
     returnTo: string | null;
@@ -40,7 +38,7 @@ const describeFile = (item: ConvertItem) =>
  * that load progressively), into one folder. They run one at a time with the whole machine; a
  * streamed SOG can be paused and resumed, even after a reload.
  */
-const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenProps) => {
+const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
     const { items, folder, running } = useSyncExternalStore(queue.subscribe, queue.getState);
     const waiting = items.filter((item) => item.status === 'waiting');
     const reading = waiting.some((item) => !item.info);
@@ -160,11 +158,6 @@ const ConvertScreen = ({ onMakeExperience, onError, returnTo }: ConvertScreenPro
                         </span>
                         <span className="muted">
                             {item.result && `${formatBytes(item.result.bytes)} · ${formatDuration(item.result.ms)}`}
-                        </span>
-                        <span className="convert-buttons">
-                            <Button size="sm" variant="outline" onClick={() => onMakeExperience(item)}>
-                                Make an experience
-                            </Button>
                         </span>
                     </div>
                 );
