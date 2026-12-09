@@ -3,6 +3,9 @@ import { useState } from 'react';
 import {
     Button,
     ColorInput,
+    Icon,
+    Menu,
+    MenuBar,
     NumericInput,
     Panel,
     PanelHeader,
@@ -13,8 +16,17 @@ import {
     SelectInput,
     TreeView,
     SliderInput,
+    StatusBar,
+    StatusButton,
+    StatusSpacer,
     TextInput,
     ToggleRow,
+    Toolbar,
+    ToolbarButton,
+    ToolbarPanelButton,
+    ToolbarSeparator,
+    ToolbarTool,
+    ToolbarWell,
     VectorInput
 } from '.';
 import type { TreeItem, Vec3 } from '.';
@@ -56,6 +68,9 @@ const GalleryComponents = () => {
     const [selected, setSelected] = useState<string | null>('tree');
     const [closed, setClosed] = useState<Set<string>>(new Set());
     const [names, setNames] = useState<Record<string, string>>({});
+    const [tool, setTool] = useState<'select' | 'brush'>('select');
+    const [panel, setPanel] = useState<'overlays' | 'colors' | null>('colors');
+    const [needed, setNeeded] = useState(true);
     // the rows on show: under a closed group, none
     const shown = TREE.filter((item) => {
         for (let p = item.parent; p; p = TREE.find((t) => t.key === p)?.parent) if (closed.has(p)) return false;
@@ -70,91 +85,168 @@ const GalleryComponents = () => {
     }));
 
     return (
-        <div className="flex flex-wrap items-start gap-4">
-            <Panel island className="w-[320px]">
-                <PanelHeader icon="node-splat" title="Scene Manager">
-                    <PanelHeaderButton icon="plus" label="Add" />
-                    <PanelHeaderButton icon="solo" label="Solo" active={solo} onClick={() => setSolo(!solo)} />
-                    <PanelHeaderButton icon="import" label="Import" />
-                    <PanelHeaderButton icon="new" label="New" disabled />
-                </PanelHeader>
-                <TreeView
-                    label="Gallery scene"
-                    items={shown}
-                    selected={selected}
-                    onSelect={setSelected}
-                    onToggle={(key, open) =>
-                        setClosed((set) => {
-                            const next = new Set(set);
-                            if (open) next.delete(key);
-                            else next.add(key);
-                            return next;
-                        })
-                    }
-                    onRename={(key, name) => setNames((n) => ({ ...n, [key]: name ?? key }))}
-                    onDelete={() => undefined}
-                    onDrop={() => undefined}
-                    className="max-h-[220px] flex-none"
-                />
-                <PanelSection title="Transform" icon="place">
-                    <PropertyRow label="Name">
-                        <TextInput value={name} onChange={setName} />
-                    </PropertyRow>
-                    <PropertyRow label="Position">
-                        <VectorInput value={position} onChange={setPosition} />
-                    </PropertyRow>
-                    <PropertyRow label="Rotation">
-                        <VectorInput value={rotation} onChange={setRotation} precision={1} step={1} />
-                    </PropertyRow>
-                    <PropertyRow label="Scale">
-                        <NumericInput value={scale} onChange={setScale} min={0.001} />
-                    </PropertyRow>
-                    <PropertyRow label="Disabled">
-                        <NumericInput value={2.5} onChange={() => undefined} disabled />
-                    </PropertyRow>
-                </PanelSection>
-                <PanelSection title="Fog" icon="colors" enabled={fog} onEnabledChange={setFog}>
-                    <PropertyRow label="Colour">
-                        <ColorInput value={color} onChange={setColor} />
-                    </PropertyRow>
-                </PanelSection>
-                <PanelSection title="Collapsed" icon="modifiers" defaultCollapsed>
-                    <PropertyRow label="Hidden">
-                        <NumericInput value={0} onChange={() => undefined} />
-                    </PropertyRow>
-                </PanelSection>
-                <div className="kit-property-row flex-wrap gap-1.5 py-1">
-                    <Button icon="place">Place</Button>
-                    <Button icon="check" variant="primary">
-                        Apply
-                    </Button>
-                    <Button icon="delete" variant="destructive">
-                        Delete
-                    </Button>
-                    <Button disabled>Disabled</Button>
-                </div>
-            </Panel>
+        <div className="flex flex-col gap-4">
+            <MenuBar
+                className="rounded-kit-island"
+                label="Gallery"
+                home={
+                    <>
+                        <Icon name="logo" />
+                        SuperSplat Studio
+                    </>
+                }
+                menus={
+                    <>
+                        <Menu
+                            label="File"
+                            items={[
+                                { text: 'New…', icon: 'new', onSelect: () => undefined },
+                                { text: 'Open…', icon: 'open', onSelect: () => undefined },
+                                null,
+                                { text: 'Close', icon: 'close', disabled: true, onSelect: () => undefined }
+                            ]}
+                        />
+                        <Menu
+                            label="Edit"
+                            items={[
+                                { text: 'Undo', icon: 'edit-undo', shortcut: '⌘Z', onSelect: () => undefined },
+                                { text: 'Redo', icon: 'edit-redo', shortcut: '⇧⌘Z', onSelect: () => undefined }
+                            ]}
+                        />
+                    </>
+                }
+            />
+            <div className="flex items-start gap-4">
+                <Toolbar label="Gallery tools" className="rounded-kit-island">
+                    <ToolbarButton icon="undo" label="Undo" />
+                    <ToolbarButton icon="redo" label="Redo" disabled />
+                    <ToolbarSeparator />
+                    <ToolbarWell>
+                        <ToolbarTool
+                            icon="select-box"
+                            label="Box"
+                            active={tool === 'select'}
+                            onClick={() => setTool('select')}
+                        />
+                        <ToolbarTool
+                            icon="select-brush"
+                            label="Brush"
+                            active={tool === 'brush'}
+                            onClick={() => setTool('brush')}
+                        />
+                    </ToolbarWell>
+                    <ToolbarSeparator />
+                    <ToolbarButton icon="camera-frame-selection" label="Frame" />
+                </Toolbar>
+                <Toolbar vertical label="Gallery panels" className="rounded-kit-island">
+                    <ToolbarPanelButton
+                        icon="overlays"
+                        label="Overlays"
+                        active={panel === 'overlays'}
+                        onClick={() => setPanel(panel === 'overlays' ? null : 'overlays')}
+                    />
+                    <ToolbarSeparator />
+                    <ToolbarPanelButton
+                        icon="colors"
+                        label="Colours"
+                        active={panel === 'colors'}
+                        onClick={() => setPanel(panel === 'colors' ? null : 'colors')}
+                    />
+                </Toolbar>
+            </div>
+            <StatusBar className="rounded-kit-island">
+                <span className="px-2">Saved</span>
+                <StatusSpacer />
+                <StatusButton active={needed} onClick={() => setNeeded(!needed)}>
+                    {needed ? 'Build 2' : 'Build'}
+                </StatusButton>
+            </StatusBar>
+            <div className="flex flex-wrap items-start gap-4">
+                <Panel island className="w-[320px]">
+                    <PanelHeader icon="node-splat" title="Scene Manager">
+                        <PanelHeaderButton icon="plus" label="Add" />
+                        <PanelHeaderButton icon="solo" label="Solo" active={solo} onClick={() => setSolo(!solo)} />
+                        <PanelHeaderButton icon="import" label="Import" />
+                        <PanelHeaderButton icon="new" label="New" disabled />
+                    </PanelHeader>
+                    <TreeView
+                        label="Gallery scene"
+                        items={shown}
+                        selected={selected}
+                        onSelect={setSelected}
+                        onToggle={(key, open) =>
+                            setClosed((set) => {
+                                const next = new Set(set);
+                                if (open) next.delete(key);
+                                else next.add(key);
+                                return next;
+                            })
+                        }
+                        onRename={(key, name) => setNames((n) => ({ ...n, [key]: name ?? key }))}
+                        onDelete={() => undefined}
+                        onDrop={() => undefined}
+                        className="max-h-[220px] flex-none"
+                    />
+                    <PanelSection title="Transform" icon="place">
+                        <PropertyRow label="Name">
+                            <TextInput value={name} onChange={setName} />
+                        </PropertyRow>
+                        <PropertyRow label="Position">
+                            <VectorInput value={position} onChange={setPosition} />
+                        </PropertyRow>
+                        <PropertyRow label="Rotation">
+                            <VectorInput value={rotation} onChange={setRotation} precision={1} step={1} />
+                        </PropertyRow>
+                        <PropertyRow label="Scale">
+                            <NumericInput value={scale} onChange={setScale} min={0.001} />
+                        </PropertyRow>
+                        <PropertyRow label="Disabled">
+                            <NumericInput value={2.5} onChange={() => undefined} disabled />
+                        </PropertyRow>
+                    </PanelSection>
+                    <PanelSection title="Fog" icon="colors" enabled={fog} onEnabledChange={setFog}>
+                        <PropertyRow label="Colour">
+                            <ColorInput value={color} onChange={setColor} />
+                        </PropertyRow>
+                    </PanelSection>
+                    <PanelSection title="Collapsed" icon="modifiers" defaultCollapsed>
+                        <PropertyRow label="Hidden">
+                            <NumericInput value={0} onChange={() => undefined} />
+                        </PropertyRow>
+                    </PanelSection>
+                    <div className="kit-property-row flex-wrap gap-1.5 py-1">
+                        <Button icon="place">Place</Button>
+                        <Button icon="check" variant="primary">
+                            Apply
+                        </Button>
+                        <Button icon="delete" variant="destructive">
+                            Delete
+                        </Button>
+                        <Button disabled>Disabled</Button>
+                    </div>
+                </Panel>
 
-            <Panel island className="w-[320px] pb-2">
-                <PanelHeader className="bg-kit-darker" icon="overlays" title="Preferences">
-                    <PanelHeaderButton icon="reset" label="Reset to Defaults" />
-                    <PanelHeaderButton icon="close" label="Close" />
-                </PanelHeader>
-                <PanelSectionBar title="Camera" />
-                <PropertyRow label="Field of View">
-                    <SliderInput value={fov} onChange={setFov} min={10} max={120} precision={0} step={1} />
-                </PropertyRow>
-                <PropertyRow label="Sort Mode">
-                    <SelectInput value={sort} options={SORT} onChange={setSort} />
-                </PropertyRow>
-                <PanelSectionBar title="Viewport" />
-                <PropertyRow label="SH Bands">
-                    <SliderInput value={bands} onChange={setBands} min={0} max={4} precision={0} step={1} />
-                </PropertyRow>
-                <ToggleRow label="Fly Mode" value={fly} onChange={setFly} />
-                <ToggleRow label="FOV Auto Dolly" value={auto} onChange={setAuto} />
-                <ToggleRow label="Disabled" value={false} onChange={() => undefined} disabled />
-            </Panel>
+                <Panel island className="w-[320px] pb-2">
+                    <PanelHeader className="bg-kit-darker" icon="overlays" title="Preferences">
+                        <PanelHeaderButton icon="reset" label="Reset to Defaults" />
+                        <PanelHeaderButton icon="close" label="Close" />
+                    </PanelHeader>
+                    <PanelSectionBar title="Camera" />
+                    <PropertyRow label="Field of View">
+                        <SliderInput value={fov} onChange={setFov} min={10} max={120} precision={0} step={1} />
+                    </PropertyRow>
+                    <PropertyRow label="Sort Mode">
+                        <SelectInput value={sort} options={SORT} onChange={setSort} />
+                    </PropertyRow>
+                    <PanelSectionBar title="Viewport" />
+                    <PropertyRow label="SH Bands">
+                        <SliderInput value={bands} onChange={setBands} min={0} max={4} precision={0} step={1} />
+                    </PropertyRow>
+                    <ToggleRow label="Fly Mode" value={fly} onChange={setFly} />
+                    <ToggleRow label="FOV Auto Dolly" value={auto} onChange={setAuto} />
+                    <ToggleRow label="Disabled" value={false} onChange={() => undefined} disabled />
+                </Panel>
+            </div>
         </div>
     );
 };

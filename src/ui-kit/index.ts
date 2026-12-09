@@ -14,7 +14,11 @@ export {
     VectorInput
 } from './inputs';
 export type { Vec3 } from './inputs';
+export { Menu, MenuBar } from './menu';
+export type { MenuItem } from './menu';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
 export { PropertyRow, useRow } from './row';
+export { StatusBar, StatusButton, StatusSpacer } from './status-bar';
+export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';
 export { TreeView } from './tree';
 export type { TreeItem, Where } from './tree';

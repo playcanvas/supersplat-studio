@@ -22,50 +22,35 @@
         @apply flex h-full flex-col bg-background text-foreground;
     }
 
-    /* --- the toolbar --- */
+    /* --- the shell: the kit's menu bar on top, the status bar under the workspace --- */
 
-    .toolbar {
-        @apply relative z-10 flex h-12 shrink-0 items-center gap-1 border-b border-border/60 bg-card/90 px-3 shadow-sm;
+    .menu-bar {
+        @apply relative z-10 border-b border-kit-darker;
     }
 
-    .toolbar .title {
-        @apply mr-2 text-sm font-semibold whitespace-nowrap text-foreground;
+    /* the project's name after the menus, or the Convert page's way back */
+    .menu-bar .project {
+        @apply flex min-w-0 items-center gap-2 pr-3;
     }
 
-    .toolbar .project {
-        @apply flex items-center gap-1 border-l border-border/60 pl-3;
+    .menu-bar .scene-name {
+        @apply max-w-80 truncate px-2 font-semibold text-kit-text;
     }
 
-    .toolbar .scene-name {
-        @apply max-w-56 truncate px-1 text-sm font-medium;
-    }
-
-    .toolbar-gap {
-        @apply mx-2 h-5 w-px bg-border/60;
-    }
-
-    .spacer {
-        @apply flex-1;
-    }
-
-    .mode-tools {
-        @apply flex items-center gap-2;
-    }
-
-    .tool {
-        @apply h-7 text-muted-foreground;
-    }
-
-    .tool.active {
-        @apply bg-background text-foreground shadow-sm hover:bg-background;
-    }
-
+    /* playing: a floating bar over the viewer, with the way back to editing */
     .play-bar {
-        @apply justify-center gap-4;
+        @apply fixed top-3 left-1/2 z-10 flex h-[38px] -translate-x-1/2 items-center gap-3 rounded-kit-island bg-kit-dark pr-1.5 pl-3 text-kit-secondary;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
     }
 
+    .play-bar-dot {
+        @apply size-2 animate-pulse rounded-full bg-kit-accent;
+    }
+
+    /* the save state, at the status bar's start */
     .status {
-        @apply flex max-w-80 items-center gap-1.5 truncate text-xs text-muted-foreground;
+        @apply flex max-w-[60%] items-center gap-1.5 truncate px-2;
     }
 
     .status::before {
@@ -73,15 +58,27 @@
     }
 
     .status.invalid {
-        @apply text-destructive;
+        @apply text-kit-error;
     }
 
     .status.invalid::before {
-        @apply bg-destructive;
+        @apply bg-kit-error;
     }
 
     .message {
-        @apply flex shrink-0 items-center gap-3 border-b border-border/60 bg-muted/70 px-4 py-2 text-sm;
+        @apply flex shrink-0 items-center gap-3 border-b border-kit-darker bg-kit-dark px-3 py-1.5 text-kit-secondary;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    /* the tools, floating at the foot of the viewport as the editor's bottom toolbar */
+    .bottom-toolbar {
+        @apply absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-kit-island;
+    }
+
+    /* the panels' buttons, down the window's right edge */
+    .right-toolbar {
+        @apply shrink-0 border-l border-kit-darker;
     }
 
     /* --- the workspace: outliner, stage, inspector --- */

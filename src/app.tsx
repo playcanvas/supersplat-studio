@@ -2,8 +2,9 @@ import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { ArrowLeft, Download, Hammer, Move, Play, Redo2, Rotate3d, RotateCcw, Square, Undo2, X } from 'lucide-react';
+import { Image as ImageIcon, Move, Play, Rotate3d, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 
 import { runProxy } from './convert/proxy/run-proxy';
 import { ACCEPTED, discardConversion, queue, unfinishedConversions } from './convert/queue';
@@ -55,15 +56,31 @@ import { addRecent, listRecent, removeRecent, requestAccess } from './scene/rece
 import type { RecentFolder } from './scene/recent';
 import { copyIn, pickSplats, splatFormat } from './scene/splat-files';
 import { useDocumentStore } from './scene/store';
-import { Button } from './ui/button';
-import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
+import { Button as ShadcnButton } from './ui/button';
+import {
+    Button,
+    Icon,
+    Menu,
+    MenuBar,
+    PanelHeader,
+    StatusBar,
+    StatusButton,
+    StatusSpacer,
+    Toolbar,
+    ToolbarButton,
+    ToolbarPanelButton,
+    ToolbarSeparator,
+    ToolbarTool,
+    ToolbarWell
+} from './ui-kit';
 import { ViewerView } from './viewer-view';
 
 type Tab = 'look' | 'background';
 
-const TABS: { id: Tab; label: string }[] = [
-    { id: 'look', label: 'Look' },
-    { id: 'background', label: 'Background' }
+// the scene's side panels, opened from the right toolbar into the inspector column
+const PANELS: { id: Tab; label: string; icon: string | ReactNode }[] = [
+    { id: 'look', label: 'Look', icon: 'colors' },
+    { id: 'background', label: 'Background', icon: <ImageIcon /> }
 ];
 
 // What Studio saves must load in this viewer, so it passes the strict check
@@ -1157,17 +1174,10 @@ const App = () => {
         if (!scene || !doc) return null;
         const selected = selectedInspector(scene, doc);
         if (selected) return <div className="panel">{selected}</div>;
+        const panel = PANELS.find((p) => p.id === tab)!;
         return (
             <>
-                <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="shrink-0 px-3 pt-3">
-                    <TabsList className="w-full border border-border/70 bg-muted/70">
-                        {TABS.map((t) => (
-                            <TabsTrigger key={t.id} value={t.id} className="tab flex-1">
-                                {t.label}
-                            </TabsTrigger>
-                        ))}
-                    </TabsList>
-                </Tabs>
+                <PanelHeader icon={panel.icon} title={panel.label} />
                 <div className="panel">
                     {tab === 'look' && <LookPanel doc={doc} edit={edit} />}
                     {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
@@ -1234,6 +1244,68 @@ const App = () => {
         return null;
     };
 
+    // the selected node or element, removed, as from the Edit menu
+    const deleteSelected = () => {
+        if (!scene) return;
+        if (current.kind === 'node') apply(deleteNode(scene, index), { kind: 'scene' });
+        else if (current.kind === 'element') apply(deleteElement(scene, current.type, index), { kind: 'scene' });
+    };
+
+    // the menus: what to do with projects, and with the document
+    const menus = (
+        <>
+            <Menu
+                label="File"
+                items={[
+                    { text: 'New…', icon: 'new', disabled: !!opened || converting, onSelect: () => void onNew() },
+                    {
+                        text: 'Open…',
+                        icon: 'open',
+                        disabled: !!opened || converting,
+                        onSelect: () => void onOpenFolder()
+                    },
+                    null,
+                    {
+                        text: 'Close',
+                        icon: 'close',
+                        disabled: !opened,
+                        title: 'Close, and go back to the start screen',
+                        onSelect: onClose
+                    },
+                    folderHandle || !opened
+                        ? {
+                              text: 'Discard…',
+                              icon: 'reset',
+                              disabled: !session,
+                              title: opened ? `Put ${opened.source.name} back as it was when you opened it` : undefined,
+                              onSelect: () => void onDiscard()
+                          }
+                        : {
+                              text: 'Download settings.json',
+                              icon: 'download',
+                              disabled: !doc || !!error || !dirty,
+                              onSelect: onDownload
+                          }
+                ]}
+            />
+            <Menu
+                label="Edit"
+                items={[
+                    { text: 'Undo', icon: 'edit-undo', shortcut: '⌘Z', disabled: !store.canUndo, onSelect: undo },
+                    { text: 'Redo', icon: 'edit-redo', shortcut: '⇧⌘Z', disabled: !store.canRedo, onSelect: redo },
+                    null,
+                    {
+                        text: 'Delete',
+                        icon: 'delete',
+                        disabled: current.kind === 'scene',
+                        title: 'Delete the selected node or element',
+                        onSelect: deleteSelected
+                    }
+                ]}
+            />
+        </>
+    );
+
     return (
         <div className="studio">
             {dragging && (
@@ -1243,30 +1315,36 @@ const App = () => {
             )}
             {playing && opened ? (
                 // playing takes the whole window: only the way back to editing stays
-                <header className="toolbar play-bar">
-                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <span className="size-2 animate-pulse rounded-full bg-primary" />
-                        {`Playing ${opened.source.name}`}
-                    </span>
+                <div className="play-bar">
+                    <span className="play-bar-dot" />
+                    <span className="play-bar-name">{`Playing ${opened.source.name}`}</span>
                     <Button
-                        size="sm"
-                        className="play playing"
+                        small
+                        className="play"
                         title="Stop, and go back to editing"
                         onClick={() => setPlaying(false)}
                     >
-                        <Square className="fill-current" />
                         Stop
                     </Button>
-                </header>
+                </div>
             ) : (
-                <header className="toolbar">
-                    <span className="title">SuperSplat Studio</span>
+                <MenuBar
+                    className="menu-bar"
+                    label="Studio"
+                    home={
+                        <>
+                            <Icon name="logo" />
+                            SuperSplat Studio
+                        </>
+                    }
+                    menus={menus}
+                >
                     {converting && (
                         <span className="project">
+                            <span className="kit-menu-divider" />
                             <span className="scene-name">Convert</span>
                             <Button
-                                size="sm"
-                                variant="ghost"
+                                small
                                 disabled={convertState.running}
                                 title={
                                     convertState.running
@@ -1284,149 +1362,20 @@ const App = () => {
                                     }
                                 }}
                             >
-                                <ArrowLeft />
                                 {returnTo ? `Back to ${returnTo.name}` : 'Back'}
                             </Button>
                         </span>
                     )}
                     {opened && (
                         <span className="project">
+                            <span className="kit-menu-divider" />
                             <span className="scene-name">
                                 {opened.source.name}
                                 {!folderHandle && dirty && ' •'}
                             </span>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                title="Close, and go back to the start screen"
-                                onClick={onClose}
-                            >
-                                <X />
-                                Close
-                            </Button>
                         </span>
                     )}
-                    {opened && (
-                        <>
-                            <span className="toolbar-gap" />
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={!store.canUndo}
-                                title="Undo (⌘Z)"
-                                onClick={undo}
-                            >
-                                <Undo2 />
-                                Undo
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={!store.canRedo}
-                                title="Redo (⇧⌘Z)"
-                                onClick={redo}
-                            >
-                                <Redo2 />
-                                Redo
-                            </Button>
-                            {folderHandle ? (
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={!session}
-                                    title={`Put ${opened.source.name} back as it was when you opened it`}
-                                    onClick={onDiscard}
-                                >
-                                    <RotateCcw />
-                                    Discard…
-                                </Button>
-                            ) : (
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={!doc || !!error || !dirty}
-                                    onClick={onDownload}
-                                >
-                                    <Download />
-                                    Download settings.json
-                                </Button>
-                            )}
-                            {studio && (
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className={unbuilt.length ? 'build needed' : 'build'}
-                                    disabled={!usedSources.length || !!proxying}
-                                    title={
-                                        unbuilt.length
-                                            ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
-                                            : 'Check the sources, and build any that have changed'
-                                    }
-                                    onClick={onBuild}
-                                >
-                                    <Hammer />
-                                    {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
-                                </Button>
-                            )}
-                            <span className="spacer" />
-                            {doc && (
-                                <div className="mode-tools">
-                                    <div className="flex rounded-md border border-border/70 bg-muted/70 p-0.5">
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            className={tool === 'translate' ? 'tool active' : 'tool'}
-                                            title="Move (W)"
-                                            onClick={() => setTool('translate')}
-                                        >
-                                            <Move />
-                                            Move
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            className={tool === 'rotate' ? 'tool active' : 'tool'}
-                                            title="Rotate (E)"
-                                            onClick={() => setTool('rotate')}
-                                        >
-                                            <Rotate3d />
-                                            Rotate
-                                        </Button>
-                                    </div>
-                                    <Button
-                                        size="sm"
-                                        className="play"
-                                        disabled={!loaded}
-                                        title="Play the experience as a visitor gets it, full screen"
-                                        onClick={() => setPlaying(true)}
-                                    >
-                                        <Play className="fill-current" />
-                                        Play
-                                    </Button>
-                                </div>
-                            )}
-                            <span className="spacer" />
-                            {doc && (
-                                <span
-                                    className={error && !awaitingStart ? 'status invalid' : 'status valid'}
-                                    title={error ?? undefined}
-                                >
-                                    {proxying
-                                        ? `${proxying}…`
-                                        : awaitingStart
-                                          ? 'Loading the splat…'
-                                          : error
-                                            ? `Invalid, not saved: ${error}`
-                                            : !folderHandle
-                                              ? 'Valid v3'
-                                              : dirty
-                                                ? 'Saving…'
-                                                : 'Saved'}
-                                </span>
-                            )}
-                        </>
-                    )}
-                </header>
+                </MenuBar>
             )}
 
             {closing && opened && (
@@ -1450,19 +1399,19 @@ const App = () => {
                             </>
                         )}
                         <div className="dialog-actions">
-                            <Button size="sm" variant="outline" onClick={cancelClosing}>
+                            <ShadcnButton size="sm" variant="outline" onClick={cancelClosing}>
                                 Cancel
-                            </Button>
-                            <Button
+                            </ShadcnButton>
+                            <ShadcnButton
                                 size="sm"
                                 variant="outline"
                                 className={folderHandle ? 'primary' : undefined}
                                 onClick={() => void finishAndClose(closing)}
                             >
                                 {folderHandle ? 'Close' : "Don't download"}
-                            </Button>
+                            </ShadcnButton>
                             {!folderHandle && (
-                                <Button
+                                <ShadcnButton
                                     size="sm"
                                     className="primary"
                                     disabled={!!error}
@@ -1473,7 +1422,7 @@ const App = () => {
                                     }}
                                 >
                                     Download
-                                </Button>
+                                </ShadcnButton>
                             )}
                         </div>
                     </div>
@@ -1503,7 +1452,7 @@ const App = () => {
                             </>
                         )}
                         <div className="dialog-actions">
-                            <Button
+                            <ShadcnButton
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
@@ -1512,10 +1461,10 @@ const App = () => {
                                 }}
                             >
                                 Cancel
-                            </Button>
-                            <Button size="sm" className="primary" onClick={() => void discard()}>
+                            </ShadcnButton>
+                            <ShadcnButton size="sm" className="primary" onClick={() => void discard()}>
                                 Discard
-                            </Button>
+                            </ShadcnButton>
                         </div>
                     </div>
                 </div>
@@ -1524,7 +1473,7 @@ const App = () => {
             {message && (
                 <div className="message">
                     {message}
-                    <Button size="sm" variant="link" className="link h-auto p-0" onClick={() => setMessage(null)}>
+                    <Button small onClick={() => setMessage(null)}>
                         Dismiss
                     </Button>
                 </div>
@@ -1588,12 +1537,12 @@ const App = () => {
                             <h1 className="text-xl font-semibold">{reopenTarget.name}</h1>
                             <p className="muted text-sm">Studio needs your permission to open this folder again.</p>
                             <div className="welcome-actions">
-                                <Button size="sm" onClick={() => onOpenRecent(reopenTarget)}>
+                                <ShadcnButton size="sm" onClick={() => onOpenRecent(reopenTarget)}>
                                     Reopen {reopenTarget.name}
-                                </Button>
-                                <Button size="sm" variant="ghost" onClick={() => enter({ page: 'start' })}>
+                                </ShadcnButton>
+                                <ShadcnButton size="sm" variant="ghost" onClick={() => enter({ page: 'start' })}>
                                     Start page
-                                </Button>
+                                </ShadcnButton>
                             </div>
                         </div>
                     ) : (
@@ -1606,19 +1555,19 @@ const App = () => {
                                     build/.
                                 </p>
                                 <div className="welcome-actions">
-                                    <Button size="sm" variant="outline" onClick={onNew}>
+                                    <ShadcnButton size="sm" variant="outline" onClick={onNew}>
                                         New…
-                                    </Button>
-                                    <Button size="sm" variant="outline" onClick={onOpenFolder}>
+                                    </ShadcnButton>
+                                    <ShadcnButton size="sm" variant="outline" onClick={onOpenFolder}>
                                         Open…
-                                    </Button>
+                                    </ShadcnButton>
                                 </div>
                                 {recent.length > 0 && (
                                     <div className="recent">
                                         <h3>Recent</h3>
                                         {recent.map((f) => (
                                             <div key={f.id} className="recent-row">
-                                                <Button
+                                                <ShadcnButton
                                                     size="sm"
                                                     variant="ghost"
                                                     className="recent-item h-auto w-full justify-between"
@@ -1628,8 +1577,8 @@ const App = () => {
                                                     <span className="muted">
                                                         {new Date(f.openedAt).toLocaleString()}
                                                     </span>
-                                                </Button>
-                                                <Button
+                                                </ShadcnButton>
+                                                <ShadcnButton
                                                     size="sm"
                                                     variant="ghost"
                                                     className="recent-remove size-7 shrink-0 p-0"
@@ -1638,7 +1587,7 @@ const App = () => {
                                                     onClick={() => onForgetRecent(f)}
                                                 >
                                                     <X />
-                                                </Button>
+                                                </ShadcnButton>
                                             </div>
                                         ))}
                                     </div>
@@ -1648,7 +1597,7 @@ const App = () => {
                                 <h2>Convert</h2>
                                 <p className="muted">{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
                                 <div className="welcome-actions">
-                                    <Button
+                                    <ShadcnButton
                                         size="sm"
                                         variant="outline"
                                         onClick={() => {
@@ -1657,7 +1606,7 @@ const App = () => {
                                         }}
                                     >
                                         Convert files…
-                                    </Button>
+                                    </ShadcnButton>
                                 </div>
                                 {unfinished.map((saved) => (
                                     <div key={saved.snapshot.id} className="unfinished">
@@ -1665,17 +1614,21 @@ const App = () => {
                                             {`Unfinished: ${saved.snapshot.input.name} → streamed SOG`}
                                             <span className="muted">{` in ${saved.workingDir.name}`}</span>
                                         </span>
-                                        <Button size="sm" variant="outline" onClick={() => onResumeConversion(saved)}>
+                                        <ShadcnButton
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => onResumeConversion(saved)}
+                                        >
                                             Resume
-                                        </Button>
-                                        <Button
+                                        </ShadcnButton>
+                                        <ShadcnButton
                                             size="sm"
                                             variant="link"
                                             className="link h-auto p-0"
                                             onClick={() => onDiscardConversion(saved)}
                                         >
                                             Discard
-                                        </Button>
+                                        </ShadcnButton>
                                     </div>
                                 ))}
                             </section>
@@ -1686,10 +1639,107 @@ const App = () => {
                             This experience has no splats yet. Add one with + Splat in the tree, or drop a file here.
                         </div>
                     )}
+                    {opened && doc && !playing && (
+                        <Toolbar label="Tools" className="bottom-toolbar">
+                            <ToolbarButton
+                                icon="undo"
+                                label="Undo"
+                                title="Undo (⌘Z)"
+                                disabled={!store.canUndo}
+                                onClick={undo}
+                            />
+                            <ToolbarButton
+                                icon="redo"
+                                label="Redo"
+                                title="Redo (⇧⌘Z)"
+                                disabled={!store.canRedo}
+                                onClick={redo}
+                            />
+                            <ToolbarSeparator />
+                            <ToolbarWell>
+                                <ToolbarTool
+                                    icon={<Move />}
+                                    label="Move"
+                                    title="Move (W)"
+                                    active={tool === 'translate'}
+                                    onClick={() => setTool('translate')}
+                                />
+                                <ToolbarTool
+                                    icon={<Rotate3d />}
+                                    label="Rotate"
+                                    title="Rotate (E)"
+                                    active={tool === 'rotate'}
+                                    onClick={() => setTool('rotate')}
+                                />
+                            </ToolbarWell>
+                            <ToolbarSeparator />
+                            <ToolbarButton
+                                icon={<Play className="fill-current" />}
+                                label="Play"
+                                title="Play the experience as a visitor gets it, full screen"
+                                className="play"
+                                disabled={!loaded}
+                                onClick={() => setPlaying(true)}
+                            />
+                        </Toolbar>
+                    )}
                 </div>
 
                 {doc && !playing && <aside className="inspector">{inspector()}</aside>}
+                {doc && !playing && (
+                    <Toolbar vertical label="Panels" className="right-toolbar">
+                        {PANELS.map((p) => (
+                            <ToolbarPanelButton
+                                key={p.id}
+                                icon={p.icon}
+                                label={p.label}
+                                active={current.kind === 'scene' && tab === p.id}
+                                onClick={() => {
+                                    setSelection({ kind: 'scene' });
+                                    setTab(p.id);
+                                }}
+                            />
+                        ))}
+                    </Toolbar>
+                )}
             </main>
+
+            {opened && doc && !playing && (
+                <StatusBar>
+                    <span
+                        className={error && !awaitingStart ? 'status invalid' : 'status valid'}
+                        title={error ?? undefined}
+                    >
+                        {proxying
+                            ? `${proxying}…`
+                            : awaitingStart
+                              ? 'Loading the splat…'
+                              : error
+                                ? `Invalid, not saved: ${error}`
+                                : !folderHandle
+                                  ? 'Valid v3'
+                                  : dirty
+                                    ? 'Saving…'
+                                    : 'Saved'}
+                    </span>
+                    <StatusSpacer />
+                    {studio && (
+                        <StatusButton
+                            className="build"
+                            active={unbuilt.length > 0}
+                            disabled={!usedSources.length || !!proxying}
+                            title={
+                                unbuilt.length
+                                    ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
+                                    : 'Check the sources, and build any that have changed'
+                            }
+                            onClick={onBuild}
+                        >
+                            {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
+                        </StatusButton>
+                    )}
+                </StatusBar>
+            )}
         </div>
     );
 };

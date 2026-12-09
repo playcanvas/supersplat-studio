@@ -726,3 +726,352 @@
         color: var(--kit-text-primary);
     }
 }
+
+@layer components {
+    /* --- toolbar: the editor's toolbar.scss; 38px controls on a bar --- */
+
+    .kit-toolbar {
+        display: flex;
+        align-items: center;
+        background: var(--kit-bg-dark);
+        font-family: var(--kit-font-ui);
+    }
+
+    .kit-toolbar.horizontal {
+        flex-direction: row;
+        height: 54px;
+        padding: 0 8px;
+    }
+
+    .kit-toolbar.vertical {
+        flex-direction: column;
+        width: 54px;
+        padding: 8px 0;
+    }
+
+    .kit-toolbar-button,
+    .kit-toolbar-tool,
+    .kit-toolbar-panel {
+        position: relative;
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: var(--kit-toolbar-control);
+        height: var(--kit-toolbar-control);
+        margin: 0 1px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--kit-radius-control);
+        color: var(--kit-glyph-default);
+        cursor: pointer;
+        transition: background-color 0.06s ease-out;
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-button,
+    .kit-toolbar.vertical > .kit-toolbar-panel {
+        margin: 1px 0;
+    }
+
+    .kit-toolbar-button svg,
+    .kit-toolbar-tool svg,
+    .kit-toolbar-panel svg {
+        flex-shrink: 0;
+        transition:
+            color 0.06s ease-out,
+            transform 0.1s ease-out;
+    }
+
+    /* an element icon that isn't drawn on the 38px canvas (a lucide glyph) */
+    .kit-toolbar-button > svg,
+    .kit-toolbar-tool > svg,
+    .kit-toolbar-panel > svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .kit-toolbar-button:not(:disabled):hover,
+    .kit-toolbar-tool:not(:disabled, .active):hover,
+    .kit-toolbar-panel:not(:disabled):hover {
+        color: var(--kit-glyph-active);
+        transition: none;
+    }
+
+    .kit-toolbar-button:not(:disabled):active svg,
+    .kit-toolbar-tool:not(:disabled):active svg,
+    .kit-toolbar-panel:not(:disabled):active svg {
+        color: var(--kit-glyph-default);
+        transform: scale(0.92);
+        transition: none;
+    }
+
+    .kit-toolbar-button:focus-visible,
+    .kit-toolbar-tool:focus-visible,
+    .kit-toolbar-panel:focus-visible {
+        outline: none;
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-toolbar-button:disabled,
+    .kit-toolbar-tool:disabled,
+    .kit-toolbar-panel:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    /* an action, or the button that opens a panel: grey, darker on hover and while pressed */
+    .kit-toolbar-button,
+    .kit-toolbar-panel {
+        background: var(--kit-bg-primary);
+    }
+
+    .kit-toolbar-button:not(:disabled):hover,
+    .kit-toolbar-panel:not(:disabled):hover {
+        background: var(--kit-toolbar-hover);
+    }
+
+    .kit-toolbar-button:not(:disabled):active,
+    .kit-toolbar-panel:not(:disabled):active {
+        background: var(--kit-bg-darker);
+    }
+
+    /* the tools of a set share a well; a tool's knob is inset 2px in it */
+    .kit-toolbar-well {
+        display: flex;
+        flex-shrink: 0;
+        margin: 0 1px;
+        border-radius: var(--kit-radius-island);
+        background: var(--kit-toolbar-well);
+    }
+
+    .kit-toolbar-tool {
+        margin: 0;
+        box-sizing: border-box;
+        border: 2px solid transparent;
+        border-radius: var(--kit-radius-island);
+        background: transparent;
+        background-clip: padding-box;
+    }
+
+    .kit-toolbar-tool:not(:disabled, .active):hover {
+        background-color: var(--kit-accent-soft);
+    }
+
+    .kit-toolbar-tool.active {
+        background-color: var(--kit-accent);
+        color: var(--kit-glyph-active);
+    }
+
+    /* the bar on the panel's side, in the accent while it's open */
+    .kit-toolbar-panel::after {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 2px;
+        background: var(--kit-bg-lighter);
+        content: '';
+    }
+
+    .kit-toolbar-panel.active {
+        color: var(--kit-glyph-active);
+    }
+
+    .kit-toolbar-panel.active::after {
+        background: var(--kit-accent);
+    }
+
+    .kit-toolbar-separator {
+        flex-shrink: 0;
+        background: var(--kit-bg-primary);
+    }
+
+    .kit-toolbar.horizontal > .kit-toolbar-separator {
+        width: 2px;
+        height: var(--kit-toolbar-control);
+        margin: 0 3px;
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-separator {
+        width: var(--kit-toolbar-control);
+        height: 2px;
+        margin: 4px 0;
+    }
+
+    /* --- menu bar and menu panels: the editor's menu.scss and menu-panel.scss --- */
+
+    .kit-menu-bar {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        height: 50px;
+        background: var(--kit-bg-primary);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-menu-home {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 14px 0 12px;
+        color: var(--kit-text-primary);
+        font-weight: var(--kit-font-weight-bold);
+        white-space: nowrap;
+    }
+
+    .kit-menu-home svg {
+        width: 22px;
+        height: 22px;
+    }
+
+    .kit-menu-divider {
+        flex-shrink: 0;
+        width: 2px;
+        height: 24px;
+        margin: 0 4px;
+        background: var(--kit-bg-light);
+    }
+
+    .kit-menu-options {
+        display: flex;
+        align-items: center;
+        height: 100%;
+    }
+
+    .kit-menu-option {
+        height: 100%;
+        padding: 0 20px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .kit-menu-option:hover,
+    .kit-menu-option[data-state='open'],
+    .kit-menu-option[data-highlighted] {
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-menu-panel {
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: var(--kit-radius-island);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-secondary);
+        filter: var(--kit-shadow-float);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+        outline: none;
+    }
+
+    .kit-menu-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: var(--kit-menu-min-width);
+        height: var(--kit-menu-row-height);
+        padding: 0 8px;
+        cursor: pointer;
+        outline: none;
+        user-select: none;
+    }
+
+    .kit-menu-row[data-highlighted] {
+        background: var(--kit-bg-darkest);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-menu-row[data-disabled] {
+        color: var(--kit-text-dark);
+        cursor: default;
+    }
+
+    .kit-menu-row-icon {
+        display: flex;
+        flex-shrink: 0;
+        width: 18px;
+        justify-content: center;
+    }
+
+    .kit-menu-row-icon > svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .kit-menu-row-text {
+        flex-grow: 1;
+        white-space: nowrap;
+    }
+
+    .kit-menu-row-postscript {
+        margin-left: 16px;
+        color: var(--kit-text-dark);
+    }
+
+    .kit-menu-separator {
+        height: 1px;
+        background: var(--kit-bg-light);
+    }
+
+    /* --- status bar: the editor's status-bar.scss --- */
+
+    .kit-status-bar {
+        position: relative;
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        height: 32px;
+        padding: 0 4px;
+        border-top: 1px solid var(--kit-bg-primary);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size-s);
+    }
+
+    .kit-status-spacer {
+        flex: 1 1 auto;
+    }
+
+    .kit-status-button {
+        height: 100%;
+        padding: 0 8px;
+        border: 0;
+        background: var(--kit-bg-primary);
+        color: var(--kit-text-secondary);
+        font: inherit;
+        font-weight: var(--kit-font-weight-bold);
+        text-transform: uppercase;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .kit-status-button:not(:disabled):hover {
+        background: var(--kit-bg-darkest);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-status-button.active:not(:disabled) {
+        background: var(--kit-accent);
+        color: var(--kit-glyph-active);
+    }
+
+    .kit-status-button:focus-visible {
+        outline: none;
+        box-shadow: inset var(--kit-ring-focus);
+    }
+
+    .kit-status-button:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+}
