@@ -16,3 +16,5 @@ export {
 export type { Vec3 } from './inputs';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
 export { PropertyRow, useRow } from './row';
+export { TreeView } from './tree';
+export type { TreeItem, Where } from './tree';

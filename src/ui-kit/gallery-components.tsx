@@ -11,12 +11,13 @@ import {
     PanelSectionBar,
     PropertyRow,
     SelectInput,
+    TreeView,
     SliderInput,
     TextInput,
     ToggleRow,
     VectorInput
 } from '.';
-import type { Vec3 } from '.';
+import type { TreeItem, Vec3 } from '.';
 
 // The gallery's components, live, in the states that matter: a scene-panel-like panel and an
 // options-panel-like one, as in the editor's screenshots
@@ -26,6 +27,17 @@ const SORT = [
     { value: 'linear', label: 'Linear' },
     { value: 'none', label: 'None' }
 ] as const;
+
+// a small scene for the tree: groups, splats and a volume, one of them hidden by its group
+const TREE: (TreeItem & { parent?: string })[] = [
+    { key: 'house', depth: 0, label: 'House', icon: 'group', branch: true },
+    { key: 'walls', depth: 1, label: 'walls.ply', icon: 'node-splat', parent: 'house' },
+    { key: 'roof', depth: 1, label: 'roof.ply', icon: 'node-splat', parent: 'house', dimmed: true },
+    { key: 'garden', depth: 1, label: 'Garden', icon: 'group', branch: true, parent: 'house' },
+    { key: 'tree', depth: 2, label: 'tree.ply', icon: 'node-splat', parent: 'garden' },
+    { key: 'crop', depth: 2, label: 'Crop', icon: 'node-box', parent: 'garden', badge: 'volume' },
+    { key: 'sky', depth: 0, label: 'sky.ply', icon: 'node-splat' }
+];
 
 /** The panels, with working controls. */
 const GalleryComponents = () => {
@@ -41,6 +53,21 @@ const GalleryComponents = () => {
     const [color, setColor] = useState<Vec3>([0.2, 0.5, 1]);
     const [fog, setFog] = useState(true);
     const [solo, setSolo] = useState(false);
+    const [selected, setSelected] = useState<string | null>('tree');
+    const [closed, setClosed] = useState<Set<string>>(new Set());
+    const [names, setNames] = useState<Record<string, string>>({});
+    // the rows on show: under a closed group, none
+    const shown = TREE.filter((item) => {
+        for (let p = item.parent; p; p = TREE.find((t) => t.key === p)?.parent) if (closed.has(p)) return false;
+        return true;
+    }).map((item) => ({
+        ...item,
+        label: names[item.key] ?? item.label,
+        open: item.branch ? !closed.has(item.key) : undefined,
+        draggable: true,
+        renamable: true,
+        deletable: true
+    }));
 
     return (
         <div className="flex flex-wrap items-start gap-4">
@@ -51,6 +78,24 @@ const GalleryComponents = () => {
                     <PanelHeaderButton icon="import" label="Import" />
                     <PanelHeaderButton icon="new" label="New" disabled />
                 </PanelHeader>
+                <TreeView
+                    label="Gallery scene"
+                    items={shown}
+                    selected={selected}
+                    onSelect={setSelected}
+                    onToggle={(key, open) =>
+                        setClosed((set) => {
+                            const next = new Set(set);
+                            if (open) next.delete(key);
+                            else next.add(key);
+                            return next;
+                        })
+                    }
+                    onRename={(key, name) => setNames((n) => ({ ...n, [key]: name ?? key }))}
+                    onDelete={() => undefined}
+                    onDrop={() => undefined}
+                    className="max-h-[220px] flex-none"
+                />
                 <PanelSection title="Transform" icon="place">
                     <PropertyRow label="Name">
                         <TextInput value={name} onChange={setName} />

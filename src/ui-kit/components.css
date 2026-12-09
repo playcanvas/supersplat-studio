@@ -566,3 +566,163 @@
         color: var(--kit-error);
     }
 }
+
+@layer components {
+    /* --- tree: the editor's scene tree --- */
+
+    .kit-tree {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 4px 0;
+        overflow-y: auto;
+        outline: none;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-tree.drop-end {
+        box-shadow: inset 0 -2px 0 var(--kit-accent);
+    }
+
+    .kit-tree-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: var(--kit-row-height);
+        padding-right: 2px;
+        color: var(--kit-text-secondary);
+        cursor: pointer;
+        outline: none;
+        user-select: none;
+    }
+
+    .kit-tree-row:hover {
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-primary);
+    }
+
+    /* the selected row: the darker grey, and the accent edge of the editor's active node */
+    .kit-tree-row.selected {
+        background: var(--kit-bg-darker);
+        box-shadow: inset 2px 0 0 var(--kit-accent);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-tree:focus-visible .kit-tree-row.selected {
+        box-shadow:
+            inset 2px 0 0 var(--kit-accent),
+            inset 0 0 0 1px var(--kit-accent-soft);
+    }
+
+    .kit-tree-row.dimmed .kit-tree-label {
+        opacity: 0.4;
+    }
+
+    /* where a dragged row would go: above, below, or into this one */
+    .kit-tree-row.drop-before {
+        box-shadow: inset 0 2px 0 var(--kit-accent);
+    }
+
+    .kit-tree-row.drop-after {
+        box-shadow: inset 0 -2px 0 var(--kit-accent);
+    }
+
+    .kit-tree-row.drop-into {
+        background: var(--kit-accent-faint);
+        box-shadow: inset 0 0 0 1px var(--kit-accent);
+    }
+
+    /* the line down a node's children, under its chevron */
+    .kit-tree-guide {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--kit-tree-line);
+        pointer-events: none;
+    }
+
+    .kit-tree-chevron {
+        position: absolute;
+        top: calc((var(--kit-row-height) - 12px) / 2);
+        display: flex;
+        width: 12px;
+        height: 12px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--kit-glyph-default);
+        cursor: pointer;
+        transition: transform var(--kit-transition-chevron);
+    }
+
+    .kit-tree-chevron.open {
+        transform: rotate(90deg);
+    }
+
+    .kit-tree-chevron:hover {
+        color: var(--kit-text-primary);
+    }
+
+    .kit-tree-icon {
+        display: flex;
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+        margin-right: 4px;
+        color: var(--kit-text-secondary);
+    }
+
+    .kit-tree-icon svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .kit-tree-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .kit-tree-rename {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 22px;
+        padding: 0 4px;
+        border: 0;
+        border-radius: var(--kit-radius-control);
+        outline: none;
+        background: var(--kit-bg-darkest);
+        box-shadow: var(--kit-ring-focus);
+        color: var(--kit-text-primary);
+        font: inherit;
+    }
+
+    .kit-tree-badge {
+        flex-shrink: 0;
+        margin: 0 4px;
+        padding: 1px 5px;
+        border-radius: var(--kit-radius-small);
+        background: var(--kit-accent-faint);
+        color: var(--kit-accent-lighter);
+        font-size: var(--kit-font-size-xs);
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    .kit-tree-delete {
+        display: flex;
+        flex-shrink: 0;
+        padding: 4px;
+        border: 0;
+        background: transparent;
+        color: var(--kit-text-secondary);
+        cursor: pointer;
+    }
+
+    .kit-tree-delete:hover {
+        color: var(--kit-text-primary);
+    }
+}

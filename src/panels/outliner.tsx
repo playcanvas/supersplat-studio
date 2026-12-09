@@ -1,25 +1,10 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import {
-    Box,
-    BoxSelect,
-    ChevronRight,
-    MapPin,
-    Palette,
-    Plus,
-    Shield,
-    Sparkles,
-    Volume2,
-    Wand2,
-    Video,
-    Zap
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import { Box, MapPin, Shield, Volume2, Wand2, Video, Zap } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
-import { cn } from '../lib/cn';
 import { ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
-import { Button } from '../ui/button';
 import {
     ContextMenu,
     ContextMenuContent,
@@ -28,6 +13,8 @@ import {
     ContextMenuShortcut,
     ContextMenuTrigger
 } from '../ui/context-menu';
+import { PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
+import type { TreeItem, Where } from '../ui-kit';
 
 type OutlinerProps = {
     doc: ExperienceSettingsV3;
@@ -60,15 +47,16 @@ const LABELS: Record<string, string> = {
     trigger: 'Trigger'
 };
 
-const ICONS: Record<string, ReactNode> = {
-    scene: <Palette />,
-    node: <Box />,
-    splat: <Sparkles />,
-    camera: <Video />,
+// the editor's icons where it has one for the kind, lucide's otherwise
+const ICONS: Record<string, string | ReactNode> = {
+    scene: 'colors',
+    node: 'group',
+    splat: 'node-splat',
+    camera: 'camera-panel',
     annotation: <MapPin />,
     sound: <Volume2 />,
     collision: <Shield />,
-    volume: <BoxSelect />,
+    volume: 'node-box',
     effect: <Wand2 />,
     trigger: <Zap />
 };
@@ -92,18 +80,13 @@ type Row = {
     branch: boolean;
 };
 
-type Where = 'before' | 'into' | 'after';
 type Dragged = { kind: 'node'; index: number } | { kind: 'element'; type: string; index: number };
-type Drop = { key: string; where: Where } | { key: 'top'; where: 'into' };
 
 const same = (a: Selection, b: Selection) =>
     a.kind === b.kind &&
     (a.kind === 'scene' ||
         (a.kind === 'node' && b.kind === 'node' && a.id === b.id) ||
         (a.kind === 'element' && b.kind === 'element' && a.type === b.type && a.id === b.id));
-
-// tells the browser, and the app's file drop handling, that this is a row being moved
-const DRAG_TYPE = 'application/x-studio-tree';
 
 /**
  * The scene as a tree, edited as trees usually are: drag a node onto another to put it under
@@ -127,11 +110,14 @@ const Outliner = ({
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-    const [renaming, setRenaming] = useState<string | null>(null);
-    const [drop, setDrop] = useState<Drop | null>(null);
-    const dragged = useRef<Dragged | null>(null);
-    const tree = useRef<HTMLDivElement>(null);
-    const renameField = useRef<HTMLInputElement>(null);
+    // the row being renamed; the ref for the context menu's closing, which reads it synchronously
+    const [renaming, setRenamingState] = useState<string | null>(null);
+    const renamingRef = useRef<string | null>(null);
+    const setRenaming = (key: string | null) => {
+        renamingRef.current = key;
+        setRenamingState(key);
+    };
+    const startRename = (key: string) => setRenaming(key);
 
     // the selection's node, and the nodes above it, stay open so it is in view
     const open = new Set<string>();
@@ -203,32 +189,24 @@ const Outliner = ({
     elementRows((n) => n === undefined, 1);
     doc.nodes.forEach((_, i) => parent[i] === -1 && nodeRows(i, 0));
 
-    const selectedRow = rows.findIndex((r) => same(selection, r.target));
+    const selectedRow = rows.find((r) => same(selection, r.target));
+    const byKey = new Map(rows.map((r) => [r.key, r]));
 
-    // the selected row scrolls into view, as when it is picked in the viewport
-    useEffect(() => {
-        const key = rows[selectedRow]?.key;
-        if (key) tree.current?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
-        // only when the selection changes
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedRow]);
-
-    // the rename field takes the focus when it opens
-    useEffect(() => {
-        if (renaming) renameField.current?.focus();
-    }, [renaming]);
-
-    const toggle = (row: Row, opened?: boolean) => {
+    const toggle = (row: Row, opened: boolean) => {
         if (row.node === undefined) return;
         const id = ids.nodes[row.node];
-        const next = opened ?? !isOpen(row.node);
         // closing a node with the selection inside selects the node instead, so it stays in view
-        if (!next && selectedNode >= 0 && selectedNode !== row.node && subtree(doc, row.node).includes(selectedNode)) {
+        if (
+            !opened &&
+            selectedNode >= 0 &&
+            selectedNode !== row.node &&
+            subtree(doc, row.node).includes(selectedNode)
+        ) {
             onSelect(row.target);
         }
         setCollapsed((set) => {
             const copy = new Set(set);
-            if (next) copy.delete(id);
+            if (opened) copy.delete(id);
             else copy.add(id);
             return copy;
         });
@@ -236,20 +214,22 @@ const Outliner = ({
 
     // --- moving rows ---
 
-    // where a drop over a row would put the dragged row, or null where it can't go
-    const dropAt = (row: Row, e: DragEvent): Where | null => {
-        const what = dragged.current;
-        if (!what) return null;
+    const draggedOf = (row: Row): Dragged =>
+        row.element
+            ? { kind: 'element', type: row.element.type, index: row.element.index }
+            : { kind: 'node', index: row.node! };
+
+    // where a dragged row may go over another: an element onto a node (or an element, meaning its
+    // node); a node before, after or into another, but not into its own subtree
+    const dropAt = (from: Row, over: Row, suggested: Where): Where | null => {
+        const what = draggedOf(from);
         if (what.kind === 'element') {
-            // onto a node, or onto an element, meaning its node
-            const node = row.node ?? (row.element ? row.owner : -1);
+            const node = over.node ?? (over.element ? over.owner : -1);
             return node >= 0 ? 'into' : null;
         }
-        if (row.node === undefined) return null;
-        if (subtree(doc, what.index).includes(row.node)) return null;
-        const rect = e.currentTarget.getBoundingClientRect();
-        const y = (e.clientY - rect.top) / rect.height;
-        return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into';
+        if (over.node === undefined) return null;
+        if (subtree(doc, what.index).includes(over.node)) return null;
+        return suggested;
     };
 
     // the siblings a node row sits among, in the order shown
@@ -258,271 +238,141 @@ const Outliner = ({
             ? (doc.nodes[row.owner].children ?? [])
             : doc.nodes.flatMap((_, i) => (parent[i] === -1 ? [i] : []));
 
-    const onDropOn = (row: Row, where: Where) => {
-        const what = dragged.current;
-        if (!what) return;
+    const onDropOn = (from: Row, over: Row, where: Where) => {
+        const what = draggedOf(from);
         if (what.kind === 'element') {
-            const node = row.node ?? row.owner;
-            onMoveElement(what.type, what.index, node);
+            onMoveElement(what.type, what.index, over.node ?? over.owner);
             return;
         }
-        const node = row.node!;
+        const node = over.node!;
         if (where === 'into') {
             onMoveNode(what.index, node, null);
             return;
         }
-        const list = siblings(row).filter((i) => i !== what.index);
+        const list = siblings(over).filter((i) => i !== what.index);
         const at = list.indexOf(node);
         const before = where === 'before' ? node : (list[at + 1] ?? null);
-        onMoveNode(what.index, row.owner, before);
+        onMoveNode(what.index, over.owner, before);
     };
 
-    const endDrag = () => {
-        dragged.current = null;
-        setDrop(null);
-    };
-
-    // --- the keyboard ---
-
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (renaming) return;
-        const row = rows[selectedRow];
-        const go = (i: number) => rows[i] && onSelect(rows[i].target);
-        switch (e.key) {
-            case 'ArrowDown':
-                go(Math.min(rows.length - 1, selectedRow + 1));
-                break;
-            case 'ArrowUp':
-                go(Math.max(0, selectedRow - 1));
-                break;
-            case 'ArrowRight':
-                if (row?.node !== undefined && row.branch && !isOpen(row.node)) toggle(row, true);
-                else if (row?.branch) go(selectedRow + 1);
-                break;
-            case 'ArrowLeft':
-                if (row?.node !== undefined && row.branch && isOpen(row.node)) toggle(row, false);
-                else if (row && row.owner >= 0) onSelect({ kind: 'node', id: ids.nodes[row.owner] });
-                break;
-            case 'F2':
-            case 'Enter':
-                if (row && row.kind !== 'scene') startRename(row.key);
-                break;
-            case 'Delete':
-            case 'Backspace':
-                if (row && row.kind !== 'scene') onDelete(row.target);
-                break;
-            default:
-                return;
-        }
-        e.preventDefault();
-    };
-
-    // the row being renamed, read synchronously: Enter or Escape finishes, and the blur that
-    // follows as the field goes must not finish it again
-    const editing = useRef<string | null>(null);
-    const startRename = (key: string) => {
-        editing.current = key;
-        setRenaming(key);
-    };
-    const finishRename = (row: Row, value: string | null) => {
-        if (editing.current !== row.key) return;
-        editing.current = null;
-        setRenaming(null);
-        tree.current?.focus();
-        if (value === null) return;
-        const name = value.trim() || undefined;
-        if (name !== (row.label === row.placeholder ? undefined : row.label)) onRename(row.target, name);
-    };
-
-    const rowView = (row: Row) => {
-        const selected = same(selection, row.target);
-        const dropping = drop && drop.key === row.key ? drop.where : null;
-        // the tree, which has the focus, takes the keys for its rows (aria-activedescendant)
-        const view = (
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-            <div
-                id={`tree-${row.key}`}
-                role="treeitem"
-                tabIndex={-1}
-                aria-selected={selected}
-                aria-expanded={row.branch && row.node !== undefined ? isOpen(row.node) : undefined}
-                data-key={row.key}
-                className={cn('tree-row', selected && 'selected', dropping && `drop-${dropping}`)}
-                style={{ paddingLeft: 4 + row.depth * 14 }}
-                draggable={row.kind !== 'scene' && !(row.element && row.owner < 0) && renaming !== row.key}
-                onClick={() => onSelect(row.target)}
-                onDoubleClick={() => row.kind !== 'scene' && startRename(row.key)}
-                onDragStart={(e) => {
-                    dragged.current = row.element
-                        ? { kind: 'element', type: row.element.type, index: row.element.index }
-                        : { kind: 'node', index: row.node! };
-                    e.dataTransfer.setData(DRAG_TYPE, row.key);
-                    e.dataTransfer.effectAllowed = 'move';
-                    onSelect(row.target);
-                }}
-                onDragOver={(e) => {
-                    // files dragged in are the app's to take
-                    if (!dragged.current) return;
-                    const where = dropAt(row, e);
-                    e.stopPropagation();
-                    if (!where) {
-                        setDrop(null);
-                        return;
-                    }
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (drop?.key !== row.key || drop.where !== where) setDrop({ key: row.key, where });
-                }}
-                onDrop={(e) => {
-                    if (!dragged.current) return;
-                    const where = dropAt(row, e);
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (where) onDropOn(row, where);
-                    endDrag();
-                }}
-                onDragEnd={endDrag}
-            >
-                {row.branch ? (
-                    <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={row.node !== undefined && isOpen(row.node) ? 'Close' : 'Open'}
-                        className="flex size-4 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            toggle(row);
-                        }}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                        <ChevronRight
-                            className={cn(
-                                'size-3.5 transition-transform',
-                                row.node !== undefined && isOpen(row.node) && 'rotate-90'
-                            )}
-                        />
-                    </button>
-                ) : (
-                    <span className="size-4 shrink-0" />
-                )}
-                <span className={`tree-kind tree-kind-${row.kind}`}>{ICONS[row.kind]}</span>
-                {renaming === row.key ? (
-                    <input
-                        ref={renameField}
-                        className="h-6 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1 text-sm outline-none"
-                        defaultValue={row.label === row.placeholder ? '' : row.label}
-                        placeholder={row.placeholder}
-                        onFocus={(e) => e.target.select()}
-                        onClick={(e) => e.stopPropagation()}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === 'Enter') finishRename(row, e.currentTarget.value);
-                            else if (e.key === 'Escape') finishRename(row, null);
-                        }}
-                        onBlur={(e) => finishRename(row, e.target.value)}
-                    />
-                ) : (
-                    <span className="tree-label">{row.label}</span>
-                )}
-                {row.badge && <span className="badge">{row.badge}</span>}
-            </div>
-        );
-        if (row.kind === 'scene') return <div key={row.key}>{view}</div>;
-        return (
-            <ContextMenu key={row.key} onOpenChange={(opened) => opened && onSelect(row.target)}>
-                <ContextMenuTrigger asChild>{view}</ContextMenuTrigger>
-                {/* closing for Rename, the focus goes to the rename field, not the row */}
-                <ContextMenuContent
-                    onCloseAutoFocus={(e) => {
-                        if (!editing.current) return;
-                        e.preventDefault();
-                        renameField.current?.focus();
-                    }}
-                >
-                    {row.node !== undefined && (
-                        <>
-                            <ContextMenuItem onSelect={() => onAddNode(row.node!)}>
-                                <Box />
-                                Add child node
-                            </ContextMenuItem>
-                            <ContextMenuItem disabled={!onAddCamera} onSelect={() => onAddCamera?.(row.node!)}>
-                                <Video />
-                                Add camera from view
-                            </ContextMenuItem>
-                            <ContextMenuSeparator />
-                        </>
-                    )}
-                    <ContextMenuItem onSelect={() => startRename(row.key)}>
-                        Rename
-                        <ContextMenuShortcut>F2</ContextMenuShortcut>
-                    </ContextMenuItem>
-                    <ContextMenuItem variant="destructive" onSelect={() => onDelete(row.target)}>
-                        Delete
-                        <ContextMenuShortcut>⌫</ContextMenuShortcut>
-                    </ContextMenuItem>
-                </ContextMenuContent>
-            </ContextMenu>
-        );
-    };
+    const items: TreeItem[] = rows.map((row) => ({
+        key: row.key,
+        depth: row.depth,
+        label: row.label,
+        placeholder: row.placeholder,
+        icon: ICONS[row.kind],
+        kind: row.kind,
+        badge: row.badge,
+        branch: row.branch,
+        open: row.node !== undefined ? isOpen(row.node) : undefined,
+        draggable: row.kind !== 'scene' && !(row.element && row.owner < 0),
+        renamable: row.kind !== 'scene',
+        deletable: row.kind !== 'scene'
+    }));
 
     return (
         <aside className="outliner">
-            <div className="outliner-header">
-                <span>Scene</span>
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    disabled={!onAddSplat}
+            <PanelHeader className="outliner-header" icon="node-splat" title="Scene Manager">
+                <PanelHeaderButton
+                    icon="import"
+                    label="Add splat"
                     title={
                         onAddSplat
-                            ? 'Add a splat from a file, copied into the project folder, on a node of its own'
+                            ? 'Add a splat from a file: a PLY as a source, other formats copied into the project, on a node of its own'
                             : 'A project opened from a folder can add splats'
                     }
+                    disabled={!onAddSplat}
                     onClick={onAddSplat}
-                >
-                    <Plus />
-                    Splat
-                </Button>
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
+                />
+                <PanelHeaderButton
+                    icon="plus"
+                    label="Add node"
                     title="Add a top-level node"
                     onClick={() => onAddNode(-1)}
-                >
-                    <Plus />
-                    Node
-                </Button>
-            </div>
-            <div
-                ref={tree}
-                role="tree"
-                aria-label="Scene"
-                tabIndex={0}
-                aria-activedescendant={rows[selectedRow] ? `tree-${rows[selectedRow].key}` : undefined}
-                className={cn('tree outline-none', drop?.key === 'top' && 'drop-top')}
-                onKeyDown={onKeyDown}
+                />
+            </PanelHeader>
+            <TreeView
+                className="tree"
+                label="Scene"
+                items={items}
+                selected={selectedRow?.key ?? null}
+                renaming={renaming}
+                onRenamingChange={setRenaming}
+                onSelect={(key) => {
+                    const row = byKey.get(key);
+                    if (row) onSelect(row.target);
+                }}
+                onToggle={(key, opened) => {
+                    const row = byKey.get(key);
+                    if (row) toggle(row, opened);
+                }}
+                onRename={(key, name) => {
+                    const row = byKey.get(key);
+                    if (row) onRename(row.target, name);
+                }}
+                onDelete={(key) => {
+                    const row = byKey.get(key);
+                    if (row) onDelete(row.target);
+                }}
+                dropAt={(from, over, suggested) => {
+                    const a = byKey.get(from);
+                    const b = byKey.get(over);
+                    return a && b ? dropAt(a, b, suggested) : null;
+                }}
+                onDrop={(from, over, where) => {
+                    const a = byKey.get(from);
+                    const b = byKey.get(over);
+                    if (a && b) onDropOn(a, b, where);
+                }}
                 // below the rows: a node dropped there goes to the top level, last
-                onDragOver={(e) => {
-                    if (dragged.current?.kind !== 'node') return;
-                    e.preventDefault();
-                    if (drop?.key !== 'top') setDrop({ key: 'top', where: 'into' });
+                canDropEnd={(from) => byKey.get(from)?.node !== undefined}
+                onDropEnd={(from) => {
+                    const row = byKey.get(from);
+                    if (row?.node !== undefined) onMoveNode(row.node, -1, null);
                 }}
-                onDragLeave={(e) => {
-                    if (e.currentTarget === e.target) setDrop(null);
+                wrapRow={(item, view) => {
+                    const row = byKey.get(item.key)!;
+                    if (row.kind === 'scene') return view;
+                    return (
+                        <ContextMenu key={row.key} onOpenChange={(opened) => opened && onSelect(row.target)}>
+                            <ContextMenuTrigger asChild>{view}</ContextMenuTrigger>
+                            {/* closing for Rename, the focus goes to the rename field, not the row */}
+                            <ContextMenuContent
+                                onCloseAutoFocus={(e) => {
+                                    if (!renamingRef.current) return;
+                                    e.preventDefault();
+                                    document.querySelector<HTMLInputElement>('.outliner .kit-tree-rename')?.focus();
+                                }}
+                            >
+                                {row.node !== undefined && (
+                                    <>
+                                        <ContextMenuItem onSelect={() => onAddNode(row.node!)}>
+                                            <Box />
+                                            Add child node
+                                        </ContextMenuItem>
+                                        <ContextMenuItem
+                                            disabled={!onAddCamera}
+                                            onSelect={() => onAddCamera?.(row.node!)}
+                                        >
+                                            <Video />
+                                            Add camera from view
+                                        </ContextMenuItem>
+                                        <ContextMenuSeparator />
+                                    </>
+                                )}
+                                <ContextMenuItem onSelect={() => startRename(row.key)}>
+                                    Rename
+                                    <ContextMenuShortcut>F2</ContextMenuShortcut>
+                                </ContextMenuItem>
+                                <ContextMenuItem variant="destructive" onSelect={() => onDelete(row.target)}>
+                                    Delete
+                                    <ContextMenuShortcut>⌫</ContextMenuShortcut>
+                                </ContextMenuItem>
+                            </ContextMenuContent>
+                        </ContextMenu>
+                    );
                 }}
-                onDrop={(e) => {
-                    const what = dragged.current;
-                    if (!what) return;
-                    e.preventDefault();
-                    if (what.kind === 'node') onMoveNode(what.index, -1, null);
-                    endDrag();
-                }}
-            >
-                {rows.map(rowView)}
-            </div>
+            />
         </aside>
     );
 };

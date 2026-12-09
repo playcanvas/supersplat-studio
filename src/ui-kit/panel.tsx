@@ -57,8 +57,10 @@ const PanelHeader = ({ icon, title, children, className }: PanelHeaderProps) => 
 type PanelHeaderButtonProps = {
     /** A kit icon's name, or any element. */
     icon: string | ReactNode;
-    /** Its accessible name, also shown on hover. */
+    /** Its accessible name, also shown on hover unless it has a title. */
     label: string;
+    /** A longer tooltip than its name. */
+    title?: string;
     onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
     /** Toggled on, as the editor's Solo. */
     active?: boolean;
@@ -71,11 +73,11 @@ type PanelHeaderButtonProps = {
  * @param props - Its icon, name, action and state.
  * @returns The button.
  */
-const PanelHeaderButton = ({ icon, label, onClick, active, disabled }: PanelHeaderButtonProps) => (
+const PanelHeaderButton = ({ icon, label, title, onClick, active, disabled }: PanelHeaderButtonProps) => (
     <button
         type="button"
         className={active ? 'kit-panel-header-button active' : 'kit-panel-header-button'}
-        title={label}
+        title={title ?? label}
         aria-label={label}
         aria-pressed={active === undefined ? undefined : active}
         disabled={disabled}

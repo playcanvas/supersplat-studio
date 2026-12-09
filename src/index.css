@@ -113,57 +113,12 @@
         @apply absolute top-3 left-3 rounded-md border border-destructive/40 bg-destructive/15 px-3 py-2 text-sm text-destructive;
     }
 
+    /* the tree column: a panel of the UI kit, as the editor's Scene Manager; its rows are the kit's */
     .outliner {
-        @apply flex w-64 shrink-0 flex-col border-r border-border/70 bg-card/90;
-    }
-
-    .outliner-header {
-        @apply flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-3;
-    }
-
-    .outliner-header > span {
-        @apply flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
-    }
-
-    .tree {
-        @apply flex-1 overflow-y-auto p-1.5;
-    }
-
-    .tree-row {
-        @apply flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-sm text-foreground/90 outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50;
-    }
-
-    .tree-row.selected {
-        @apply bg-primary/15 text-foreground hover:bg-primary/20;
-    }
-
-    /* where a dragged row would go: above, below, or into this one; or the top level */
-    .tree-row.drop-before {
-        @apply shadow-[inset_0_2px_0_var(--color-primary)];
-    }
-
-    .tree-row.drop-after {
-        @apply shadow-[inset_0_-2px_0_var(--color-primary)];
-    }
-
-    .tree-row.drop-into {
-        @apply bg-primary/25 ring-1 ring-primary/60 ring-inset;
-    }
-
-    .tree.drop-top {
-        @apply bg-primary/5 shadow-[inset_0_-2px_0_var(--color-primary)];
-    }
-
-    .tree-label {
-        @apply min-w-0 flex-1 truncate;
-    }
-
-    .tree-kind {
-        @apply flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5;
-    }
-
-    .badge {
-        @apply rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-primary uppercase;
+        @apply flex shrink-0 flex-col overflow-hidden border-r border-kit-darker bg-kit-primary;
+        width: 256px;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
     }
 
     /* the inspector column: a panel of the UI kit (the editor's look), its sections stacked */
