@@ -105,6 +105,10 @@ class Editor {
 
     private selection: EditorTarget | null = null;
 
+    // the poses cameras are shown at while an animation is previewed, by camera index, in their
+    // node's space; their own poses otherwise
+    private preview: ReadonlyMap<number, CameraPose> | null = null;
+
     private tool: Tool = 'translate';
 
     private editing = true;
@@ -283,15 +287,32 @@ class Editor {
         this.app.renderNextFrame = true;
     }
 
-    /** Moves the view to look through a camera. */
-    lookThrough(index: number) {
+    /**
+     * Shows cameras at other poses than their own, as an animation previewed at a time; null shows
+     * them at their own again. A camera shown at another pose has no gizmo, and a drag of its
+     * frustum writes nothing: its pose isn't the one shown.
+     *
+     * @param poses - Poses by camera index, in their node's space.
+     */
+    setPreview(poses: ReadonlyMap<number, CameraPose> | null) {
+        if (!poses && !this.preview) return;
+        this.preview = poses;
+        this.syncProxies();
+        this.attachGizmo();
+        this.app.renderNextFrame = true;
+    }
+
+    /**
+     * Moves the view to look through a camera, at its own pose or another, as one previewed.
+     *
+     * @param index - The camera's index.
+     * @param pose - The pose to look through, in its node's space; the camera's own when not given.
+     */
+    lookThrough(index: number, pose?: CameraPose) {
         const camera = this.doc?.elements?.camera?.[index];
         if (!camera) return;
-        this.camera.look(
-            this.scene.toWorld(camera.node, camera.position),
-            this.scene.toWorld(camera.node, camera.lookAt),
-            camera.fov
-        );
+        const { position, lookAt, fov } = pose ?? camera;
+        this.camera.look(this.scene.toWorld(camera.node, position), this.scene.toWorld(camera.node, lookAt), fov);
     }
 
     /** Frames the selection, or the whole scene. */
@@ -481,12 +502,13 @@ class Editor {
         const horizontal = this.app.graphicsDevice.width > this.app.graphicsDevice.height;
         cameras.forEach((camera, i) => {
             const entity = this.proxies[i];
-            const eye = this.scene.toWorld(camera.node, camera.position);
-            const at = this.scene.toWorld(camera.node, camera.lookAt);
+            const pose = this.preview?.get(i) ?? camera;
+            const eye = this.scene.toWorld(camera.node, pose.position);
+            const at = this.scene.toWorld(camera.node, pose.lookAt);
             entity.setPosition(eye);
             if (!eye.equalsApprox(at, 1e-6)) entity.lookAt(at);
             const component = entity.camera!;
-            component.fov = camera.fov;
+            component.fov = pose.fov;
             component.horizontalFov = horizontal;
             component.nearClip = radius * 0.01;
             component.farClip = radius * 0.2;
@@ -504,7 +526,9 @@ class Editor {
     }
 
     private attachGizmo() {
-        const entity = this.editing ? this.selectedEntity() : null;
+        const s = this.selection;
+        const previewed = s?.kind === 'camera' && this.preview?.has(s.index);
+        const entity = this.editing && !previewed ? this.selectedEntity() : null;
         const active = this.tool === 'translate' ? this.translate : this.rotate;
         const idle = this.tool === 'translate' ? this.rotate : this.translate;
         idle.detach();
@@ -539,8 +563,8 @@ class Editor {
         const index = this.proxies.indexOf(entity);
         const camera = this.doc?.elements?.camera?.[index];
         if (!camera) return;
-        if (handle !== 'pose' && handle !== 'fov') {
-            // near and far are the widget's own, not the document's
+        if ((handle !== 'pose' && handle !== 'fov') || this.preview?.has(index)) {
+            // near and far are the widget's own, not the document's; a previewed pose isn't the camera's
             this.syncProxies();
             return;
         }

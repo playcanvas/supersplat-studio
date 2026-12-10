@@ -26,7 +26,7 @@ type OutlinerProps = {
     onMoveElement: (type: string, index: number, node: number) => void;
 };
 
-const LABELS: Record<string, string> = {
+const ELEMENT_LABELS: Record<string, string> = {
     splat: 'Splat',
     camera: 'Camera',
     annotation: 'Annotation',
@@ -38,7 +38,7 @@ const LABELS: Record<string, string> = {
 };
 
 // each kind's icon
-const ICONS: Record<string, string> = {
+const KIND_ICONS: Record<string, string> = {
     scene: 'colors',
     node: 'group',
     splat: 'node-splat',
@@ -140,7 +140,7 @@ const Outliner = ({
             (elements?.[type] ?? []).forEach((element, i) => {
                 const id = ids.elements[type]?.[i];
                 if (!id || !filter(element.node)) return;
-                const placeholder = `${LABELS[type]} ${i}`;
+                const placeholder = `${ELEMENT_LABELS[type]} ${i}`;
                 rows.push({
                     key: `${type}:${id}`,
                     depth,
@@ -250,7 +250,7 @@ const Outliner = ({
         depth: row.depth,
         label: row.label,
         placeholder: row.placeholder,
-        icon: ICONS[row.kind],
+        icon: KIND_ICONS[row.kind],
         kind: row.kind,
         badge: row.badge,
         branch: row.branch,
@@ -366,4 +366,4 @@ const Outliner = ({
     );
 };
 
-export { Outliner };
+export { ELEMENT_LABELS, KIND_ICONS, Outliner };

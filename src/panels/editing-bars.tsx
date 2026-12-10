@@ -75,16 +75,32 @@ type ProjectStatusProps = {
     sources: SourceRecord[];
     unbuilt: SourceRecord[];
     onBuild: () => void;
+    /** Whether the timeline is open, and what opens and closes it. */
+    timeline: boolean;
+    onTimeline: () => void;
 };
 
 /**
- * The status bar under an open project: whether it's saved, and Build.
+ * The status bar under an open project: the timeline's button, whether it's saved, and Build.
  *
- * @param props - The project's state, and Build.
+ * @param props - The project's state, the timeline, and Build.
  * @returns The status bar.
  */
-const ProjectStatus = ({ proxying, awaitingStart, error, dirty, sources, unbuilt, onBuild }: ProjectStatusProps) => (
+const ProjectStatus = ({
+    proxying,
+    awaitingStart,
+    error,
+    dirty,
+    sources,
+    unbuilt,
+    onBuild,
+    timeline,
+    onTimeline
+}: ProjectStatusProps) => (
     <StatusBar>
+        <StatusButton active={timeline} title="Show or hide the timeline (T)" onClick={onTimeline}>
+            Timeline
+        </StatusButton>
         <span
             className={error && !awaitingStart ? 'status invalid' : 'status valid'}
             data-tooltip={error ?? undefined}

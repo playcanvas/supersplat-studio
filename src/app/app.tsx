@@ -12,6 +12,7 @@ import type { SceneTab } from '../panels/inspector';
 import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
+import { TimelinePanel } from '../panels/timeline-panel';
 import { importScene } from '../scene/import';
 import { addCamera, addNode, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
@@ -53,6 +54,8 @@ const App = () => {
     // playing the experience, rather than editing it
     const [playing, setPlaying] = useState(false);
     const [tool, setTool] = useState<Tool>('translate');
+    const [timeline, setTimeline] = useState(false);
+    const toggleTimeline = useCallback(() => setTimeline((open) => !open), []);
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
     // asking before closing a project with changes that can't be written, and where to go after
@@ -436,7 +439,8 @@ const App = () => {
         editor,
         undo,
         redo,
-        setTool
+        setTool,
+        toggleTimeline
     });
 
     // Splat files dropped on the window go to the project, or to Convert, which keeps their
@@ -844,6 +848,8 @@ const App = () => {
                     )}
                 </main>
 
+                {editing && timeline && <TimelinePanel doc={scene.doc} editor={editor} />}
+
                 {editing && (
                     <ProjectStatus
                         proxying={project.proxying}
@@ -853,6 +859,8 @@ const App = () => {
                         sources={project.usedSources}
                         unbuilt={project.unbuilt}
                         onBuild={() => void onBuild()}
+                        timeline={timeline}
+                        onTimeline={toggleTimeline}
                     />
                 )}
             </div>

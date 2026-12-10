@@ -12,6 +12,7 @@ type Shortcuts = {
     undo: () => void;
     redo: () => void;
     setTool: (tool: Tool) => void;
+    toggleTimeline: () => void;
 };
 
 // a keydown in a text field undoes the text, not the document
@@ -21,12 +22,12 @@ const typingIn = (target: EventTarget | null) =>
     (target instanceof HTMLInputElement && target.type === 'text');
 
 /**
- * Studio's keyboard: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing W move, E rotate and F frame
- * the selection. None while typing, flying, or with Alt held.
+ * Studio's keyboard: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing W move, E rotate, F frame
+ * the selection and T show or hide the timeline. None while typing, flying, or with Alt held.
  *
  * @param shortcuts - Whether a dialog is up or editing, and what the keys do.
  */
-const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, setTool }: Shortcuts) => {
+const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, setTool, toggleTimeline }: Shortcuts) => {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (dialog) {
@@ -47,6 +48,8 @@ const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, set
                 setTool('rotate');
             } else if (key === 'f') {
                 editor?.focus();
+            } else if (key === 't') {
+                toggleTimeline();
             } else {
                 return;
             }
@@ -54,7 +57,7 @@ const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, set
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [dialog, onCancelDialog, editing, editor, undo, redo, setTool]);
+    }, [dialog, onCancelDialog, editing, editor, undo, redo, setTool, toggleTimeline]);
 };
 
 export { useShortcuts };

@@ -129,6 +129,28 @@
     }
 
     /* the inspector column: a panel of the UI kit (the editor's look), its sections stacked */
+    /* --- the timeline, docked under the workspace --- */
+
+    .timeline-panel {
+        @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker;
+    }
+
+    .timeline-panel .kit-timeline {
+        @apply flex-1;
+    }
+
+    .timeline-empty {
+        @apply items-center justify-center bg-kit-primary text-kit-dim;
+    }
+
+    .timeline-picker {
+        @apply w-[160px];
+    }
+
+    .timeline-facts {
+        @apply min-w-0 truncate pr-1 text-kit-dim;
+    }
+
     .inspector {
         @apply flex shrink-0 flex-col overflow-hidden border-l border-kit-darker bg-kit-primary;
         width: var(--kit-panel-width);

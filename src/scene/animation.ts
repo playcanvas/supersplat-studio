@@ -1,0 +1,159 @@
+import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
+import type {
+    Animation,
+    CameraPose,
+    ExperienceSettingsV3,
+    Track,
+    TrackTarget
+} from '@playcanvas/supersplat-viewer/settings';
+
+// An animation as the timeline shows it: its tracks grouped by what they animate, each track's
+// keys and the repeats of a track shorter than its clock, and the cameras' poses at a time.
+
+type LoopMode = Animation['loopMode'];
+
+/** A target's tracks in an animation, in the order they first appear. */
+type TrackGroup = { key: string; target: TrackTarget; tracks: number[] };
+
+/** The key a target is grouped by, such as `camera:0` or `setting:background.skybox`. */
+const targetKey = (target: TrackTarget) => {
+    const [kind, value] = Object.entries(target)[0] as [string, number | string];
+    return `${kind}:${value}`;
+};
+
+/**
+ * An animation's tracks, grouped by their target.
+ *
+ * @param animation - The animation.
+ * @returns Its groups.
+ */
+const groupTracks = (animation: Animation): TrackGroup[] => {
+    const groups = new Map<string, TrackGroup>();
+    animation.tracks.forEach((track, i) => {
+        const key = targetKey(track.target);
+        const group = groups.get(key) ?? { key, target: track.target, tracks: [] };
+        group.tracks.push(i);
+        groups.set(key, group);
+    });
+    return [...groups.values()];
+};
+
+// each value's name in words
+const VALUE_NAMES: Record<string, string> = {
+    position: 'position',
+    lookAt: 'look at',
+    fov: 'field of view',
+    fade: 'fade',
+    weight: 'weight',
+    time: 'sequence time',
+    gain: 'gain',
+    strength: 'strength',
+    timeOfDay: 'time of day',
+    cloudCoverage: 'cloud cover',
+    rotation: 'rotation',
+    brightness: 'brightness',
+    contrast: 'contrast',
+    distance: 'distance'
+};
+
+/**
+ * What a track animates, in words: "Position and look at, field of view".
+ *
+ * @param track - The track.
+ * @returns Its label.
+ */
+const trackLabel = (track: Track) => {
+    const names = Object.keys(track.keyframes.values);
+    const words =
+        names.includes('position') && names.includes('lookAt')
+            ? [
+                  'position and look at',
+                  ...names.filter((n) => n !== 'position' && n !== 'lookAt').map((n) => VALUE_NAMES[n] ?? n)
+              ]
+            : names.map((n) => VALUE_NAMES[n] ?? n);
+    const text = words.join(', ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/**
+ * Where a looping clock is in its loop, as the viewer plays it.
+ *
+ * @param time - Seconds since it started.
+ * @param duration - The loop's length.
+ * @param loopMode - How it goes on past its end.
+ * @returns The time within the loop.
+ */
+const loopTime = (time: number, duration: number, loopMode: LoopMode) => {
+    if (duration <= 0) return 0;
+    if (loopMode === 'repeat') {
+        const t = time % duration;
+        return t < 0 ? t + duration : t;
+    }
+    if (loopMode === 'pingpong') {
+        const t = Math.abs(time) % (duration * 2);
+        return t > duration ? duration * 2 - t : t;
+    }
+    return Math.max(0, Math.min(duration, time));
+};
+
+/**
+ * Where a track's keys come round again on a longer clock: for a repeating or bouncing track
+ * shorter than its animation, each key's times in the later passes, up to the clock's end.
+ *
+ * @param track - The track.
+ * @param clock - Its animation's duration.
+ * @returns The times, apart from the first pass's.
+ */
+const repeats = (track: Track, clock: number): number[] => {
+    const { duration, loopMode } = track;
+    if (loopMode === 'none' || duration <= 0 || duration >= clock) return [];
+    const times: number[] = [];
+    for (let pass = 1; pass * duration < clock; pass++) {
+        for (const t of track.keyframes.times) {
+            const at = pass * duration + (loopMode === 'pingpong' && pass % 2 ? duration - t : t);
+            if (at <= clock + 1e-9) times.push(at);
+        }
+    }
+    return times;
+};
+
+/**
+ * The poses of the cameras an animation moves, at a time on its clock: each camera's own pose,
+ * with what its tracks write at that time.
+ *
+ * @param doc - The document.
+ * @param animation - The animation.
+ * @param time - Seconds on its clock.
+ * @returns Each moved camera's pose, by its index, in its node's space.
+ */
+const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: number) => {
+    const poses = new Map<number, CameraPose>();
+    for (const track of animation.tracks) {
+        if (!('camera' in track.target)) continue;
+        const index = track.target.camera;
+        const camera = doc.elements?.camera?.[index];
+        if (!camera) continue;
+        const pose = poses.get(index) ?? { position: camera.position, lookAt: camera.lookAt, fov: camera.fov };
+        const [values] = sampleTrack(track, [time]);
+        poses.set(index, {
+            position: (values.position as CameraPose['position'] | undefined) ?? pose.position,
+            lookAt: (values.lookAt as CameraPose['lookAt'] | undefined) ?? pose.lookAt,
+            fov: values.fov?.[0] ?? pose.fov
+        });
+    }
+    return poses;
+};
+
+/**
+ * The camera whose pose an animation moves, if any (at most one does).
+ *
+ * @param animation - The animation.
+ * @returns The camera's index, or null.
+ */
+const posedCamera = (animation: Animation) => {
+    const track = animation.tracks.find((t) => 'camera' in t.target && t.keyframes.values.position);
+    return track && 'camera' in track.target ? track.target.camera : null;
+};
+
+export type { TrackGroup };
+export { cameraPoses, groupTracks, loopTime, posedCamera, repeats, targetKey, trackLabel };
