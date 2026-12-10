@@ -72,4 +72,27 @@ const carryPoint = (point: readonly number[], from: Mat4, to: Mat4): [number, nu
     return [tidy(p.x), tidy(p.y), tidy(p.z)];
 };
 
-export { carryPoint, localTransform, worldMatrix };
+/**
+ * A node's rotation, Euler degrees in the viewer's order, as a quaternion (x, y, z, w), as tracks
+ * key it.
+ *
+ * @param rotation - Euler degrees.
+ * @returns The quaternion.
+ */
+const toQuaternion = (rotation: readonly number[]): number[] => {
+    const q = new Quat().setFromEulerAngles(rotation[0], rotation[1], rotation[2]);
+    return [q.x, q.y, q.z, q.w];
+};
+
+/**
+ * A quaternion (x, y, z, w) as a node's rotation, Euler degrees in the viewer's order.
+ *
+ * @param q - The quaternion.
+ * @returns Euler degrees.
+ */
+const toEuler = (q: readonly number[]): [number, number, number] => {
+    const euler = new Quat(q[0], q[1], q[2], q[3]).normalize().getEulerAngles();
+    return [tidy(euler.x), tidy(euler.y), tidy(euler.z)];
+};
+
+export { carryPoint, localTransform, toEuler, toQuaternion, worldMatrix };

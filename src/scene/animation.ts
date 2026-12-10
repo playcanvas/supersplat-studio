@@ -4,10 +4,12 @@ import type {
     CameraPose,
     ExperienceSettingsV3,
     Track,
-    TrackTarget
+    TrackTarget,
+    Transform
 } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Scene } from './ops';
+import { toEuler } from './transform';
 
 // An animation as the timeline shows it: its tracks grouped by what they animate, each track's
 // keys and the repeats of a track shorter than its clock, and the cameras' poses at a time.
@@ -51,6 +53,7 @@ const VALUE_NAMES: Record<string, string> = {
     timeOfDay: 'time of day',
     cloudCoverage: 'cloud cover',
     rotation: 'rotation',
+    scale: 'scale',
     brightness: 'brightness',
     contrast: 'contrast',
     distance: 'distance'
@@ -124,6 +127,41 @@ const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: numb
     return poses;
 };
 
+/** A node's transform with every part given, rotation in Euler degrees. */
+type NodeTransform = Required<Transform>;
+
+/**
+ * The transforms of the nodes an animation moves, at a time on its clock: each node's own, with
+ * what its tracks write at that time.
+ *
+ * @param doc - The document.
+ * @param animation - The animation.
+ * @param time - Seconds on its clock.
+ * @returns Each moved node's transform, by its index, in its parent's space.
+ */
+const nodeTransforms = (doc: ExperienceSettingsV3, animation: Animation, time: number) => {
+    const transforms = new Map<number, NodeTransform>();
+    for (const track of animation.tracks) {
+        if (!('node' in track.target)) continue;
+        const index = track.target.node;
+        const node = doc.nodes[index];
+        if (!node) continue;
+        const own = node.transform ?? {};
+        const base = transforms.get(index) ?? {
+            position: own.position ?? [0, 0, 0],
+            rotation: own.rotation ?? [0, 0, 0],
+            scale: own.scale ?? 1
+        };
+        const [values] = sampleTrack(track, [time]);
+        transforms.set(index, {
+            position: (values.position as NodeTransform['position'] | undefined) ?? base.position,
+            rotation: values.rotation ? toEuler(values.rotation) : base.rotation,
+            scale: values.scale?.[0] ?? base.scale
+        });
+    }
+    return transforms;
+};
+
 /**
  * The camera whose pose an animation moves, if any (at most one does).
  *
@@ -150,5 +188,5 @@ const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
     return count ? Math.min(doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0, count - 1) : -1;
 };
 
-export type { TrackGroup };
-export { cameraPoses, groupTracks, posedCamera, repeats, targetKey, timelineIndex, trackLabel };
+export type { NodeTransform, TrackGroup };
+export { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, targetKey, timelineIndex, trackLabel };

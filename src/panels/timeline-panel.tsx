@@ -3,7 +3,7 @@ import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-v
 import { useEffect, useMemo, useState } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import type { Editor } from '../editor/editor';
+import type { Editor, EditorTarget } from '../editor/editor';
 import {
     addAnimation,
     constrainMove,
@@ -17,12 +17,13 @@ import {
     EPSILON,
     frameRate,
     keyPose,
+    keyTransform,
     moveKeys,
     pasteKeys,
     removeCut
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
-import { cameraPoses, groupTracks, posedCamera, repeats, trackLabel } from '../scene/animation';
+import { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, trackLabel } from '../scene/animation';
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
@@ -83,8 +84,8 @@ type TimelinePanelProps = {
     onAnimationChange: (id: string) => void;
     /** The playhead, the animation shown, a camera change not keyed yet, and auto-key. */
     keying: Keying;
-    /** The camera selected in the scene, which Add Key keys when the animation moves none yet. */
-    selectedCamera: number | null;
+    /** What the scene's selection keys: a camera, or a node (a splat's, say); null for neither. */
+    keyTarget: EditorTarget | null;
 };
 
 /**
@@ -93,7 +94,7 @@ type TimelinePanelProps = {
  * @param props - The scene, the editor that previews it, where its edits go, and the keying state.
  * @returns The panel.
  */
-const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, selectedCamera }: TimelinePanelProps) => {
+const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, keyTarget }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
     const { index, time, pending } = keying;
@@ -107,7 +108,9 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, sel
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [through, setThrough] = useState(false);
     const [clipboard, setClipboard] = useState<KeyClip | null>(null);
-    const camera = animation ? posedCamera(animation) : null;
+    const posed = animation ? posedCamera(animation) : null;
+    // the camera looked through: the one the animation moves, or else the one selected
+    const camera = posed ?? (keyTarget?.kind === 'camera' ? keyTarget.index : null);
     const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
     const frames = (t: number) => String(Math.round(t * fps));
     const snap = (t: number) => Math.round(t * fps) / fps;
@@ -148,17 +151,20 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, sel
         return () => cancelAnimationFrame(id);
     }, [playing, animation, time]);
 
-    // the animation's values at the playhead: the viewer shows them, the cameras it moves follow
-    // (one changed and not keyed at its change, until the playhead moves), and the view through
-    // the posed one
+    // the animation's values at the playhead: the viewer shows them, the cameras and nodes it
+    // moves follow (one changed and not keyed at its change, until the playhead moves), and the
+    // view through the posed camera
     useEffect(() => {
         if (!editor || !animation) return;
         const apply = (t: number, changed: typeof pending) => {
             const poses = cameraPoses(doc, animation, t);
-            if (changed) poses.set(changed.camera, changed.pose);
-            editor.setPreview({ animation: index, time: t, poses });
+            const nodes = nodeTransforms(doc, animation, t);
+            if (changed?.kind === 'camera') poses.set(changed.index, changed.pose);
+            if (changed?.kind === 'node') nodes.set(changed.index, changed.transform);
+            editor.setPreview({ animation: index, time: t, poses, nodes });
             const pose = camera !== null ? poses.get(camera) : undefined;
-            if (through && camera !== null && pose) editor.lookThrough(camera, pose);
+            // a camera the animation doesn't move is looked through at its own pose
+            if (through && camera !== null) editor.lookThrough(camera, pose);
         };
         apply(time.get(), pending);
         const off = time.subscribe((t) => apply(t, null));
@@ -275,22 +281,34 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, sel
     const cut = (row: string | null, at = snap(time.get())) =>
         commit(cutAt(scene, index, row ? (rowTracks.get(row) ?? []) : (animation?.tracks ?? []).map((_, t) => t), at));
 
-    // Add Key: the view's pose at the playhead, on the camera the animation moves, or else the
-    // camera selected, or else the start camera
-    const keyView = () => {
-        const target = camera ?? selectedCamera ?? doc.start?.camera;
-        const node = target === undefined || target === null ? undefined : doc.elements?.camera?.[target]?.node;
-        if (!editor || target === undefined || target === null || node === undefined) {
-            onChange('Add a camera to key the view on');
-            return;
+    // Add Key at the playhead: looking through a camera, the view's pose on it; otherwise the
+    // selection as it's shown, a camera's pose or a node's transform
+    const keySelection = () => {
+        const at = snap(time.get());
+        if (through && camera !== null && editor) {
+            const node = doc.elements?.camera?.[camera]?.node ?? 0;
+            commit(keyPose(scene, index, camera, at, editor.viewPose(node), selected));
+        } else if (keyTarget?.kind === 'camera') {
+            const own = doc.elements?.camera?.[keyTarget.index];
+            const pose = keying.shownPose(keyTarget.index, time.get()) ?? own;
+            if (pose) commit(keyPose(scene, index, keyTarget.index, at, pose, selected));
+        } else if (keyTarget?.kind === 'node') {
+            const own = doc.nodes[keyTarget.index]?.transform ?? {};
+            const transform = keying.shownTransform(keyTarget.index, time.get()) ?? {
+                position: own.position ?? [0, 0, 0],
+                rotation: own.rotation ?? [0, 0, 0],
+                scale: own.scale ?? 1
+            };
+            commit(keyTransform(scene, index, keyTarget.index, at, transform, selected));
+        } else {
+            onChange('Select a camera or a node to key, or look through a camera');
         }
-        commit(keyPose(scene, index, target, snap(time.get()), editor.viewPose(node), selected));
     };
 
     useTimelineShortcuts({
         onTogglePlay: () => togglePlay(),
         onStep: step,
-        commands: { 'Shift+Enter': () => cut(activeRow), Enter: () => animation && keyView() }
+        commands: { 'Shift+Enter': () => cut(activeRow), Enter: () => animation && keySelection() }
     });
 
     // an animation with keys that nothing starts: no start, and no action plays it
@@ -408,12 +426,12 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, sel
                                     </Button>
                                 )}
                                 <span className="timeline-facts">
-                                    {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the view'}`}
+                                    {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the selection'}`}
                                 </span>
                                 <TransportButton
                                     icon="key-add"
-                                    label="Add key from the view"
-                                    onClick={keyView}
+                                    label={through && camera !== null ? 'Key the view' : 'Key the selection'}
+                                    onClick={keySelection}
                                 />
                                 <TransportButton
                                     icon="record"
@@ -426,7 +444,9 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, sel
                                     icon="shown"
                                     label="Look through the camera"
                                     active={through}
-                                    disabled={camera === null ? 'This animation moves no camera' : undefined}
+                                    disabled={
+                                        camera === null ? 'Select a camera to look through: this animation moves none' : undefined
+                                    }
                                     onClick={() => setThrough(!through)}
                                 />
                             </>

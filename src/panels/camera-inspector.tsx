@@ -3,7 +3,6 @@ import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playc
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
 import type { Keying } from '../app/use-keying';
-import type { PoseName } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
 import {
     ActionRow,
@@ -52,6 +51,8 @@ type CameraInspectorProps = {
     onDelete: () => void;
 };
 
+type PoseName = 'position' | 'lookAt' | 'fov';
+
 const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'look at', fov: 'fov' };
 
 /**
@@ -67,7 +68,7 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }:
     const loaded = !!viewer?.state.loaded;
     const shown = keying.shownPose(index, now);
     const pose = shown ?? camera;
-    const changed = keying.pending?.camera === index;
+    const changed = keying.pending?.kind === 'camera' && keying.pending.index === index;
     // a pose value's edit: the animation's while it moves the camera, otherwise the camera's own
     const setPose = (name: PoseName, value: unknown) => {
         if (shown) keying.editPose(index, { ...pose, [name]: value });
@@ -75,13 +76,15 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }:
     };
     const diamond = (name: PoseName) => {
         if (!keying.animation) return undefined;
-        const state = keying.keyState(index, name, now);
+        const state = keying.keyState({ kind: 'camera', index }, name, now);
         return (
             <KeyButton
                 state={state}
                 label={`Key ${POSE_LABELS[name]}`}
                 title={state === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the pose here'}
-                onClick={() => (state === 'keyed' ? keying.unkeyCamera(index) : keying.keyCamera(index, pose))}
+                onClick={() =>
+                    state === 'keyed' ? keying.unkeyAt({ kind: 'camera', index }) : keying.keyCamera(index, pose)
+                }
             />
         );
     };

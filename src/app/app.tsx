@@ -534,6 +534,14 @@ const App = () => {
         [targetKind, index]
     );
 
+    // what Add Key keys: a camera, or a node, as a splat's
+    const keyNode =
+        current.kind === 'element' && current.type !== 'camera'
+            ? (doc?.elements as Record<string, { node?: number }[]> | undefined)?.[current.type]?.[index]?.node
+            : undefined;
+    const keyTarget: EditorTarget | null =
+        target ?? (keyNode !== undefined ? { kind: 'node', index: keyNode } : null);
+
     // a camera or node clicked in the viewport, or nothing (the scene)
     const onViewportSelect = useCallback(
         (picked: EditorTarget | null) => {
@@ -553,7 +561,10 @@ const App = () => {
     const onViewportCommit = useCallback(
         (change: ViewportEdit) => {
             if (!doc) return;
-            if (change.kind === 'node') {
+            if (change.kind === 'node' && change.previewed) {
+                // a node shown at the animation's transform changes the animation
+                keyingRef.current.editTransform(change.index, change.transform);
+            } else if (change.kind === 'node') {
                 edit(['nodes', change.index, 'transform'], change.transform);
             } else if (change.previewed) {
                 // a camera shown at the animation's pose changes the animation
@@ -891,7 +902,7 @@ const App = () => {
                         editor={editor}
                         onChange={apply}
                         keying={keying}
-                        selectedCamera={current.kind === 'element' && current.type === 'camera' ? index : null}
+                        keyTarget={keyTarget}
                         onAnimationChange={(id) => {
                             setTimelineAnimation(id);
                             // the inspector follows when it shows an animation

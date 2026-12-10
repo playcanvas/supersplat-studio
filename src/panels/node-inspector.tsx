@@ -1,7 +1,19 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 
+import type { Keying } from '../app/use-keying';
+import type { NodeTransform } from '../scene/animation';
 import type { Path } from '../scene/edit';
-import { ActionRow, Button, NumericInput, PanelSection, PropertyRow, TextRow, VectorRow } from '../ui-kit';
+import {
+    ActionRow,
+    Button,
+    KeyButton,
+    NumericInput,
+    PanelSection,
+    PropertyRow,
+    TextRow,
+    useTimeValue,
+    VectorRow
+} from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -10,19 +22,65 @@ type NodeInspectorProps = {
     /** The node's index in `nodes`. */
     index: number;
     edit: Edit;
+    /** Keying while the timeline previews an animation: its transform is the animation's then. */
+    keying: Keying;
     onAddChild: () => void;
     onAddCamera: () => void;
     onDelete: () => void;
     canAddCamera: boolean;
 };
 
-/** One node: its name and local transform, and what can be added under it. Its parent is set in the tree. */
-const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, canAddCamera }: NodeInspectorProps) => {
+const LABELS: Record<keyof NodeTransform, string> = { position: 'position', rotation: 'rotation', scale: 'scale' };
+
+/**
+ * One node: its name and local transform, and what can be added under it. Its parent is set in the
+ * tree. While the timeline previews an animation, each transform value has a key diamond, and a
+ * transform the animation moves shows (and edits) the animation's at the playhead: keyed with
+ * auto-key on, otherwise changed until it's keyed or reverted.
+ */
+const NodeInspector = ({
+    doc,
+    index,
+    edit,
+    keying,
+    onAddChild,
+    onAddCamera,
+    onDelete,
+    canAddCamera
+}: NodeInspectorProps) => {
+    const now = useTimeValue(keying.time);
     const node = doc.nodes[index];
     if (!node) return null;
 
     const np = (...keys: (string | number)[]) => ['nodes', index, ...keys];
-    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1 } = node.transform ?? {};
+    const own = node.transform ?? {};
+    const shown = keying.shownTransform(index, now);
+    const transform: NodeTransform = shown ?? {
+        position: own.position ?? [0, 0, 0],
+        rotation: own.rotation ?? [0, 0, 0],
+        scale: own.scale ?? 1
+    };
+    const { position, rotation, scale } = transform;
+    const changed = keying.pending?.kind === 'node' && keying.pending.index === index;
+    // a transform value's edit: the animation's while it moves the node, otherwise the node's own
+    const setValue = <K extends keyof NodeTransform>(name: K, value: NodeTransform[K]) => {
+        if (shown) keying.editTransform(index, { ...transform, [name]: value });
+        else edit(np('transform', name), value);
+    };
+    const diamond = (name: keyof NodeTransform) => {
+        if (!keying.animation) return undefined;
+        const state = keying.keyState({ kind: 'node', index }, name, now);
+        return (
+            <KeyButton
+                state={state}
+                label={`Key ${LABELS[name]}`}
+                title={state === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the transform here'}
+                onClick={() =>
+                    state === 'keyed' ? keying.unkeyAt({ kind: 'node', index }) : keying.keyNode(index, transform)
+                }
+            />
+        );
+    };
 
     return (
         <>
@@ -36,23 +94,39 @@ const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, ca
             </PanelSection>
 
             <PanelSection title="Transform" icon="transform">
-                <VectorRow label="Position" value={position} onChange={(v) => edit(np('transform', 'position'), v)} />
+                <VectorRow
+                    label="Position"
+                    value={position}
+                    adornment={diamond('position')}
+                    onChange={(v) => setValue('position', v)}
+                />
                 <VectorRow
                     label="Rotation (°)"
                     value={rotation}
                     step={1}
-                    onChange={(v) => edit(np('transform', 'rotation'), v)}
+                    adornment={diamond('rotation')}
+                    onChange={(v) => setValue('rotation', v)}
                 />
-                <PropertyRow label="Scale">
+                <PropertyRow label="Scale" adornment={diamond('scale')}>
                     <NumericInput
                         label="Scale"
                         value={scale}
                         min={0.001}
                         onChange={(v) => {
-                            if (v > 0) edit(np('transform', 'scale'), v);
+                            if (v > 0) setValue('scale', v);
                         }}
                     />
                 </PropertyRow>
+                {changed && (
+                    <ActionRow>
+                        <Button icon="key-add" onClick={() => keying.keyNode(index, transform)}>
+                            Key
+                        </Button>
+                        <Button icon="reset" onClick={keying.revert}>
+                            Revert
+                        </Button>
+                    </ActionRow>
+                )}
             </PanelSection>
 
             <PanelSection title="Add" icon="plus">

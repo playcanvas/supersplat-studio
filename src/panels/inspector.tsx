@@ -81,6 +81,7 @@ const Inspector = ({
                     doc={doc}
                     index={index}
                     edit={edit}
+                    keying={keying}
                     canAddCamera={loaded}
                     onAddChild={() => {
                         const added = addNode(scene, index);

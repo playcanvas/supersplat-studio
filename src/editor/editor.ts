@@ -13,7 +13,7 @@ import {
     setEditView
 } from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
-import type { CameraPose, ExperienceSettingsV3, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
+import type { CameraPose, ExperienceSettingsV3, SceneBounds, Transform } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { BoundingBox, CameraGizmo, Color, Entity, Gizmo, Mat4, RotateGizmo, TranslateGizmo, Vec3 } from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
@@ -31,6 +31,8 @@ type ViewportEdit =
           kind: 'node';
           index: number;
           transform: { position: [number, number, number]; rotation: [number, number, number]; scale: number };
+          /** Shown at an animation's transform, which it changes instead. */
+          previewed?: boolean;
       }
     /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
     | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean };
@@ -116,6 +118,9 @@ class Editor {
     // the poses cameras are shown at while an animation is previewed, by camera index, in their
     // node's space; their own poses otherwise
     private preview: ReadonlyMap<number, CameraPose> | null = null;
+
+    // the transforms nodes are shown at while an animation that moves them is previewed, by index
+    private previewNodes: ReadonlyMap<number, Required<Transform>> | null = null;
 
     private destroyed = false;
 
@@ -298,18 +303,35 @@ class Editor {
     }
 
     /**
-     * Previews an animation at a time: the viewer shows its values, and the cameras it moves are
-     * shown at their poses then; null shows the document again. Moving a camera shown at another
-     * pose reports the pose it was moved to as previewed: it changes the animation, not the
-     * camera. Does nothing once the editor is destroyed, as the viewer goes with it.
+     * Previews an animation at a time: the viewer shows its values, and the cameras and nodes it
+     * moves are shown at their poses and transforms then; null shows the document again. Moving a
+     * camera or node shown so reports where it was moved to as previewed: it changes the
+     * animation, not the camera or node. Does nothing once the editor is destroyed, as the viewer
+     * goes with it.
      *
-     * @param preview - The animation's index, the time on its clock, and the poses of the cameras
-     * it moves (by camera index, in their node's space); or null.
+     * @param preview - The animation's index, the time on its clock, the poses of the cameras it
+     * moves (by camera index, in their node's space) and the transforms of the nodes it moves (by
+     * node index, in their parent's space); or null.
      */
-    setPreview(preview: { animation: number; time: number; poses: ReadonlyMap<number, CameraPose> } | null) {
+    setPreview(
+        preview: {
+            animation: number;
+            time: number;
+            poses: ReadonlyMap<number, CameraPose>;
+            nodes: ReadonlyMap<number, Required<Transform>>;
+        } | null
+    ) {
         if (this.destroyed || (!preview && !this.preview)) return;
         previewAnimation(this.viewer, preview?.animation ?? null, preview?.time ?? 0);
         this.preview = preview?.poses ?? null;
+        this.previewNodes = preview?.nodes ?? null;
+        // the viewer placed them; a node changed and not keyed is shown at its change
+        for (const [index, { position, rotation, scale }] of preview?.nodes ?? []) {
+            const entity = this.scene.nodeEntity(index);
+            entity.setLocalPosition(position[0], position[1], position[2]);
+            entity.setLocalEulerAngles(rotation[0], rotation[1], rotation[2]);
+            entity.setLocalScale(scale, scale, scale);
+        }
         this.syncProxies();
         this.attachGizmo();
         this.app.renderNextFrame = true;
@@ -573,7 +595,8 @@ class Editor {
                     position: array(entity.getLocalPosition()),
                     rotation: array(entity.getLocalEulerAngles(), 3),
                     scale: round(scale)
-                }
+                },
+                previewed: this.previewNodes?.has(s.index)
             });
         } else {
             this.commitCamera(entity, 'pose');
