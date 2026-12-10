@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { GalleryComponents } from './gallery-components';
+import { GalleryTimeline } from './gallery-timeline';
 import { Icon, iconNames } from './icon';
 
 // Development only, at /ui-kit: the kit's tokens and components in every state, drawn in the kit's
@@ -219,6 +220,17 @@ const Gallery = () => (
                     sections.
                 </p>
                 <GalleryComponents />
+            </section>
+
+            <section className="flex flex-col gap-2" data-gallery="timeline">
+                <h2 className="m-0 text-kit-text" style={{ fontSize: 'var(--kit-font-size-m)', fontWeight: 600 }}>
+                    Timeline
+                </h2>
+                <p className="m-0 text-kit-dim">
+                    Play, scrub the ruler, drag the orange end, scroll sideways to pan, Ctrl or Cmd with the wheel (or
+                    the wheel over the ruler) to zoom, middle-drag to pan, drag the line beside the list.
+                </p>
+                <GalleryTimeline />
             </section>
 
             <Section title={`Icons (${iconNames.length}), at their drawn size`}>

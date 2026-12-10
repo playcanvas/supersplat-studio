@@ -1285,3 +1285,266 @@
         }
     }
 }
+
+@layer components {
+    /* --- timeline: the editor's timeline-panel.scss, with a track list, lanes and a playhead --- */
+
+    .kit-timeline {
+        --kit-timeline-ruler: 24px;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--kit-bg-primary);
+        color: var(--kit-text-secondary);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-timeline-header {
+        flex: none;
+    }
+
+    .kit-timeline-body {
+        position: relative;
+        display: grid;
+        flex: 1 1 auto;
+        grid-template-rows: var(--kit-timeline-ruler) minmax(0, 1fr);
+        grid-template-columns: var(--kit-timeline-list) minmax(0, 1fr);
+        min-height: 0;
+    }
+
+    .kit-timeline-corner {
+        border-right: 1px solid var(--kit-bg-darkest);
+        border-bottom: 1px solid var(--kit-bg-darkest);
+    }
+
+    .kit-timeline-ruler-cell {
+        overflow: hidden;
+        background: var(--kit-bg-darkest);
+    }
+
+    .kit-timeline-scroll {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: var(--kit-timeline-list) minmax(0, 1fr);
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .kit-timeline-list {
+        min-width: 0;
+        border-right: 1px solid var(--kit-bg-darkest);
+    }
+
+    .kit-timeline-lanes {
+        position: relative;
+        min-width: 0;
+        background: var(--kit-bg-darker);
+    }
+
+    /* over ruler and lanes, beside the list: the span's dimming and the playhead */
+    .kit-timeline-overlay {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--kit-timeline-list);
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    .kit-timeline-dim {
+        position: absolute;
+        top: var(--kit-timeline-ruler);
+        bottom: 0;
+        background: rgb(0 0 0 / 25%);
+    }
+
+    .kit-timeline-splitter {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: calc(var(--kit-timeline-list) - 3px);
+        width: 6px;
+        cursor: col-resize;
+        touch-action: none;
+    }
+
+    .kit-timeline-splitter:hover,
+    .kit-timeline-splitter:active {
+        background: linear-gradient(
+            to right,
+            transparent 2px,
+            var(--kit-accent) 2px,
+            var(--kit-accent) 4px,
+            transparent 4px
+        );
+    }
+
+    /* --- ruler: ticks on the darkest grey, labels beside the major ones --- */
+
+    .kit-ruler {
+        position: relative;
+        height: var(--kit-timeline-ruler);
+        overflow: hidden;
+        font-family: var(--kit-font-mono);
+        font-size: var(--kit-font-size-xs);
+        user-select: none;
+        touch-action: none;
+    }
+
+    .kit-ruler.scrubs {
+        cursor: ew-resize;
+    }
+
+    /* the span that plays, a shade lighter */
+    .kit-ruler-span {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: var(--kit-bg-dark);
+    }
+
+    .kit-ruler-tick {
+        position: absolute;
+        bottom: 0;
+        width: 1px;
+        height: 5px;
+        background: var(--kit-glyph-disabled);
+        pointer-events: none;
+    }
+
+    .kit-ruler-tick.major {
+        height: 100%;
+        background: var(--kit-bg-lighter);
+    }
+
+    .kit-ruler-label {
+        position: absolute;
+        top: 3px;
+        left: 4px;
+        color: var(--kit-text-secondary);
+        white-space: nowrap;
+    }
+
+    /* the span's end, dragged to change it */
+    .kit-ruler-handle {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 9px;
+        margin-left: -4px;
+        cursor: ew-resize;
+    }
+
+    .kit-ruler-handle::after {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 3px;
+        width: 3px;
+        background: var(--kit-accent-2);
+        content: '';
+    }
+
+    .kit-ruler-handle:hover::after {
+        left: 2px;
+        width: 5px;
+    }
+
+    /* --- playhead: an accent line, its time in a tag in the ruler --- */
+
+    .kit-playhead {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 1px;
+        background: var(--kit-accent);
+    }
+
+    .kit-playhead-label {
+        position: absolute;
+        top: 3px;
+        left: 0;
+        padding: 1px 5px;
+        border-radius: var(--kit-radius-button);
+        background: var(--kit-accent);
+        color: var(--kit-glyph-active);
+        font-family: var(--kit-font-mono);
+        font-size: var(--kit-font-size-xs);
+        line-height: 14px;
+        white-space: nowrap;
+    }
+
+    /* --- transport: the editor's controls row --- */
+
+    .kit-transport {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 8px;
+        min-height: 28px;
+        padding: 1px 4px;
+        background: var(--kit-bg-primary);
+    }
+
+    .kit-transport-side {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .kit-transport-side.end {
+        justify-content: flex-end;
+    }
+
+    .kit-transport-controls {
+        display: flex;
+        align-items: center;
+    }
+
+    .kit-transport-button {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 24px;
+        margin: 1px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--kit-radius-button);
+        background: transparent;
+        color: var(--kit-glyph-default);
+        cursor: pointer;
+    }
+
+    .kit-transport-button:hover:not([aria-disabled]) {
+        color: var(--kit-accent-hover-glyph);
+    }
+
+    .kit-transport-button.active {
+        color: var(--kit-accent);
+    }
+
+    .kit-transport-button[aria-disabled] {
+        color: var(--kit-glyph-disabled);
+        cursor: default;
+    }
+
+    .kit-transport-button:focus-visible {
+        outline: none;
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-transport-time {
+        flex: none;
+        width: 64px;
+        margin: 0 4px;
+    }
+
+    .kit-transport-time input {
+        text-align: center;
+    }
+}

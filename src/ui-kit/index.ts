@@ -24,7 +24,22 @@ export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } 
 export { ProgressBar } from './progress';
 export { ActionRow, PropertyRow, useRow } from './row';
 export { StatusBar, StatusButton, StatusSpacer } from './status-bar';
+export { Playhead, TimelineView, TimeRuler } from './timeline';
+export {
+    clampView,
+    createTimeSignal,
+    fitView,
+    panView,
+    tickSteps,
+    timeScale,
+    useTimeEffect,
+    useTimeline,
+    zoomView
+} from './time-scale';
+export type { TickStep, TimeInput, TimeLimits, TimeScale, TimeSignal, TimeView } from './time-scale';
 export { Tooltips } from './tooltip';
+export { Transport, TransportButton } from './transport';
+export type { StepUnit } from './transport';
 export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';
 export { TreeView } from './tree';
 export type { TreeItem, Where } from './tree';
