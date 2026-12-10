@@ -91,7 +91,7 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
                 </PropertyRow>
             )}
             {type !== 'splat' && <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>}
-            {/* one the start or an animation uses is refused, with the reason */}
+            {/* the tracks animating it go with it */}
             <ActionRow>
                 <Button icon="delete" variant="destructive" onClick={onDelete}>
                     Delete

@@ -4,11 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { Editor } from '../editor/editor';
 import {
+    addAnimation,
     constrainMove,
     copyKeys,
     cutAt,
     DEFAULT_FRAME_RATE,
+    deleteAnimation,
     deleteKeys,
+    duplicateAnimation,
     duplicateKeys,
     EPSILON,
     frameRate,
@@ -18,8 +21,9 @@ import {
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
 import { cameraPoses, groupTracks, posedCamera, repeats, trackLabel } from '../scene/animation';
-import type { Scene } from '../scene/ops';
+import type { Scene, Selection } from '../scene/ops';
 import {
+    Button,
     createTimeSignal,
     fitView,
     KeyLanes,
@@ -73,8 +77,11 @@ const groupIcon = (target: TrackTarget) =>
 type TimelinePanelProps = {
     scene: Scene;
     editor: Editor | null;
-    /** An edit: the new scene, one undo step, or why it can't be done. */
-    onChange: (result: Scene | string) => void;
+    /** An edit: the new scene, one undo step, or why it can't be done; and what to select after it. */
+    onChange: (result: Scene | string, select?: Selection) => void;
+    /** The animation shown, by id; null (or one gone) for the one the experience shows first. */
+    animation: string | null;
+    onAnimationChange: (id: string) => void;
 };
 
 /**
@@ -83,12 +90,14 @@ type TimelinePanelProps = {
  * @param props - The scene, the editor that previews it, and where its edits go.
  * @returns The panel.
  */
-const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
+const TimelinePanel = ({ scene, editor, onChange, animation: shownId, onAnimationChange }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
-    const [chosen, setChosen] = useState(() => doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0);
-    const index = Math.min(chosen, animations.length - 1);
+    const found = scene.ids.animations.findIndex((a) => a.id === shownId);
+    const index =
+        found >= 0 ? found : Math.min(doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0, animations.length - 1);
     const animation = animations[index];
+    const animationId = scene.ids.animations[index]?.id;
     const duration = animation?.duration ?? 0;
     const time = useMemo(() => createTimeSignal(0), []);
     const [playing, setPlaying] = useState(false);
@@ -103,13 +112,20 @@ const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
     const frames = (t: number) => String(Math.round(t * fps));
     const snap = (t: number) => Math.round(t * fps) / fps;
 
-    const choose = (next: number) => {
-        setChosen(next);
+    // another animation starts from its beginning, fitted, with nothing selected
+    const [showing, setShowing] = useState(animationId);
+    if (showing !== animationId) {
+        setShowing(animationId);
         setPlaying(false);
         setSelection(new Set());
         setActiveRow(null);
-        time.set(0);
-        setView(fitView(0, animations[next]?.duration ?? 5));
+        setView(fitView(0, animation?.duration ?? 5));
+    }
+    useEffect(() => time.set(0), [animationId, time]);
+
+    const create = () => {
+        const added = addAnimation(scene);
+        onChange(added.scene, { kind: 'animation', id: added.id });
     };
 
     // Studio's clock, while playing, through the animation's loop mode
@@ -292,7 +308,16 @@ const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
         ];
     };
 
-    if (!animation) return <div className="timeline-panel timeline-empty">This experience has no animations.</div>;
+    if (!animation) {
+        return (
+            <div className="timeline-panel timeline-empty">
+                This experience has no animations.
+                <Button icon="plus" onClick={create}>
+                    New animation
+                </Button>
+            </div>
+        );
+    }
 
     return (
         <div className="timeline-panel">
@@ -317,7 +342,8 @@ const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
                             time.set(t);
                         }}
                         start={
-                            <span className="timeline-picker">
+                            <>
+                                <span className="timeline-picker">
                                 <SelectInput
                                     label="Animation"
                                     value={String(index)}
@@ -325,9 +351,24 @@ const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
                                         value: String(i),
                                         label: a.name ?? `Animation ${i}`
                                     }))}
-                                    onChange={(v) => choose(Number(v))}
+                                    onChange={(v) => onAnimationChange(scene.ids.animations[Number(v)].id)}
                                 />
                             </span>
+                            <TransportButton icon="plus" label="New animation" onClick={create} />
+                                <TransportButton
+                                    icon="copy"
+                                    label="Duplicate the animation"
+                                    onClick={() => {
+                                        const copy = duplicateAnimation(scene, index);
+                                        onChange(copy.scene, { kind: 'animation', id: copy.id });
+                                    }}
+                                />
+                                <TransportButton
+                                    icon="delete"
+                                    label="Delete the animation"
+                                    onClick={() => onChange(deleteAnimation(scene, index))}
+                                />
+                            </>
                         }
                         end={
                             <>
@@ -404,4 +445,4 @@ const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
     );
 };
 
-export { TimelinePanel };
+export { groupLabel, TimelinePanel };

@@ -1,7 +1,8 @@
 // Structural edits to the document: adding, deleting and reparenting nodes and elements. The
-// format refers to nodes and elements by index, so every edit that moves an index rewrites the
-// references to it, and Studio's id side table moves with the entries, so a selection (and undo)
-// follows an entry when its index changes. Every function returns a new document and table and
+// format refers to nodes, elements and animations by index, so every edit that moves an index
+// rewrites the references to it, and Studio's id side table moves with the entries, so a selection
+// (and undo) follows an entry when its index changes. Deleting an element takes the tracks that
+// animate it; moving a camera carries its animated poses with it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
 import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
@@ -20,8 +21,12 @@ type IdTable = {
 
 type Scene = { doc: ExperienceSettingsV3; ids: IdTable };
 
-/** What the outliner can select: the scene, a node, or an element, by id. */
-type Selection = { kind: 'scene' } | { kind: 'node'; id: string } | { kind: 'element'; type: string; id: string };
+/** What the outliner can select: the scene, a node, an element or an animation, by id. */
+type Selection =
+    | { kind: 'scene' }
+    | { kind: 'node'; id: string }
+    | { kind: 'element'; type: string; id: string }
+    | { kind: 'animation'; id: string };
 
 let counter = 0;
 const newId = () => `e${++counter}`;
@@ -74,6 +79,7 @@ const syncAnimationIds = (ids: IdTable, doc: ExperienceSettingsV3): IdTable => {
 const indexOf = (ids: IdTable, selection: Selection) => {
     if (selection.kind === 'node') return ids.nodes.indexOf(selection.id);
     if (selection.kind === 'element') return ids.elements[selection.type]?.indexOf(selection.id) ?? -1;
+    if (selection.kind === 'animation') return ids.animations.findIndex((a) => a.id === selection.id);
     return -1;
 };
 
@@ -96,14 +102,19 @@ const dropMap = (length: number, removed: Set<number>) => {
     return Array.from({ length }, (_, i) => (removed.has(i) ? -1 : next++));
 };
 
-type Maps = { nodes?: number[]; elements?: Record<string, number[]> };
+type Maps = { nodes?: number[]; elements?: Record<string, number[]>; animations?: number[] };
+
+// an action whose animation was removed
+const orphaned = (value: unknown) => !!value && typeof value === 'object' && (value as { animation?: number }).animation === -1;
 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
 // into its element table (`camera` in `start` and in track targets, `volume` in effects and
-// triggers, and so on). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched
+// triggers, and so on), `animation` into animations (an action playing or stopping one, which goes
+// with its animation). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is
+// `start.animations`, which the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
-        const map = key === 'node' ? maps.nodes : maps.elements?.[key];
+        const map = key === 'node' ? maps.nodes : key === 'animation' ? maps.animations : maps.elements?.[key];
         return map ? map[value] : value;
     }
     if (Array.isArray(value)) {
@@ -112,7 +123,7 @@ const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
         if (key === 'splats' && maps.elements?.splat) {
             return value.map((i) => maps.elements!.splat[i]).filter((i) => i >= 0);
         }
-        return value.map((v) => remapRefs(v, maps));
+        return value.map((v) => remapRefs(v, maps)).filter((v) => !orphaned(v));
     }
     if (value && typeof value === 'object') {
         return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, remapRefs(v, maps, k)]));
@@ -155,16 +166,25 @@ const pruneGsplats = (doc: ExperienceSettingsV3): ExperienceSettingsV3 => {
     return next;
 };
 
-/** Whether any animation track, or the start, refers to an element: deleting it would break them. */
-const usedBy = (doc: ExperienceSettingsV3, type: string, index: number) => {
-    const uses: string[] = [];
-    if (type === 'camera' && doc.start?.camera === index) uses.push('the start camera');
-    (doc.animations ?? []).forEach((a, i) => {
-        if (a.tracks.some((t) => (t.target as Record<string, unknown>)[type] === index)) {
-            uses.push(`animation ${a.name ?? i}`);
-        }
-    });
-    return uses;
+/** Whether the start camera is an element: deleting it is refused. */
+const isStartCamera = (doc: ExperienceSettingsV3, type: string, index: number) =>
+    type === 'camera' && doc.start?.camera === index;
+
+// The tracks animating removed elements go, with their ids; the rest keep their indices into the
+// element tables, which rewrite renumbers. Animations left with no tracks stay
+const dropTracks = ({ doc, ids }: Scene, removed: Record<string, Set<number>>): Scene => {
+    const hits = (target: object) =>
+        Object.entries(target).some(([type, i]) => removed[type]?.has(i as number) ?? false);
+    if (!(doc.animations ?? []).some((a) => a.tracks.some((t) => hits(t.target)))) return { doc, ids };
+    const animations = doc.animations!.map((a) =>
+        a.tracks.some((t) => hits(t.target)) ? { ...a, tracks: a.tracks.filter((t) => !hits(t.target)) } : a
+    );
+    const animationIds = ids.animations.map((a, i) =>
+        animations[i] === doc.animations![i]
+            ? a
+            : { ...a, tracks: a.tracks.filter((_, t) => !hits(doc.animations![i].tracks[t].target)) }
+    );
+    return { doc: { ...doc, animations }, ids: { ...ids, animations: animationIds } };
 };
 
 /**
@@ -183,24 +203,28 @@ const addNode = ({ doc, ids }: Scene, parent: number) => {
 };
 
 /**
- * Deletes a node, the nodes below it and the elements on them. Refused when that would take an
- * element the start or an animation uses.
+ * Deletes a node, the nodes below it, the elements on them and the tracks animating those.
+ * Refused when that would take the start camera.
  *
  * @param scene - The document and its ids.
  * @param index - The node.
  * @returns The scene, or a reason it can't be done.
  */
-const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
-    const gone = new Set(subtree(doc, index));
+const deleteNode = (scene: Scene, index: number): Scene | string => {
+    const gone = new Set(subtree(scene.doc, index));
+    const removedByType: Record<string, Set<number>> = {};
+    for (const [type, list] of Object.entries(scene.doc.elements ?? {}) as [string, { node?: number }[]][]) {
+        removedByType[type] = new Set(list.flatMap((e, i) => (e.node !== undefined && gone.has(e.node) ? [i] : [])));
+        for (const i of removedByType[type]) {
+            if (isStartCamera(scene.doc, type, i)) return `Its camera ${i} is the start camera`;
+        }
+    }
+    const { doc, ids } = dropTracks(scene, removedByType);
     const elementMaps: Record<string, number[]> = {};
     const elements: Record<string, unknown[]> = {};
     const elementIds: Record<string, string[]> = {};
     for (const [type, list] of Object.entries(doc.elements ?? {}) as [string, { node?: number }[]][]) {
-        const removed = new Set(list.flatMap((e, i) => (e.node !== undefined && gone.has(e.node) ? [i] : [])));
-        for (const i of removed) {
-            const uses = usedBy(doc, type, i);
-            if (uses.length) return `Its ${type} ${i} is used by ${uses.join(', ')}`;
-        }
+        const removed = removedByType[type];
         elementMaps[type] = dropMap(list.length, removed);
         elements[type] = list.filter((_, i) => !removed.has(i));
         elementIds[type] = (ids.elements[type] ?? []).filter((_, i) => !removed.has(i));
@@ -282,9 +306,9 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
 };
 
 /**
- * Moves an element to another node. A camera's pose and an annotation's position and view stay
- * where they are in the world; the rest have no position of their own, so they go where the node
- * puts them.
+ * Moves an element to another node. A camera's pose (and the poses its tracks animate) and an
+ * annotation's position and view stay where they are in the world; the rest have no position of
+ * their own, so they go where the node puts them.
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
@@ -316,7 +340,29 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
         }
     }
     list[index] = moved;
-    return { doc: { ...doc, elements: { ...doc.elements, [type]: list } as ExperienceSettingsV3['elements'] }, ids };
+    const next: ExperienceSettingsV3 = {
+        ...doc,
+        elements: { ...doc.elements, [type]: list } as ExperienceSettingsV3['elements']
+    };
+    if (type === 'camera' && doc.animations) {
+        // each key's position and look-at point, carried as the camera's own are
+        const carryAll = (points: number[]) => points.flatMap((_, i) => (i % 3 ? [] : carry(points.slice(i, i + 3))));
+        next.animations = doc.animations.map((animation) =>
+            animation.tracks.some((t) => 'camera' in t.target && t.target.camera === index)
+                ? {
+                      ...animation,
+                      tracks: animation.tracks.map((track) => {
+                          if (!('camera' in track.target) || track.target.camera !== index) return track;
+                          const values = { ...track.keyframes.values };
+                          if (values.position) values.position = carryAll(values.position);
+                          if (values.lookAt) values.lookAt = carryAll(values.lookAt);
+                          return { ...track, keyframes: { ...track.keyframes, values } };
+                      })
+                  }
+                : animation
+        );
+    }
+    return { doc: next, ids };
 };
 
 /**
@@ -379,17 +425,17 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
 };
 
 /**
- * Deletes an element. Refused for an element the start or an animation uses.
+ * Deletes an element and the tracks animating it. Refused for the start camera.
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
  * @param index - The element.
  * @returns The scene, or a reason it can't be done.
  */
-const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene | string => {
+const deleteElement = (scene: Scene, type: string, index: number): Scene | string => {
+    if (isStartCamera(scene.doc, type, index)) return 'It is the start camera';
+    const { doc, ids } = dropTracks(scene, { [type]: new Set([index]) });
     const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
-    const uses = usedBy(doc, type, index);
-    if (uses.length) return `It is used by ${uses.join(', ')}`;
     const kept = list.filter((_, i) => i !== index);
     const elements = { ...doc.elements } as Record<string, unknown[]>;
     if (kept.length) elements[type] = kept;
@@ -407,13 +453,16 @@ const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene 
 export type { AnimationIds, IdTable, Scene, Selection };
 export {
     ELEMENT_TYPES,
+    dropMap,
     newId,
+    rewrite,
     addCamera,
     addNode,
     addSplat,
     deleteElement,
     deleteNode,
     indexOf,
+    makeAnimationIds,
     makeIds,
     moveElement,
     moveNode,

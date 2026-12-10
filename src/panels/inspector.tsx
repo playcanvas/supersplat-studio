@@ -2,12 +2,14 @@ import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
 import type { Editor } from '../editor/editor';
+import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
 import { addCamera, addNode, deleteElement, deleteNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import type { Compression, StudioFile } from '../scene/project';
 import { PanelHeader } from '../ui-kit';
 
+import { AnimationInspector } from './animation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
 import { ElementInspector } from './element-inspector';
@@ -24,15 +26,17 @@ const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
 
 type InspectorProps = {
     scene: Scene;
-    /** The selection, resolved: the scene, or a node or element that exists. */
+    /** The selection, resolved: the scene, or a node, element or animation that exists. */
     selection: Selection;
-    /** The selected node's or element's index. */
+    /** The selected node's, element's or animation's index. */
     index: number;
     /** The scene's panel shown when the scene is selected. */
     tab: SceneTab;
     edit: (path: Path, value: unknown) => void;
     /** A structural edit, or the reason it was refused, and what to select after it. */
     apply: (result: Scene | string, select?: Selection) => void;
+    /** Edits made together, as one undo step. */
+    group: (run: () => void) => void;
     viewer: ViewerHandle | null;
     editor: Editor | null;
     /** Whether the scene has loaded, so the view can place cameras. */
@@ -44,7 +48,7 @@ type InspectorProps = {
 };
 
 /**
- * The inspector column: the selected node or element, or the scene's open panel.
+ * The inspector column: the selected node, element or animation, or the scene's open panel.
  *
  * @param props - The scene, the selection, and what edits do.
  * @returns The inspector.
@@ -56,6 +60,7 @@ const Inspector = ({
     tab,
     edit,
     apply,
+    group,
     viewer,
     editor,
     loaded,
@@ -83,6 +88,25 @@ const Inspector = ({
                         apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
                     }}
                     onDelete={() => apply(deleteNode(scene, index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    if (selection.kind === 'animation') {
+        return (
+            <div className="panel">
+                <AnimationInspector
+                    scene={scene}
+                    index={index}
+                    edit={edit}
+                    apply={apply}
+                    group={group}
+                    onDuplicate={() => {
+                        const copy = duplicateAnimation(scene, index);
+                        apply(copy.scene, { kind: 'animation', id: copy.id });
+                    }}
+                    onDelete={() => apply(deleteAnimation(scene, index), { kind: 'scene' })}
                 />
             </div>
         );

@@ -1,6 +1,7 @@
-// Key edits on an animation's tracks. Keys are addressed by their ids in the scene's id table, so a
-// selection follows its keys through sorting and undo. Every function is pure: it returns a new
-// scene sharing what it didn't change, or a reason it can't be done.
+// Animation edits: adding, duplicating and deleting animations, their lengths, and the keys on their
+// tracks. Keys are addressed by their ids in the scene's id table, so a selection follows its keys
+// through sorting and undo. Every function is pure: it returns a new scene sharing what it didn't
+// change, or a reason it can't be done.
 //
 // The rules: a key that lands on another replaces it; two keys at one time are a cut, made only by
 // cutAt; a cut keeps a key either side, so one left at a track's end becomes its inner half; a
@@ -9,7 +10,7 @@
 import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
 import type { Animation, Track } from '@playcanvas/supersplat-viewer/settings';
 
-import { newId } from './ops';
+import { dropMap, makeAnimationIds, newId, rewrite } from './ops';
 import type { Scene } from './ops';
 
 /** Frames a second an animation is shown and snapped in, when it doesn't say. */
@@ -313,8 +314,152 @@ const removeCut = (scene: Scene, index: number, keep: string): Scene =>
         return other ? keys.filter((k) => k !== other) : null;
     });
 
+// --- animations ---
+
+/** A new animation's length, seconds. */
+const NEW_DURATION = 5;
+
+// a name no animation has, from a base: "Animation 3", "Tour copy 2"
+const freeName = (animations: readonly Animation[], base: string, first: string) => {
+    const names = new Set(animations.map((a) => a.name));
+    if (!names.has(first)) return first;
+    for (let n = 2; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`;
+};
+
+/**
+ * Adds an empty animation after the others: named, in the timeline, playing once over five
+ * seconds at 30 frames a second.
+ *
+ * @param scene - The document and its ids.
+ * @returns The scene and the new animation's id.
+ */
+const addAnimation = ({ doc, ids }: Scene) => {
+    const animations = doc.animations ?? [];
+    const animation: Animation = {
+        name: freeName(animations, 'Animation', `Animation ${animations.length}`),
+        controllable: true,
+        duration: NEW_DURATION,
+        loopMode: 'none',
+        frameRate: DEFAULT_FRAME_RATE,
+        tracks: []
+    };
+    const animationIds = makeAnimationIds(animation);
+    return {
+        scene: {
+            doc: { ...doc, animations: [...animations, animation] },
+            ids: { ...ids, animations: [...ids.animations, animationIds] }
+        },
+        id: animationIds.id
+    };
+};
+
+/**
+ * Duplicates an animation after the others, named after it. Nothing starts the copy.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @returns The scene and the copy's id.
+ */
+const duplicateAnimation = ({ doc, ids }: Scene, index: number) => {
+    const animations = doc.animations!;
+    const source = animations[index];
+    const base = `${source.name ?? `Animation ${index}`} copy`;
+    const copy: Animation = { ...source, name: freeName(animations, base, base) };
+    const animationIds = makeAnimationIds(copy);
+    return {
+        scene: {
+            doc: { ...doc, animations: [...animations, copy] },
+            ids: { ...ids, animations: [...ids.animations, animationIds] }
+        },
+        id: animationIds.id
+    };
+};
+
+/**
+ * Deletes an animation. Later ones move up: the start's list and timeline, and the actions playing
+ * or stopping animations, follow; actions on the deleted one go with it.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @returns The scene.
+ */
+const deleteAnimation = ({ doc, ids }: Scene, index: number): Scene => {
+    const map = dropMap(doc.animations!.length, new Set([index]));
+    const animations = doc.animations!.filter((_, i) => i !== index);
+    const next = rewrite({ ...doc, animations }, { animations: map });
+    if (!animations.length) delete next.animations;
+    if (doc.start) {
+        const start = { ...doc.start };
+        const started = (start.animations ?? []).map((i) => map[i]).filter((i) => i >= 0);
+        if (started.length) start.animations = started;
+        else delete start.animations;
+        if (start.timeline !== undefined && map[start.timeline] >= 0) start.timeline = map[start.timeline];
+        else delete start.timeline;
+        next.start = start;
+    }
+    return { doc: next, ids: { ...ids, animations: ids.animations.filter((_, i) => i !== index) } };
+};
+
+// the frame a time falls on, for messages
+const frameOf = (animation: Animation, time: number) => Math.round(time * frameRate(animation));
+
+/**
+ * Sets an animation's length. Tracks as long as it was follow it; refused when that would leave
+ * their keys, or a marker, past the end.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param duration - Seconds.
+ * @returns The scene, or why it can't be done.
+ */
+const setDuration = ({ doc, ids }: Scene, index: number, duration: number): Scene | string => {
+    const animation = doc.animations![index];
+    if (!(duration > 0)) return 'An animation needs a length';
+    const linked = (track: Track) => same(track.duration, animation.duration);
+    const last = Math.max(
+        0,
+        ...animation.tracks.filter(linked).flatMap((t) => t.keyframes.times),
+        ...(animation.markers ?? []).map((m) => m.time)
+    );
+    if (last > duration + EPSILON) return `There are keys up to frame ${frameOf(animation, last)}`;
+    const animations = doc.animations!.slice();
+    animations[index] = {
+        ...animation,
+        duration,
+        tracks: animation.tracks.map((t) => (linked(t) ? { ...t, duration } : t))
+    };
+    return { doc: { ...doc, animations }, ids };
+};
+
+/**
+ * Sets a track's own length, apart from its animation's; refused when keys would be past it.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param track - The track's index.
+ * @param duration - Seconds.
+ * @returns The scene, or why it can't be done.
+ */
+const setTrackDuration = ({ doc, ids }: Scene, index: number, track: number, duration: number): Scene | string => {
+    const animation = doc.animations![index];
+    const current = animation.tracks[track];
+    if (!(duration > 0)) return 'A track needs a length';
+    const last = Math.max(...current.keyframes.times);
+    if (last > duration + EPSILON) return `The track has keys up to frame ${frameOf(animation, last)}`;
+    const tracks = animation.tracks.slice();
+    tracks[track] = { ...current, duration };
+    const animations = doc.animations!.slice();
+    animations[index] = { ...animation, tracks };
+    return { doc: { ...doc, animations }, ids };
+};
+
 export type { KeyClip, KeyEdit };
 export {
+    addAnimation,
+    deleteAnimation,
+    duplicateAnimation,
+    setDuration,
+    setTrackDuration,
     constrainMove,
     copyKeys,
     cutAt,

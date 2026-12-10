@@ -17,9 +17,11 @@ type OutlinerProps = {
     onAddSplat?: () => void;
     /** Adds a camera on a node at the current view; absent until the viewer has loaded. */
     onAddCamera?: (node: number) => void;
-    /** Names a node or element; undefined clears the name. */
+    /** Names a node, element or animation; undefined clears the name. */
     onRename: (target: Selection, name: string | undefined) => void;
     onDelete: (target: Selection) => void;
+    /** Duplicates an animation. */
+    onDuplicateAnimation: (index: number) => void;
     /** Moves a node under a parent (-1 for the top level), before a sibling or after the last. */
     onMoveNode: (index: number, parent: number, before: number | null) => void;
     /** Moves an element onto another node. */
@@ -48,10 +50,11 @@ const KIND_ICONS: Record<string, string> = {
     collision: 'collision',
     volume: 'node-box',
     effect: 'effect',
-    trigger: 'trigger'
+    trigger: 'trigger',
+    animation: 'play'
 };
 
-// A row of the tree as shown: the scene's settings, a node, or an element on a node
+// A row of the tree as shown: the scene's settings, a node, an element on a node, or an animation
 type Row = {
     key: string;
     depth: number;
@@ -64,6 +67,8 @@ type Row = {
     node?: number;
     /** An element row's element. */
     element?: { type: string; index: number };
+    /** An animation row's animation. */
+    animation?: number;
     /** A node row's parent, or an element row's node: -1 for none. */
     owner: number;
     /** Whether a node row has anything below it. */
@@ -76,13 +81,15 @@ const same = (a: Selection, b: Selection) =>
     a.kind === b.kind &&
     (a.kind === 'scene' ||
         (a.kind === 'node' && b.kind === 'node' && a.id === b.id) ||
-        (a.kind === 'element' && b.kind === 'element' && a.type === b.type && a.id === b.id));
+        (a.kind === 'element' && b.kind === 'element' && a.type === b.type && a.id === b.id) ||
+        (a.kind === 'animation' && b.kind === 'animation' && a.id === b.id));
 
 /**
  * The scene as a tree, edited as trees usually are: drag a node onto another to put it under
  * it, or between two to place it beside them; drag an element onto a node to move it there;
  * double-click, F2 or Enter renames; Delete removes; right-click for the rest. Arrow keys move
- * through the rows and open and close nodes.
+ * through the rows and open and close nodes. The animations follow the nodes, each marked when
+ * it plays on start.
  */
 const Outliner = ({
     doc,
@@ -94,6 +101,7 @@ const Outliner = ({
     onAddCamera,
     onRename,
     onDelete,
+    onDuplicateAnimation,
     onMoveNode,
     onMoveElement
 }: OutlinerProps) => {
@@ -178,6 +186,23 @@ const Outliner = ({
     // elements with no node (a non-spatial sound) sit under the scene
     elementRows((n) => n === undefined, 1);
     doc.nodes.forEach((_, i) => parent[i] === -1 && nodeRows(i, 0));
+    (doc.animations ?? []).forEach((animation, i) => {
+        const id = ids.animations[i]?.id;
+        if (!id) return;
+        const placeholder = `Animation ${i}`;
+        rows.push({
+            key: `animation:${id}`,
+            depth: 0,
+            target: { kind: 'animation', id },
+            label: animation.name ?? placeholder,
+            placeholder,
+            kind: 'animation',
+            badge: doc.start?.animations?.includes(i) ? 'start' : undefined,
+            animation: i,
+            owner: -1,
+            branch: false
+        });
+    });
 
     const selectedRow = rows.find((r) => same(selection, r.target));
     const byKey = new Map(rows.map((r) => [r.key, r]));
@@ -255,7 +280,7 @@ const Outliner = ({
         badge: row.badge,
         branch: row.branch,
         open: row.node !== undefined ? isOpen(row.node) : undefined,
-        draggable: row.kind !== 'scene' && !(row.element && row.owner < 0),
+        draggable: row.kind !== 'scene' && row.kind !== 'animation' && !(row.element && row.owner < 0),
         renamable: row.kind !== 'scene',
         deletable: row.kind !== 'scene'
     }));
@@ -324,6 +349,7 @@ const Outliner = ({
                     const row = byKey.get(item.key)!;
                     if (row.kind === 'scene') return view;
                     const node = row.node;
+                    const animation = row.animation;
                     return (
                         <ContextMenu
                             key={row.key}
@@ -348,6 +374,15 @@ const Outliner = ({
                                       ]
                                     : []),
                                 { text: 'Rename', shortcut: 'F2', onSelect: () => startRename(row.key) },
+                                ...(animation !== undefined
+                                    ? [
+                                          {
+                                              text: 'Duplicate',
+                                              icon: 'copy',
+                                              onSelect: () => onDuplicateAnimation(animation)
+                                          }
+                                      ]
+                                    : []),
                                 {
                                     text: 'Delete',
                                     icon: 'delete',

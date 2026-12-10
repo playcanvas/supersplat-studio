@@ -13,6 +13,7 @@ import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
+import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { importScene } from '../scene/import';
 import { addCamera, addNode, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
@@ -55,6 +56,8 @@ const App = () => {
     const [playing, setPlaying] = useState(false);
     const [tool, setTool] = useState<Tool>('translate');
     const [timeline, setTimeline] = useState(false);
+    // the animation the timeline shows, by id; null for the one the experience shows first
+    const [timelineAnimation, setTimelineAnimation] = useState<string | null>(null);
     const toggleTimeline = useCallback(() => setTimeline((open) => !open), []);
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
@@ -79,6 +82,12 @@ const App = () => {
     // counts closings, so a url for a project already closed is never shown
     const closings = useRef(0);
 
+    // selecting an animation shows it in the timeline too
+    const choose = (next: Selection) => {
+        setSelection(next);
+        if (next.kind === 'animation') setTimelineAnimation(next.id);
+    };
+
     // a structural edit: applied, or its reason for refusing shown
     const apply = (result: Scene | string, select?: Selection) => {
         if (typeof result === 'string') {
@@ -86,7 +95,7 @@ const App = () => {
             return;
         }
         store.apply(result);
-        if (select) setSelection(select);
+        if (select) choose(select);
     };
 
     const project = useProject({
@@ -552,6 +561,7 @@ const App = () => {
         if (!scene) return;
         if (current.kind === 'node') apply(deleteNode(scene, index), { kind: 'scene' });
         else if (current.kind === 'element') apply(deleteElement(scene, current.type, index), { kind: 'scene' });
+        else if (current.kind === 'animation') apply(deleteAnimation(scene, index), { kind: 'scene' });
     };
 
     // the menus: what to do with projects, and with the document
@@ -724,7 +734,7 @@ const App = () => {
                             doc={scene.doc}
                             ids={scene.ids}
                             selection={current}
-                            onSelect={setSelection}
+                            onSelect={choose}
                             onAddNode={(parent) => {
                                 const added = addNode(scene, parent);
                                 apply(added.scene, { kind: 'node', id: added.id });
@@ -743,6 +753,11 @@ const App = () => {
                                 if (i < 0) return;
                                 if (renamed.kind === 'node') edit(['nodes', i, 'name'], name);
                                 else if (renamed.kind === 'element') edit(['elements', renamed.type, i, 'name'], name);
+                                else if (renamed.kind === 'animation') {
+                                    // the timeline lists it by name, so one it lists keeps one
+                                    const listed = scene.doc.animations?.[i]?.controllable;
+                                    edit(['animations', i, 'name'], name ?? (listed ? `Animation ${i}` : undefined));
+                                }
                             }}
                             onDelete={(deleted) => {
                                 const i = indexOf(scene.ids, deleted);
@@ -750,6 +765,11 @@ const App = () => {
                                 if (deleted.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
                                 else if (deleted.kind === 'element')
                                     apply(deleteElement(scene, deleted.type, i), { kind: 'scene' });
+                                else if (deleted.kind === 'animation') apply(deleteAnimation(scene, i), { kind: 'scene' });
+                            }}
+                            onDuplicateAnimation={(i) => {
+                                const copy = duplicateAnimation(scene, i);
+                                apply(copy.scene, { kind: 'animation', id: copy.id });
                             }}
                             onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
                             onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
@@ -821,6 +841,7 @@ const App = () => {
                                 tab={tab}
                                 edit={edit}
                                 apply={apply}
+                                group={store.group}
                                 viewer={viewer}
                                 editor={editor}
                                 loaded={loaded}
@@ -848,7 +869,19 @@ const App = () => {
                     )}
                 </main>
 
-                {editing && timeline && <TimelinePanel scene={scene} editor={editor} onChange={apply} />}
+                {editing && timeline && (
+                    <TimelinePanel
+                        scene={scene}
+                        editor={editor}
+                        onChange={apply}
+                        animation={timelineAnimation}
+                        onAnimationChange={(id) => {
+                            setTimelineAnimation(id);
+                            // the inspector follows when it shows an animation
+                            if (current.kind === 'animation') setSelection({ kind: 'animation', id });
+                        }}
+                    />
+                )}
 
                 {editing && (
                     <ProjectStatus
