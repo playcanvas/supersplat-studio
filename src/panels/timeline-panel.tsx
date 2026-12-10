@@ -1,8 +1,9 @@
+import { loopTime } from '@playcanvas/supersplat-viewer/authoring';
 import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useState } from 'react';
 
 import type { Editor } from '../editor/editor';
-import { cameraPoses, groupTracks, loopTime, posedCamera, repeats, trackLabel } from '../scene/animation';
+import { cameraPoses, groupTracks, posedCamera, repeats, trackLabel } from '../scene/animation';
 import {
     createTimeSignal,
     fitView,
@@ -21,9 +22,9 @@ import type { LaneRange, StepUnit, TimelineKey, TimeView, TrackRow } from '../ui
 import { ELEMENT_LABELS, KIND_ICONS } from './outliner';
 
 // The timeline: one animation at a time, its tracks grouped by what they animate, its keys on
-// lanes under a ruler in frames. Studio's own clock plays it; the cameras it moves follow the
-// playhead in the viewport, and the view can look through the one it poses. Read only for now:
-// editing comes with the viewer's preview of every value.
+// lanes under a ruler in frames. Studio's own clock plays it. The viewer shows its values at the
+// playhead (splat weights and sequence frames, the sky, the fog); the cameras it moves follow in
+// the viewport, and the view can look through the one it poses. Read only for now.
 
 /** Frames a second time is shown and snapped in. */
 const FPS = 30;
@@ -60,7 +61,7 @@ type TimelinePanelProps = {
 /**
  * The timeline panel, docked under the workspace.
  *
- * @param props - The document, and the editor that shows its cameras.
+ * @param props - The document, and the editor that previews it.
  * @returns The panel.
  */
 const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
@@ -107,12 +108,13 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
         return () => cancelAnimationFrame(id);
     }, [playing, animation, time]);
 
-    // the cameras the animation moves follow the playhead, and the view through the posed one
+    // the animation's values at the playhead: the viewer shows them, the cameras it moves follow,
+    // and the view through the posed one
     useEffect(() => {
         if (!editor || !animation) return;
         const apply = (t: number) => {
             const poses = cameraPoses(doc, animation, t);
-            editor.setPreview(poses);
+            editor.setPreview({ animation: index, time: t, poses });
             const pose = camera !== null ? poses.get(camera) : undefined;
             if (through && camera !== null && pose) editor.lookThrough(camera, pose);
         };
@@ -122,7 +124,7 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
             off();
             editor.setPreview(null);
         };
-    }, [editor, doc, animation, camera, through, time]);
+    }, [editor, doc, animation, index, camera, through, time]);
 
     // the rows, keys and ranges: a group per target, its tracks under it while it's open
     const { rows, keys, ranges, keyTimes } = useMemo(() => {

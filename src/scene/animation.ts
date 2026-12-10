@@ -10,8 +10,6 @@ import type {
 // An animation as the timeline shows it: its tracks grouped by what they animate, each track's
 // keys and the repeats of a track shorter than its clock, and the cameras' poses at a time.
 
-type LoopMode = Animation['loopMode'];
-
 /** A target's tracks in an animation, in the order they first appear. */
 type TrackGroup = { key: string; target: TrackTarget; tracks: number[] };
 
@@ -76,29 +74,9 @@ const trackLabel = (track: Track) => {
 };
 
 /**
- * Where a looping clock is in its loop, as the viewer plays it.
- *
- * @param time - Seconds since it started.
- * @param duration - The loop's length.
- * @param loopMode - How it goes on past its end.
- * @returns The time within the loop.
- */
-const loopTime = (time: number, duration: number, loopMode: LoopMode) => {
-    if (duration <= 0) return 0;
-    if (loopMode === 'repeat') {
-        const t = time % duration;
-        return t < 0 ? t + duration : t;
-    }
-    if (loopMode === 'pingpong') {
-        const t = Math.abs(time) % (duration * 2);
-        return t > duration ? duration * 2 - t : t;
-    }
-    return Math.max(0, Math.min(duration, time));
-};
-
-/**
  * Where a track's keys come round again on a longer clock: for a repeating or bouncing track
- * shorter than its animation, each key's times in the later passes, up to the clock's end.
+ * shorter than its animation, each key's times in the later passes, up to the clock's end, as
+ * the viewer's loopTime maps the clock onto the track.
  *
  * @param track - The track.
  * @param clock - Its animation's duration.
@@ -156,4 +134,4 @@ const posedCamera = (animation: Animation) => {
 };
 
 export type { TrackGroup };
-export { cameraPoses, groupTracks, loopTime, posedCamera, repeats, targetKey, trackLabel };
+export { cameraPoses, groupTracks, posedCamera, repeats, targetKey, trackLabel };

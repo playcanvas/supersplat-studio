@@ -4,7 +4,13 @@
 // pointer (a camera's frustum, else the node of the splat there), and a double-click focuses on it. None of it
 // shows while the experience plays.
 
-import { getEditorScene, pick, sampleTrack, setEditView } from '@playcanvas/supersplat-viewer/authoring';
+import {
+    getEditorScene,
+    pick,
+    previewAnimation,
+    sampleTrack,
+    setEditView
+} from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraPose, ExperienceSettingsV3, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
@@ -108,6 +114,8 @@ class Editor {
     // the poses cameras are shown at while an animation is previewed, by camera index, in their
     // node's space; their own poses otherwise
     private preview: ReadonlyMap<number, CameraPose> | null = null;
+
+    private destroyed = false;
 
     private tool: Tool = 'translate';
 
@@ -288,15 +296,18 @@ class Editor {
     }
 
     /**
-     * Shows cameras at other poses than their own, as an animation previewed at a time; null shows
-     * them at their own again. A camera shown at another pose has no gizmo, and a drag of its
-     * frustum writes nothing: its pose isn't the one shown.
+     * Previews an animation at a time: the viewer shows its values, and the cameras it moves are
+     * shown at their poses then; null shows the document again. A camera shown at another pose
+     * has no gizmo, and a drag of its frustum writes nothing: its pose isn't the one shown. Does
+     * nothing once the editor is destroyed, as the viewer goes with it.
      *
-     * @param poses - Poses by camera index, in their node's space.
+     * @param preview - The animation's index, the time on its clock, and the poses of the cameras
+     * it moves (by camera index, in their node's space); or null.
      */
-    setPreview(poses: ReadonlyMap<number, CameraPose> | null) {
-        if (!poses && !this.preview) return;
-        this.preview = poses;
+    setPreview(preview: { animation: number; time: number; poses: ReadonlyMap<number, CameraPose> } | null) {
+        if (this.destroyed || (!preview && !this.preview)) return;
+        previewAnimation(this.viewer, preview?.animation ?? null, preview?.time ?? 0);
+        this.preview = preview?.poses ?? null;
         this.syncProxies();
         this.attachGizmo();
         this.app.renderNextFrame = true;
@@ -328,6 +339,7 @@ class Editor {
     }
 
     destroy() {
+        this.destroyed = true;
         this.handles.forEach((h) => h.off());
         this.canvas.removeEventListener('dblclick', this.onDoubleClick);
         this.canvas.removeEventListener('pointerdown', this.onPointerDown);
