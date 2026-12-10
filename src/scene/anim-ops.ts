@@ -8,7 +8,7 @@
 // track left with no keys is removed.
 
 import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
-import type { Animation, Track } from '@playcanvas/supersplat-viewer/settings';
+import type { Animation, CameraPose, Track } from '@playcanvas/supersplat-viewer/settings';
 
 import { dropMap, makeAnimationIds, newId, rewrite } from './ops';
 import type { Scene } from './ops';
@@ -314,6 +314,129 @@ const removeCut = (scene: Scene, index: number, keep: string): Scene =>
         return other ? keys.filter((k) => k !== other) : null;
     });
 
+// --- keying a camera ---
+
+/** The values a camera's pose is keyed as. */
+const POSE_NAMES = ['position', 'lookAt', 'fov'] as const;
+
+type PoseName = (typeof POSE_NAMES)[number];
+
+// a camera's tracks in an animation that write any of its pose
+const cameraTracks = (animation: Animation, camera: number) =>
+    animation.tracks.flatMap((track, t) =>
+        'camera' in track.target && track.target.camera === camera && POSE_NAMES.some((n) => track.keyframes.values[n])
+            ? [t]
+            : []
+    );
+
+const poseValues = (pose: CameraPose): Record<PoseName, number[]> => ({
+    position: [...pose.position],
+    lookAt: [...pose.lookAt],
+    fov: [pose.fov]
+});
+
+/**
+ * How a camera's value is animated at a time: not at all, animated, or keyed there.
+ *
+ * @param animation - The animation.
+ * @param camera - The camera's index.
+ * @param name - The value.
+ * @param time - Seconds.
+ * @returns Its state.
+ */
+const poseKeyState = (animation: Animation, camera: number, name: PoseName, time: number) => {
+    const track = cameraTracks(animation, camera)
+        .map((t) => animation.tracks[t])
+        .find((tr) => tr.keyframes.values[name]);
+    if (!track) return 'none' as const;
+    return track.keyframes.times.some((k) => same(k, time)) ? ('keyed' as const) : ('animated' as const);
+};
+
+/**
+ * Keys a camera's pose at a time: into each of its tracks, the values it writes, replacing a key
+ * there (on a cut, the half among `prefer`, else the second); or, where the animation moves no
+ * camera yet, into a new track writing all three, as long as the animation. Refused when the
+ * animation moves another camera, or the time is past a track's end.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param camera - The camera's index.
+ * @param time - Seconds.
+ * @param pose - The pose, in the camera's node space.
+ * @param prefer - Keys to replace first, as the selection.
+ * @returns The scene with the keys set selected, or why it can't be done.
+ */
+const keyPose = (
+    scene: Scene,
+    index: number,
+    camera: number,
+    time: number,
+    pose: CameraPose,
+    prefer: ReadonlySet<string> = new Set()
+): KeyEdit | string => {
+    const animation = scene.doc.animations![index];
+    const values = poseValues(pose);
+    const tracks = cameraTracks(animation, camera);
+    if (!tracks.length) {
+        const other = animation.tracks.find((t) => 'camera' in t.target && t.keyframes.values.position);
+        if (other && 'camera' in other.target) {
+            const name = scene.doc.elements?.camera?.[other.target.camera]?.name ?? `Camera ${other.target.camera}`;
+            return `This animation already moves ${name}`;
+        }
+        if (time > animation.duration + EPSILON) return 'The playhead is past the animation’s end';
+        const track: Track = {
+            target: { camera },
+            duration: animation.duration,
+            loopMode: animation.loopMode,
+            interpolation: 'spline',
+            keyframes: { times: [time], values }
+        };
+        const key = newId();
+        const animations = scene.doc.animations!.slice();
+        animations[index] = { ...animation, tracks: [...animation.tracks, track] };
+        const idList = scene.ids.animations.slice();
+        idList[index] = { ...idList[index], tracks: [...idList[index].tracks, { id: newId(), keys: [key] }] };
+        return {
+            scene: { doc: { ...scene.doc, animations }, ids: { ...scene.ids, animations: idList } },
+            selection: [key]
+        };
+    }
+    const past = tracks.find((t) => time > animation.tracks[t].duration + EPSILON);
+    if (past !== undefined) return `The track ends at frame ${frameOf(animation, animation.tracks[past].duration)}`;
+    const selection: string[] = [];
+    const chosen = new Set(tracks.map((t) => animation.tracks[t]));
+    const next = editTracks(scene, index, (track, keys) => {
+        if (!chosen.has(track)) return null;
+        const written = Object.fromEntries(Object.keys(track.keyframes.values).map((n) => [n, values[n as PoseName]]));
+        const at = keys.filter((k) => same(k.time, time));
+        const target = at.find((k) => prefer.has(k.id)) ?? at[at.length - 1];
+        if (target) {
+            selection.push(target.id);
+            return keys.map((k) => (k === target ? { ...k, values: { ...k.values, ...written } } : k));
+        }
+        const key = { id: newId(), time: tidy(time, frameRate(animation), track.duration), values: written };
+        selection.push(key.id);
+        return [...keys, key];
+    });
+    return { scene: next, selection };
+};
+
+/**
+ * Removes a camera's keys at a time, from each of its tracks (both halves of a cut).
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param camera - The camera's index.
+ * @param time - Seconds.
+ * @returns The scene.
+ */
+const unkeyPose = (scene: Scene, index: number, camera: number, time: number): Scene => {
+    const chosen = new Set(cameraTracks(scene.doc.animations![index], camera).map((t) => scene.doc.animations![index].tracks[t]));
+    return editTracks(scene, index, (track, keys) =>
+        chosen.has(track) && keys.some((k) => same(k.time, time)) ? keys.filter((k) => !same(k.time, time)) : null
+    );
+};
+
 // --- animations ---
 
 /** A new animation's length, seconds. */
@@ -453,9 +576,12 @@ const setTrackDuration = ({ doc, ids }: Scene, index: number, track: number, dur
     return { doc: { ...doc, animations }, ids };
 };
 
-export type { KeyClip, KeyEdit };
+export type { KeyClip, KeyEdit, PoseName };
 export {
     addAnimation,
+    keyPose,
+    poseKeyState,
+    unkeyPose,
     deleteAnimation,
     duplicateAnimation,
     setDuration,

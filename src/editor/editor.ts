@@ -6,6 +6,7 @@
 
 import {
     getEditorScene,
+    getViewPose,
     pick,
     previewAnimation,
     sampleTrack,
@@ -31,7 +32,8 @@ type ViewportEdit =
           index: number;
           transform: { position: [number, number, number]; rotation: [number, number, number]; scale: number };
       }
-    | { kind: 'camera'; index: number; pose: CameraPose };
+    /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
+    | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean };
 
 type EditorCallbacks = {
     /** A click in the viewport chose this, or nothing. */
@@ -297,9 +299,9 @@ class Editor {
 
     /**
      * Previews an animation at a time: the viewer shows its values, and the cameras it moves are
-     * shown at their poses then; null shows the document again. A camera shown at another pose
-     * has no gizmo, and a drag of its frustum writes nothing: its pose isn't the one shown. Does
-     * nothing once the editor is destroyed, as the viewer goes with it.
+     * shown at their poses then; null shows the document again. Moving a camera shown at another
+     * pose reports the pose it was moved to as previewed: it changes the animation, not the
+     * camera. Does nothing once the editor is destroyed, as the viewer goes with it.
      *
      * @param preview - The animation's index, the time on its clock, and the poses of the cameras
      * it moves (by camera index, in their node's space); or null.
@@ -324,6 +326,16 @@ class Editor {
         if (!camera) return;
         const { position, lookAt, fov } = pose ?? camera;
         this.camera.look(this.scene.toWorld(camera.node, position), this.scene.toWorld(camera.node, lookAt), fov);
+    }
+
+    /**
+     * The view's pose, in a node's space, as a camera on that node would take it.
+     *
+     * @param node - The node.
+     * @returns The pose.
+     */
+    viewPose(node: number): CameraPose {
+        return getViewPose(this.viewer, node);
     }
 
     /** Frames the selection, or the whole scene. */
@@ -538,9 +550,7 @@ class Editor {
     }
 
     private attachGizmo() {
-        const s = this.selection;
-        const previewed = s?.kind === 'camera' && this.preview?.has(s.index);
-        const entity = this.editing && !previewed ? this.selectedEntity() : null;
+        const entity = this.editing ? this.selectedEntity() : null;
         const active = this.tool === 'translate' ? this.translate : this.rotate;
         const idle = this.tool === 'translate' ? this.rotate : this.translate;
         idle.detach();
@@ -575,23 +585,27 @@ class Editor {
         const index = this.proxies.indexOf(entity);
         const camera = this.doc?.elements?.camera?.[index];
         if (!camera) return;
-        if ((handle !== 'pose' && handle !== 'fov') || this.preview?.has(index)) {
-            // near and far are the widget's own, not the document's; a previewed pose isn't the camera's
+        if (handle !== 'pose' && handle !== 'fov') {
+            // near and far are the widget's own, not the document's
             this.syncProxies();
             return;
         }
+        // a previewed camera moves from the pose it's shown at
+        const shown = this.preview?.get(index);
+        const from = shown ?? camera;
         const toLocal = new Mat4().copy(this.scene.nodeEntity(camera.node).getWorldTransform()).invert();
         const eye = entity.getPosition().clone();
         const distance = this.scene
-            .toWorld(camera.node, camera.lookAt)
-            .distance(this.scene.toWorld(camera.node, camera.position));
+            .toWorld(camera.node, from.lookAt)
+            .distance(this.scene.toWorld(camera.node, from.position));
         const at = entity.forward.clone().mulScalar(distance).add(eye);
         toLocal.transformPoint(eye, eye);
         toLocal.transformPoint(at, at);
         this.callbacks.commit({
             kind: 'camera',
             index,
-            pose: { position: array(eye), lookAt: array(at), fov: round(entity.camera!.fov, 2) }
+            pose: { position: array(eye), lookAt: array(at), fov: round(entity.camera!.fov, 2) },
+            previewed: !!shown
         });
     }
 

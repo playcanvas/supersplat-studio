@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 // The time axis a timeline's pieces share: the visible range of time, how it maps to pixels, and
 // the helpers that zoom, pan and fit it. Time is a plain number the owner gives meaning to
@@ -205,6 +205,16 @@ const useTimeEffect = (input: TimeInput, apply: (time: number) => void) => {
     }, [input]);
 };
 
+/**
+ * A signal's time, re-rendering on each change: for what shows a value at the playhead outside the
+ * timeline, such as an inspector.
+ *
+ * @param signal - The time.
+ * @returns The time now.
+ */
+const useTimeValue = (signal: Pick<TimeSignal, 'get' | 'subscribe'>) =>
+    useSyncExternalStore(signal.subscribe, signal.get);
+
 /** What a timeline gives the pieces inside it. */
 type TimelineContextValue = {
     scale: TimeScale;
@@ -238,6 +248,7 @@ export {
     TimelineContext,
     timeScale,
     useTimeEffect,
+    useTimeValue,
     useTimeline,
     zoomView
 };

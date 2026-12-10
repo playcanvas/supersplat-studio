@@ -42,6 +42,8 @@ type TransportButtonProps = {
     onClick: () => void;
     /** Shown as on, as Loop. */
     active?: boolean;
+    /** On in the error colour, as auto-key's recording, which changes what edits do. */
+    record?: boolean;
     /** Why it can't be used now. */
     disabled?: string;
 };
@@ -52,10 +54,10 @@ type TransportButtonProps = {
  * @param props - Its icon, name, action, and whether it's on or can't be used.
  * @returns The button.
  */
-const TransportButton = ({ icon, label, onClick, active, disabled }: TransportButtonProps) => (
+const TransportButton = ({ icon, label, onClick, active, record, disabled }: TransportButtonProps) => (
     <button
         type="button"
-        className={active ? 'kit-transport-button active' : 'kit-transport-button'}
+        className={['kit-transport-button', active && 'active', record && 'record'].filter(Boolean).join(' ')}
         aria-label={label}
         aria-pressed={active}
         aria-disabled={disabled ? true : undefined}
@@ -219,8 +221,8 @@ const typingIn = (target: EventTarget | null) =>
 /**
  * A timeline's keys, from anywhere on the page while it's mounted, after Blender's: Space plays and
  * pauses, ← → step a frame, ↑ ↓ go to the next or previous key, Home and End to the start and end;
- * and the owner's commands. Keys a focused control has handled, text fields and Ctrl, Cmd or Alt
- * combinations are left alone.
+ * and the owner's commands. Keys a focused control has handled, text fields, Enter on a button and
+ * Ctrl, Cmd or Alt combinations are left alone.
  *
  * @param shortcuts - What the keys do.
  */
@@ -232,6 +234,8 @@ const useTimelineShortcuts = (shortcuts: TimelineShortcuts) => {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+            // Enter on a button presses it
+            if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return;
             const { onTogglePlay, onStep, commands } = current.current;
             const name = `${e.shiftKey ? 'Shift+' : ''}${e.key}`;
             if (commands?.[name]) commands[name]();

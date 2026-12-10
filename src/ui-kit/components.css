@@ -1537,6 +1537,10 @@
         color: var(--kit-accent);
     }
 
+    .kit-transport-button.active.record {
+        color: var(--kit-error);
+    }
+
     .kit-transport-button[aria-disabled] {
         color: var(--kit-glyph-disabled);
         cursor: default;

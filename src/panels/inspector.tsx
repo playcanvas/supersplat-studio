@@ -1,6 +1,7 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
+import type { Keying } from '../app/use-keying';
 import type { Editor } from '../editor/editor';
 import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
@@ -37,6 +38,8 @@ type InspectorProps = {
     apply: (result: Scene | string, select?: Selection) => void;
     /** Edits made together, as one undo step. */
     group: (run: () => void) => void;
+    /** Keying while the timeline previews an animation. */
+    keying: Keying;
     viewer: ViewerHandle | null;
     editor: Editor | null;
     /** Whether the scene has loaded, so the view can place cameras. */
@@ -61,6 +64,7 @@ const Inspector = ({
     edit,
     apply,
     group,
+    keying,
     viewer,
     editor,
     loaded,
@@ -119,6 +123,7 @@ const Inspector = ({
                     doc={doc}
                     index={index}
                     edit={edit}
+                    keying={keying}
                     viewer={viewer}
                     onGoTo={() => editor?.lookThrough(index)}
                     onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}

@@ -29,6 +29,7 @@ import { parseRoute, showRoute } from './route';
 import type { Route } from './route';
 import { useDevHooks } from './use-dev-hooks';
 import { useFileDrop } from './use-file-drop';
+import { useKeying } from './use-keying';
 import { useProject } from './use-project';
 import type { Session } from './use-project';
 import { useShortcuts } from './use-shortcuts';
@@ -482,6 +483,17 @@ const App = () => {
     // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
     const index = scene ? indexOf(scene.ids, selection) : -1;
     const current: Selection = index >= 0 ? selection : { kind: 'scene' };
+    // keying while the timeline previews its animation; the viewport reads it after a drag
+    const keying = useKeying({
+        scene,
+        open: !!opened && !!scene && !playing && timeline,
+        animation: timelineAnimation,
+        apply
+    });
+    const keyingRef = useRef(keying);
+    useEffect(() => {
+        keyingRef.current = keying;
+    });
     // whether the scene has loaded, followed as the viewer reports it
     const subscribeLoaded = useCallback(
         (notify: () => void) => {
@@ -543,6 +555,9 @@ const App = () => {
             if (!doc) return;
             if (change.kind === 'node') {
                 edit(['nodes', change.index, 'transform'], change.transform);
+            } else if (change.previewed) {
+                // a camera shown at the animation's pose changes the animation
+                keyingRef.current.editPose(change.index, change.pose);
             } else {
                 const camera = doc.elements?.camera?.[change.index];
                 if (camera) edit(['elements', 'camera', change.index], { ...camera, ...change.pose });
@@ -842,6 +857,7 @@ const App = () => {
                                 edit={edit}
                                 apply={apply}
                                 group={store.group}
+                                keying={keying}
                                 viewer={viewer}
                                 editor={editor}
                                 loaded={loaded}
@@ -874,7 +890,8 @@ const App = () => {
                         scene={scene}
                         editor={editor}
                         onChange={apply}
-                        animation={timelineAnimation}
+                        keying={keying}
+                        selectedCamera={current.kind === 'element' && current.type === 'camera' ? index : null}
                         onAnimationChange={(id) => {
                             setTimelineAnimation(id);
                             // the inspector follows when it shows an animation

@@ -7,6 +7,8 @@ import type {
     TrackTarget
 } from '@playcanvas/supersplat-viewer/settings';
 
+import type { Scene } from './ops';
+
 // An animation as the timeline shows it: its tracks grouped by what they animate, each track's
 // keys and the repeats of a track shorter than its clock, and the cameras' poses at a time.
 
@@ -133,5 +135,20 @@ const posedCamera = (animation: Animation) => {
     return track && 'camera' in track.target ? track.target.camera : null;
 };
 
+/**
+ * The animation a timeline shows: the one with an id, or while there is none (or it's gone), the
+ * one the experience shows first.
+ *
+ * @param scene - The document and its ids.
+ * @param id - The animation's id, or null.
+ * @returns Its index, or -1 when there are no animations.
+ */
+const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
+    const found = ids.animations.findIndex((a) => a.id === id);
+    if (found >= 0) return found;
+    const count = doc.animations?.length ?? 0;
+    return count ? Math.min(doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0, count - 1) : -1;
+};
+
 export type { TrackGroup };
-export { cameraPoses, groupTracks, posedCamera, repeats, targetKey, trackLabel };
+export { cameraPoses, groupTracks, posedCamera, repeats, targetKey, timelineIndex, trackLabel };

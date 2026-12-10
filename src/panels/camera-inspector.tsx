@@ -2,10 +2,13 @@ import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 
+import type { Keying } from '../app/use-keying';
+import type { PoseName } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
 import {
     ActionRow,
     Button,
+    KeyButton,
     NumericInput,
     PanelSection,
     PropertyRow,
@@ -13,6 +16,7 @@ import {
     SliderRow,
     TextRow,
     ToggleRow,
+    useTimeValue,
     VectorRow
 } from '../ui-kit';
 
@@ -40,17 +44,47 @@ type CameraInspectorProps = {
     /** The camera's index in `elements.camera`. */
     index: number;
     edit: Edit;
+    /** Keying while the timeline previews an animation: its pose is the animation's then. */
+    keying: Keying;
     viewer: ViewerHandle | null;
     /** Moves the view to look through the camera. */
     onGoTo: () => void;
     onDelete: () => void;
 };
 
-/** One camera: its pose (which can be taken from the view), whether it is the start camera, and its constraints. */
-const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraInspectorProps) => {
+const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'look at', fov: 'fov' };
+
+/**
+ * One camera: its pose (which can be taken from the view), whether it is the start camera, and its
+ * constraints. While the timeline previews an animation, each pose value has a key diamond, and a
+ * pose the animation moves shows (and edits) the animation's pose at the playhead: keyed with
+ * auto-key on, otherwise changed until it's keyed or reverted.
+ */
+const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }: CameraInspectorProps) => {
+    const now = useTimeValue(keying.time);
     const camera = doc.elements?.camera?.[index];
     if (!camera) return null;
     const loaded = !!viewer?.state.loaded;
+    const shown = keying.shownPose(index, now);
+    const pose = shown ?? camera;
+    const changed = keying.pending?.camera === index;
+    // a pose value's edit: the animation's while it moves the camera, otherwise the camera's own
+    const setPose = (name: PoseName, value: unknown) => {
+        if (shown) keying.editPose(index, { ...pose, [name]: value });
+        else edit(cp(name), value);
+    };
+    const diamond = (name: PoseName) => {
+        if (!keying.animation) return undefined;
+        const state = keying.keyState(index, name, now);
+        return (
+            <KeyButton
+                state={state}
+                label={`Key ${POSE_LABELS[name]}`}
+                title={state === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the pose here'}
+                onClick={() => (state === 'keyed' ? keying.unkeyCamera(index) : keying.keyCamera(index, pose))}
+            />
+        );
+    };
 
     const cp = (...keys: (string | number)[]) => ['elements', 'camera', index, ...keys];
     const constraints: CameraConstraints = camera.constraints ?? {};
@@ -81,16 +115,37 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     placeholder={`Camera ${index}`}
                     onChange={(v) => edit(cp('name'), v || undefined)}
                 />
-                <VectorRow label="Position" value={camera.position} onChange={(v) => edit(cp('position'), v)} />
-                <VectorRow label="Look at" value={camera.lookAt} onChange={(v) => edit(cp('lookAt'), v)} />
+                <VectorRow
+                    label="Position"
+                    value={pose.position}
+                    adornment={diamond('position')}
+                    onChange={(v) => setPose('position', v)}
+                />
+                <VectorRow
+                    label="Look at"
+                    value={pose.lookAt}
+                    adornment={diamond('lookAt')}
+                    onChange={(v) => setPose('lookAt', v)}
+                />
                 <SliderRow
                     label="FOV"
-                    value={camera.fov}
+                    value={pose.fov}
                     min={10}
                     max={120}
                     step={1}
-                    onChange={(v) => edit(cp('fov'), v)}
+                    adornment={diamond('fov')}
+                    onChange={(v) => setPose('fov', v)}
                 />
+                {changed && (
+                    <ActionRow>
+                        <Button icon="key-add" onClick={() => keying.keyCamera(index, pose)}>
+                            Key
+                        </Button>
+                        <Button icon="reset" onClick={keying.revert}>
+                            Revert
+                        </Button>
+                    </ActionRow>
+                )}
                 <ActionRow>
                     <Button
                         icon="crosshair"
@@ -98,9 +153,11 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                         title="Set the position, look-at point and fov from the current view"
                         onClick={() => {
                             if (!viewer) return;
-                            // one edit, so one undo step
-                            const pose = getViewPose(viewer, camera.node);
-                            edit(cp(), { ...camera, ...pose, fov: Math.round(pose.fov * 100) / 100 });
+                            // one edit, so one undo step; the animation's pose while it moves the camera
+                            const view = getViewPose(viewer, camera.node);
+                            const next = { ...view, fov: Math.round(view.fov * 100) / 100 };
+                            if (shown) keying.editPose(index, next);
+                            else edit(cp(), { ...camera, ...next });
                         }}
                     >
                         Set from view

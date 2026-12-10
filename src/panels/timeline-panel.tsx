@@ -2,6 +2,7 @@ import { loopTime } from '@playcanvas/supersplat-viewer/authoring';
 import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useState } from 'react';
 
+import type { Keying } from '../app/use-keying';
 import type { Editor } from '../editor/editor';
 import {
     addAnimation,
@@ -15,6 +16,7 @@ import {
     duplicateKeys,
     EPSILON,
     frameRate,
+    keyPose,
     moveKeys,
     pasteKeys,
     removeCut
@@ -24,7 +26,6 @@ import { cameraPoses, groupTracks, posedCamera, repeats, trackLabel } from '../s
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
-    createTimeSignal,
     fitView,
     KeyLanes,
     Playhead,
@@ -79,27 +80,26 @@ type TimelinePanelProps = {
     editor: Editor | null;
     /** An edit: the new scene, one undo step, or why it can't be done; and what to select after it. */
     onChange: (result: Scene | string, select?: Selection) => void;
-    /** The animation shown, by id; null (or one gone) for the one the experience shows first. */
-    animation: string | null;
     onAnimationChange: (id: string) => void;
+    /** The playhead, the animation shown, a camera change not keyed yet, and auto-key. */
+    keying: Keying;
+    /** The camera selected in the scene, which Add Key keys when the animation moves none yet. */
+    selectedCamera: number | null;
 };
 
 /**
  * The timeline panel, docked under the workspace.
  *
- * @param props - The scene, the editor that previews it, and where its edits go.
+ * @param props - The scene, the editor that previews it, where its edits go, and the keying state.
  * @returns The panel.
  */
-const TimelinePanel = ({ scene, editor, onChange, animation: shownId, onAnimationChange }: TimelinePanelProps) => {
+const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, selectedCamera }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
-    const found = scene.ids.animations.findIndex((a) => a.id === shownId);
-    const index =
-        found >= 0 ? found : Math.min(doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0, animations.length - 1);
+    const { index, time, pending } = keying;
     const animation = animations[index];
     const animationId = scene.ids.animations[index]?.id;
     const duration = animation?.duration ?? 0;
-    const time = useMemo(() => createTimeSignal(0), []);
     const [playing, setPlaying] = useState(false);
     const [view, setView] = useState<TimeView>(() => fitView(0, animation?.duration ?? 5));
     const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -148,23 +148,25 @@ const TimelinePanel = ({ scene, editor, onChange, animation: shownId, onAnimatio
         return () => cancelAnimationFrame(id);
     }, [playing, animation, time]);
 
-    // the animation's values at the playhead: the viewer shows them, the cameras it moves follow,
-    // and the view through the posed one
+    // the animation's values at the playhead: the viewer shows them, the cameras it moves follow
+    // (one changed and not keyed at its change, until the playhead moves), and the view through
+    // the posed one
     useEffect(() => {
         if (!editor || !animation) return;
-        const apply = (t: number) => {
+        const apply = (t: number, changed: typeof pending) => {
             const poses = cameraPoses(doc, animation, t);
+            if (changed) poses.set(changed.camera, changed.pose);
             editor.setPreview({ animation: index, time: t, poses });
             const pose = camera !== null ? poses.get(camera) : undefined;
             if (through && camera !== null && pose) editor.lookThrough(camera, pose);
         };
-        apply(time.get());
-        const off = time.subscribe(apply);
+        apply(time.get(), pending);
+        const off = time.subscribe((t) => apply(t, null));
         return () => {
             off();
             editor.setPreview(null);
         };
-    }, [editor, doc, animation, index, camera, through, time]);
+    }, [editor, doc, animation, index, camera, through, time, pending]);
 
     // the rows, keys and ranges: a group per target, its tracks under it while it's open
     const animationIds = scene.ids.animations[index];
@@ -273,11 +275,27 @@ const TimelinePanel = ({ scene, editor, onChange, animation: shownId, onAnimatio
     const cut = (row: string | null, at = snap(time.get())) =>
         commit(cutAt(scene, index, row ? (rowTracks.get(row) ?? []) : (animation?.tracks ?? []).map((_, t) => t), at));
 
+    // Add Key: the view's pose at the playhead, on the camera the animation moves, or else the
+    // camera selected, or else the start camera
+    const keyView = () => {
+        const target = camera ?? selectedCamera ?? doc.start?.camera;
+        const node = target === undefined || target === null ? undefined : doc.elements?.camera?.[target]?.node;
+        if (!editor || target === undefined || target === null || node === undefined) {
+            onChange('Add a camera to key the view on');
+            return;
+        }
+        commit(keyPose(scene, index, target, snap(time.get()), editor.viewPose(node), selected));
+    };
+
     useTimelineShortcuts({
         onTogglePlay: () => togglePlay(),
         onStep: step,
-        commands: { 'Shift+Enter': () => cut(activeRow) }
+        commands: { 'Shift+Enter': () => cut(activeRow), Enter: () => animation && keyView() }
     });
+
+    // an animation with keys that nothing starts: no start, and no action plays it
+    const started =
+        !!doc.start?.animations?.includes(index) || JSON.stringify(doc).includes(`"playAnimation","animation":${index}}`);
 
     const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
         if ('row' in target) {
@@ -372,9 +390,38 @@ const TimelinePanel = ({ scene, editor, onChange, animation: shownId, onAnimatio
                         }
                         end={
                             <>
+                                {animation.tracks.length > 0 && !started && (
+                                    <Button
+                                        className="timeline-notice"
+                                        title="Nothing starts this animation in the experience: it isn't played on start, and no action plays it"
+                                        onClick={() =>
+                                            onChange({
+                                                ...scene,
+                                                doc: {
+                                                    ...doc,
+                                                    start: { ...doc.start, animations: [...(doc.start?.animations ?? []), index] }
+                                                }
+                                            })
+                                        }
+                                    >
+                                        Play on start
+                                    </Button>
+                                )}
                                 <span className="timeline-facts">
-                                    {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}`}
+                                    {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the view'}`}
                                 </span>
+                                <TransportButton
+                                    icon="key-add"
+                                    label="Add key from the view"
+                                    onClick={keyView}
+                                />
+                                <TransportButton
+                                    icon="record"
+                                    label="Auto-key: edits to what the animation moves key it"
+                                    active={keying.autoKey}
+                                    record
+                                    onClick={() => keying.setAutoKey(!keying.autoKey)}
+                                />
                                 <TransportButton
                                     icon="shown"
                                     label="Look through the camera"

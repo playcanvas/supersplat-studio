@@ -37,6 +37,7 @@ export {
     tickSteps,
     timeScale,
     useTimeEffect,
+    useTimeValue,
     useTimeline,
     zoomView
 } from './time-scale';

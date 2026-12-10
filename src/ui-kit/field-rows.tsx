@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import type { ReactNode } from 'react';
 
 import { booleanField, choiceField, colorField, numberField, RowClipboard, textField, vectorField } from './clipboard';
 import { ColorInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput } from './inputs';
@@ -15,6 +16,8 @@ type RowProps<T> = {
     value: T;
     onChange: (value: T) => void;
     disabled?: boolean;
+    /** Beside the control, such as a KeyButton. */
+    adornment?: ReactNode;
 };
 
 /**
@@ -44,8 +47,13 @@ type SliderRowProps = RowProps<number> & { min: number; max: number; step?: numb
  * @param props - The label, tooltip, value, change handler, range and step.
  * @returns The row.
  */
-const SliderRow = ({ label, title, value, onChange, disabled, min, max, step }: SliderRowProps) => (
-    <PropertyRow label={label} title={title} clipboard={numberField(value, onChange, min, max)}>
+const SliderRow = ({ label, title, value, onChange, disabled, adornment, min, max, step }: SliderRowProps) => (
+    <PropertyRow
+        label={label}
+        title={title}
+        adornment={adornment}
+        clipboard={numberField(value, onChange, min, max)}
+    >
         <SliderInput value={value} min={min} max={max} step={step} disabled={disabled} onChange={onChange} />
     </PropertyRow>
 );
@@ -56,8 +64,8 @@ const SliderRow = ({ label, title, value, onChange, disabled, min, max, step }: 
  * @param props - The label, tooltip, value, change handler and step.
  * @returns The row.
  */
-const VectorRow = ({ label, title, value, onChange, disabled, step }: RowProps<Vec3> & { step?: number }) => (
-    <PropertyRow label={label} title={title} clipboard={vectorField(value, onChange)}>
+const VectorRow = ({ label, title, value, onChange, disabled, adornment, step }: RowProps<Vec3> & { step?: number }) => (
+    <PropertyRow label={label} title={title} adornment={adornment} clipboard={vectorField(value, onChange)}>
         <VectorInput value={value} step={step} disabled={disabled} onChange={onChange} />
     </PropertyRow>
 );
