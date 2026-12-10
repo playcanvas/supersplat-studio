@@ -2,7 +2,9 @@ import { useId } from 'react';
 
 // The editor's SVG icons (copied from supersplat src/ui/svg, MIT), drawn inline so they take their
 // colour from the text (`currentColor`), as the editor's createSvg does. Toolbar icons are drawn
-// on a 38px canvas, panel, menu and tree icons on 16px, the chevron (arrow) on 12px.
+// on a 38px canvas, panel, menu and tree icons on 16px, the chevron (arrow) on 12px. Where the
+// editor has none (the transform tools, play, Studio's look sections and element kinds), the icon
+// is lucide's (ISC, icons/LICENSE-lucide.txt), at 18px for toolbars and 16px otherwise.
 const sources = import.meta.glob<string>('./icons/*.svg', { query: '?raw', import: 'default', eager: true });
 
 const icons = new Map(

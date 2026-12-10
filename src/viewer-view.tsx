@@ -7,10 +7,10 @@ import '@playcanvas/supersplat-viewer/viewer.css';
 
 import { Editor } from './editor/editor';
 import type { EditorTarget, Tool, ViewportEdit } from './editor/editor';
-import type { SceneSource } from './scene/load';
+import type { ProjectSource } from './scene/project';
 
 type ViewerViewProps = {
-    source: SceneSource;
+    source: ProjectSource;
     /** The document as opened, which the viewer is created with. */
     initial: ExperienceSettingsV3;
     /** The document as edited. */

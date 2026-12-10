@@ -1,12 +1,10 @@
 import * as SelectPrimitive from '@radix-ui/react-select';
 import * as SliderPrimitive from '@radix-ui/react-slider';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 
-import { RowClipboard } from './clipboard';
-import type { ClipboardField } from './clipboard';
 import { Icon } from './icon';
-import { RowContext, useRow } from './row';
+import { useRow } from './row';
 
 // The editor's inputs (PCUI's, restyled by the editor): 24px fields in the value font, a glow on
 // hover and a ring on focus in the accent. Each takes its id and accessible name from the row it
@@ -21,12 +19,19 @@ const format = (value: number, precision: number) =>
 const clamp = (value: number, min?: number, max?: number) =>
     Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
 
+// the decimals a step needs: 1 none, 0.5 one, 0.01 two
+const decimalsOf = (step: number) => {
+    const text = String(step);
+    const dot = text.indexOf('.');
+    return dot < 0 ? 0 : text.length - dot - 1;
+};
+
 type NumericInputProps = {
     value: number;
     onChange: (value: number) => void;
     min?: number;
     max?: number;
-    /** Decimals shown and kept. Defaults to 3. */
+    /** Decimals shown and kept. Defaults to 3, or more when the step has more. */
     precision?: number;
     /** What the arrow keys and a drag of 100px change it by. Defaults to 10^-precision * 10. */
     step?: number;
@@ -52,7 +57,7 @@ const NumericInput = ({
     onChange,
     min,
     max,
-    precision = 3,
+    precision: digits,
     step,
     placeholder,
     disabled,
@@ -61,6 +66,7 @@ const NumericInput = ({
     className
 }: NumericInputProps) => {
     const row = useRow();
+    const precision = digits ?? Math.max(3, step ? decimalsOf(step) : 0);
     const unit = step ?? 10 / 10 ** precision;
     // the text while it's being typed; null shows the value
     const [text, setText] = useState<string | null>(null);
@@ -194,6 +200,7 @@ type SliderInputProps = {
     onChange: (value: number) => void;
     min: number;
     max: number;
+    /** Decimals shown and kept. Defaults to the step's, or 2. */
     precision?: number;
     step?: number;
     disabled?: boolean;
@@ -206,8 +213,9 @@ type SliderInputProps = {
  * @param props - Its value, change handler, range, precision and step.
  * @returns The slider.
  */
-const SliderInput = ({ value, onChange, min, max, precision = 2, step, disabled }: SliderInputProps) => {
+const SliderInput = ({ value, onChange, min, max, precision: digits, step, disabled }: SliderInputProps) => {
     const row = useRow();
+    const precision = digits ?? (step ? decimalsOf(step) : 2);
     const unit = step ?? 10 / 10 ** precision;
     return (
         <span className="kit-slider">
@@ -287,7 +295,7 @@ const SelectInput = <T extends string>({ value, options, onChange, disabled, lab
                                 className="kit-select-item"
                             >
                                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
-                                <SelectPrimitive.ItemIndicator className="flex">
+                                <SelectPrimitive.ItemIndicator className="kit-select-check">
                                     <Icon name="check" size={12} />
                                 </SelectPrimitive.ItemIndicator>
                             </SelectPrimitive.Item>
@@ -331,43 +339,6 @@ const Toggle = ({ value, onChange, disabled, label }: ToggleProps) => {
     );
 };
 
-type ToggleRowProps = ToggleProps & {
-    label: string;
-    /** The label's tooltip. */
-    title?: string;
-    /** Its value, for the right-click menu that copies and pastes it. */
-    clipboard?: ClipboardField;
-};
-
-/**
- * A label and a switch at the row's end; a click anywhere on the row flips it, as the editor's do.
- *
- * @param props - The label, tooltip, value, change handler and whether it's disabled.
- * @returns The row.
- */
-const ToggleRow = ({ label, title, value, onChange, disabled, clipboard }: ToggleRowProps) => {
-    const id = useId();
-    return (
-        <RowContext.Provider value={{ id, label }}>
-            <RowClipboard label={label} field={clipboard}>
-                {/* the row is a larger target for the switch's pointer users; keyboard users reach the switch */}
-                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-                <div
-                    className={disabled ? 'kit-property-row toggle disabled' : 'kit-property-row toggle'}
-                    onClick={() => {
-                        if (!disabled) onChange(!value);
-                    }}
-                >
-                    <span className="kit-property-row-label" data-tooltip={title} data-tooltip-side="left">
-                        {label}
-                    </span>
-                    <Toggle value={value} onChange={onChange} disabled={disabled} label={label} />
-                </div>
-            </RowClipboard>
-        </RowContext.Provider>
-    );
-};
-
 // sRGB 0..1 components to and from #rrggbb
 const toHex = (c: Vec3) =>
     `#${c
@@ -399,7 +370,7 @@ const ColorInput = ({ value, onChange, disabled, showValue = true }: ColorInputP
     const hex = toHex(value);
     return (
         <>
-            {showValue && <span className="kit-color-value flex-1 text-right">{hex}</span>}
+            {showValue && <span className="kit-color-value">{hex}</span>}
             <span className="kit-color" style={{ background: hex }}>
                 <input
                     id={row?.id}
@@ -503,4 +474,4 @@ const Button = ({
 );
 
 export type { Vec3 };
-export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, Toggle, ToggleRow, VectorInput };
+export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput };

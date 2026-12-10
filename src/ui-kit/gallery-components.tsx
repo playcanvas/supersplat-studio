@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import {
+    ActionRow,
     Button,
     ColorInput,
     Dialog,
@@ -251,7 +252,7 @@ const GalleryComponents = () => {
                             <NumericInput value={0} onChange={() => undefined} />
                         </PropertyRow>
                     </PanelSection>
-                    <div className="kit-property-row flex-wrap gap-1.5 py-1">
+                    <ActionRow>
                         <Button icon="place">Place</Button>
                         <Button icon="check" variant="primary">
                             Apply
@@ -260,7 +261,7 @@ const GalleryComponents = () => {
                             Delete
                         </Button>
                         <Button disabled>Disabled</Button>
-                    </div>
+                    </ActionRow>
                 </Panel>
 
                 <Panel island className="w-[320px] pb-2">

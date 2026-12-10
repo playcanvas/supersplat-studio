@@ -31,9 +31,5 @@ const setIn = <T>(root: T, path: Path, value: unknown): T => {
     return copy as T;
 };
 
-/** Reads the value at `path`, or undefined. */
-const getIn = (root: unknown, path: Path): unknown =>
-    path.reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], root);
-
 export type { Path };
-export { getIn, setIn };
+export { setIn };

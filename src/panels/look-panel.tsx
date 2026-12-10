@@ -1,8 +1,7 @@
 import type { ExperienceSettingsV3, Rendering } from '@playcanvas/supersplat-viewer/settings';
-import { Aperture, CloudFog, Focus, Monitor, Palette, Rainbow, Sun } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { ColorField, Section, Select, Slider, Toggle } from '../ui/fields';
+import { ColorRow, PanelSection, SelectRow, SliderRow, ToggleRow } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -27,34 +26,34 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
 
     return (
         <>
-            <Section title="Rendering" icon={<Monitor />}>
-                <Select
+            <PanelSection title="Rendering" icon="rendering">
+                <SelectRow
                     label="Tonemapping"
                     value={rendering.tonemapping}
                     options={TONEMAPPING}
                     onChange={(v) => edit(p('tonemapping'), v)}
                 />
-                <Toggle
+                <ToggleRow
                     label="High precision"
                     value={rendering.highPrecisionRendering}
                     onChange={(v) => edit(p('highPrecisionRendering'), v)}
                 />
-            </Section>
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Fog"
-                icon={<CloudFog />}
+                icon="fog"
                 enabled={!!rendering.fog}
                 onEnabledChange={(v) => edit(p('fog'), v ? DEFAULT_FOG : undefined)}
             >
                 {rendering.fog && (
                     <>
-                        <ColorField
+                        <ColorRow
                             label="Colour"
                             value={rendering.fog.color}
                             onChange={(v) => edit(p('fog', 'color'), v)}
                         />
-                        <Slider
+                        <SliderRow
                             label="Distance"
                             value={rendering.fog.distance}
                             min={1}
@@ -64,37 +63,37 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                         />
                     </>
                 )}
-            </Section>
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Sharpness"
-                icon={<Focus />}
+                icon="sharpness"
                 enabled={fx.sharpness.enabled}
                 onEnabledChange={(v) => edit(fxp('sharpness', 'enabled'), v)}
             >
-                <Slider
+                <SliderRow
                     label="Amount"
                     value={fx.sharpness.amount}
                     min={0}
                     max={1}
                     onChange={(v) => edit(fxp('sharpness', 'amount'), v)}
                 />
-            </Section>
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Bloom"
-                icon={<Sun />}
+                icon="bloom"
                 enabled={fx.bloom.enabled}
                 onEnabledChange={(v) => edit(fxp('bloom', 'enabled'), v)}
             >
-                <Slider
+                <SliderRow
                     label="Intensity"
                     value={fx.bloom.intensity}
                     min={0}
                     max={0.5}
                     onChange={(v) => edit(fxp('bloom', 'intensity'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Blur level"
                     value={fx.bloom.blurLevel}
                     min={1}
@@ -102,81 +101,81 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                     step={1}
                     onChange={(v) => edit(fxp('bloom', 'blurLevel'), v)}
                 />
-            </Section>
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Grading"
-                icon={<Palette />}
+                icon="grading"
                 enabled={fx.grading.enabled}
                 onEnabledChange={(v) => edit(fxp('grading', 'enabled'), v)}
             >
-                <Slider
+                <SliderRow
                     label="Brightness"
                     value={fx.grading.brightness}
                     min={0}
                     max={3}
                     onChange={(v) => edit(fxp('grading', 'brightness'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Contrast"
                     value={fx.grading.contrast}
                     min={0}
                     max={3}
                     onChange={(v) => edit(fxp('grading', 'contrast'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Saturation"
                     value={fx.grading.saturation}
                     min={0}
                     max={3}
                     onChange={(v) => edit(fxp('grading', 'saturation'), v)}
                 />
-                <ColorField label="Tint" value={fx.grading.tint} onChange={(v) => edit(fxp('grading', 'tint'), v)} />
-            </Section>
+                <ColorRow label="Tint" value={fx.grading.tint} onChange={(v) => edit(fxp('grading', 'tint'), v)} />
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Vignette"
-                icon={<Aperture />}
+                icon="vignette"
                 enabled={fx.vignette.enabled}
                 onEnabledChange={(v) => edit(fxp('vignette', 'enabled'), v)}
             >
-                <Slider
+                <SliderRow
                     label="Intensity"
                     value={fx.vignette.intensity}
                     min={0}
                     max={1}
                     onChange={(v) => edit(fxp('vignette', 'intensity'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Inner"
                     value={fx.vignette.inner}
                     min={0}
                     max={3}
                     onChange={(v) => edit(fxp('vignette', 'inner'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Outer"
                     value={fx.vignette.outer}
                     min={0}
                     max={3}
                     onChange={(v) => edit(fxp('vignette', 'outer'), v)}
                 />
-                <Slider
+                <SliderRow
                     label="Curvature"
                     value={fx.vignette.curvature}
                     min={0.01}
                     max={10}
                     onChange={(v) => edit(fxp('vignette', 'curvature'), v)}
                 />
-            </Section>
+            </PanelSection>
 
-            <Section
+            <PanelSection
                 title="Fringing"
-                icon={<Rainbow />}
+                icon="fringing"
                 enabled={fx.fringing.enabled}
                 onEnabledChange={(v) => edit(fxp('fringing', 'enabled'), v)}
             >
-                <Slider
+                <SliderRow
                     label="Intensity"
                     value={fx.fringing.intensity}
                     min={0}
@@ -184,7 +183,7 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                     step={0.5}
                     onChange={(v) => edit(fxp('fringing', 'intensity'), v)}
                 />
-            </Section>
+            </PanelSection>
         </>
     );
 };

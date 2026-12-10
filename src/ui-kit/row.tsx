@@ -59,4 +59,15 @@ const PropertyRow = ({ label, title, controlWidth, clipboard, className, childre
     );
 };
 
-export { PropertyRow, RowContext, useRow };
+/**
+ * Actions with no label, such as buttons, spanning the row.
+ *
+ * @param props - The actions.
+ * @param props.children - The actions.
+ * @returns The row.
+ */
+const ActionRow = ({ children }: { children?: ReactNode }) => (
+    <div className="kit-property-row actions">{children}</div>
+);
+
+export { ActionRow, PropertyRow, RowContext, useRow };

@@ -1,0 +1,863 @@
+import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
+import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+
+import { ACCEPTED, queue } from '../convert/queue';
+import type { SavedJob } from '../convert/streamed-sog/job-persistence';
+import type { Editor, EditorTarget, Tool, ViewportEdit } from '../editor/editor';
+import { ConvertScreen } from '../panels/convert-screen';
+import { EditToolbar, ProjectStatus } from '../panels/editing-bars';
+import { Inspector, SCENE_PANELS } from '../panels/inspector';
+import type { SceneTab } from '../panels/inspector';
+import { Outliner } from '../panels/outliner';
+import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
+import { ReopenPage, StartPage } from '../panels/start-page';
+import { importScene } from '../scene/import';
+import { addCamera, addNode, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
+import type { Scene, Selection } from '../scene/ops';
+import { createProject, isProject, openProject } from '../scene/project';
+import type { OpenScene } from '../scene/project';
+import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/recent';
+import type { RecentFolder } from '../scene/recent';
+import { useDocumentStore } from '../scene/store';
+import { Button, ClipboardBatch, Icon, Menu, MenuBar, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
+import { ViewerView } from '../viewer-view';
+
+import { parseRoute, showRoute } from './route';
+import type { Route } from './route';
+import { useDevHooks } from './use-dev-hooks';
+import { useFileDrop } from './use-file-drop';
+import { useProject } from './use-project';
+import type { Session } from './use-project';
+import { useShortcuts } from './use-shortcuts';
+
+/**
+ * Studio: the start page, Convert, and an open project being edited or played, each with its url.
+ *
+ * @returns The app.
+ */
+const App = () => {
+    const store = useDocumentStore();
+    const { scene, edit, amend, undo, redo } = store;
+    const doc = scene?.doc ?? null;
+    // the scene now, for work that finishes after an await
+    const sceneRef = useRef(scene);
+    useEffect(() => {
+        sceneRef.current = scene;
+    }, [scene]);
+
+    const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
+    const [tab, setTab] = useState<SceneTab>('look');
+    const [viewer, setViewer] = useState<ViewerHandle | null>(null);
+    const [editor, setEditor] = useState<Editor | null>(null);
+    // playing the experience, rather than editing it
+    const [playing, setPlaying] = useState(false);
+    const [tool, setTool] = useState<Tool>('translate');
+    const [message, setMessage] = useState<string | null>(null);
+    const [recent, setRecent] = useState<RecentFolder[]>([]);
+    // asking before closing a project with changes that can't be written, and where to go after
+    const [closing, setClosing] = useState<Route | null>(null);
+    // asking before Discard, with what it removes
+    const [discarding, setDiscarding] = useState<{ name: string; bytes: number }[] | null>(null);
+    // a published scene's folder, chosen to import, waiting for its project's folder
+    const [importing, setImporting] = useState<FileSystemDirectoryHandle | null>(null);
+    // the open project's id in the recent list, which its url names
+    const [openedId, setOpenedId] = useState<string | null>(null);
+    // an experience's page with nothing open (reloaded, or come back to): its folder, to reopen
+    // with a click, as the browser asks for permission again
+    const [reopenTarget, setReopenTarget] = useState<RecentFolder | null>(null);
+    // converting files, the third place beside the start page and a project
+    const [converting, setConverting] = useState(() => parseRoute(location.pathname).page === 'convert');
+    const convertState = useSyncExternalStore(queue.subscribe, queue.getState);
+
+    const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
+    // puts the url back to the page showing, for handlers set up before it's known
+    const restoring = useRef<() => void>(() => undefined);
+    // counts closings, so a url for a project already closed is never shown
+    const closings = useRef(0);
+
+    // a structural edit: applied, or its reason for refusing shown
+    const apply = (result: Scene | string, select?: Selection) => {
+        if (typeof result === 'string') {
+            setMessage(result);
+            return;
+        }
+        store.apply(result);
+        if (select) setSelection(select);
+    };
+
+    const project = useProject({
+        store,
+        fail,
+        say: setMessage,
+        // splats just added, with the last one's node selected so the gizmo is on it
+        onAdded: (next, node) => apply(next, { kind: 'node', id: node })
+    });
+    const { opened, handover, error } = project;
+
+    useEffect(() => {
+        listRecent().then(setRecent, () => setRecent([]));
+    }, []);
+
+    // Opens a project, its session starting here or carrying on from the one that closed it to
+    // build. Its page is its own url: a new history entry, or in place of the current one (coming
+    // back from building)
+    const { load } = project;
+    const open = useCallback(
+        (next: OpenScene, carried?: Session, replaceRoute = false) => {
+            load(next, carried);
+            setOpenedId(null);
+            setReopenTarget(null);
+            setPlaying(false);
+            setSelection({ kind: 'scene' });
+            setMessage(null);
+            // the url is for the project still open, not one closed while the list was written
+            const at = closings.current;
+            addRecent(next.source.root).then(
+                (list) => {
+                    setRecent(list);
+                    if (closings.current !== at) return;
+                    setOpenedId(list[0].id);
+                    showRoute({ page: 'experience', id: list[0].id, convert: false }, replaceRoute);
+                },
+                (err: Error) => console.warn('Studio could not remember the folder:', err)
+            );
+        },
+        [load]
+    );
+
+    // Back to no project: the viewport unmounts with its viewer, which is destroyed
+    const closeProject = () => {
+        closings.current++;
+        project.unload();
+        setClosing(null);
+        setDiscarding(null);
+        setViewer(null);
+        setEditor(null);
+        setSelection({ kind: 'scene' });
+        setPlaying(false);
+        setMessage(null);
+    };
+
+    // --- the start page ---
+
+    const onOpenFolder = async () => {
+        try {
+            const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            open(await openProject(handle));
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
+    };
+
+    // takes a folder off the recent list, leaving the folder as it is
+    const onForgetRecent = async (folder: RecentFolder) => {
+        try {
+            setRecent(await removeRecent(folder.handle));
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    const onOpenRecent = async (folder: RecentFolder) => {
+        try {
+            if (!(await requestAccess(folder.handle))) {
+                setMessage(`Studio needs permission to open ${folder.name}`);
+                return;
+            }
+            // a folder that's no longer a project leaves the list
+            if (!(await isProject(folder.handle))) {
+                await onForgetRecent(folder);
+                setMessage(`${folder.name} isn't a Studio project, so it's off the recent list`);
+                setReopenTarget(null);
+                showRoute({ page: 'start' }, true);
+                return;
+            }
+            open(await openProject(folder.handle));
+        } catch (err) {
+            // a folder that has gone leaves the list
+            if ((err as Error).name === 'NotFoundError') {
+                setRecent(await removeRecent(folder.handle));
+                setMessage(`${folder.name} is no longer there`);
+                setReopenTarget(null);
+                showRoute({ page: 'start' }, true);
+            } else {
+                fail(err);
+            }
+        }
+    };
+
+    // A new experience is a project in a folder chosen: studio.json, and an empty document for its
+    // build folder. A folder that holds a project already opens it instead
+    const onNew = async () => {
+        setMessage(null);
+        try {
+            const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            if (await isProject(handle)) {
+                open(await openProject(handle));
+                setMessage((m) => `${handle.name} holds a project already, so it opened${m ? `. ${m}` : ''}`);
+            } else {
+                open(await createProject(handle));
+            }
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
+    };
+
+    // Import: a published scene's folder first, then (from a click of its own, in a dialog) a
+    // folder for the new project
+    const onImport = async () => {
+        setMessage(null);
+        try {
+            setImporting(await window.showDirectoryPicker({ mode: 'read' }));
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
+    };
+    const onImportInto = async () => {
+        const scene = importing;
+        if (!scene) return;
+        try {
+            const root = await window.showDirectoryPicker({ mode: 'readwrite' });
+            setImporting(null);
+            open(await importScene(scene, root));
+        } catch (err) {
+            if ((err as Error).name !== 'AbortError') fail(err);
+        }
+    };
+
+    // an unfinished conversion carries on in Convert, once its folder and source may be used again
+    const onResumeConversion = async (saved: SavedJob) => {
+        try {
+            const folderOk = await requestAccess(saved.workingDir);
+            const inputOk = !saved.input || (await saved.input.requestPermission({ mode: 'read' })) === 'granted';
+            if (!folderOk || !inputOk) {
+                setMessage(`Studio needs permission to carry on converting ${saved.snapshot.input.name}`);
+                return;
+            }
+            setMessage(null);
+            setConverting(true);
+            showRoute({ page: 'convert' });
+            void queue.resume(saved).catch(fail);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    useDevHooks({ open, store, viewer, editor, recent, select: setSelection, play: setPlaying });
+
+    // --- pages and the browser's back and forward ---
+
+    // An experience's page with nothing open shows its folder, to reopen with a click: the browser
+    // asks for permission again. A conversion that was under way for it is gone
+    const showReopen = (id: string) => {
+        showRoute({ page: 'experience', id, convert: false }, true);
+        listRecent().then((list) => {
+            const found = list.find((f) => f.id === id);
+            if (found) {
+                setReopenTarget(found);
+            } else {
+                setMessage("Studio doesn't remember that experience: open its folder again");
+                showRoute({ page: 'start' }, true);
+            }
+        }, fail);
+    };
+
+    // A page entered from the start page, or once a project closes: its url, and what it shows
+    const enter = (route: Route, replace = false) => {
+        setReopenTarget(null);
+        if (route.page === 'convert') {
+            setConverting(true);
+            showRoute(route, replace);
+        } else if (route.page === 'experience') {
+            showReopen(route.id);
+        } else {
+            showRoute(route, replace);
+        }
+    };
+
+    // the page showing now, as a route
+    const currentRoute = (): Route =>
+        converting
+            ? handover?.id
+                ? { page: 'experience', id: handover.id, convert: true }
+                : { page: 'convert' }
+            : opened
+              ? openedId
+                  ? { page: 'experience', id: openedId, convert: false }
+                  : { page: 'start' }
+              : reopenTarget
+                ? { page: 'experience', id: reopenTarget.id, convert: false }
+                : { page: 'start' };
+
+    // back to the page showing, after the browser's back or forward was refused
+    const restoreRoute = () => showRoute(currentRoute());
+    useEffect(() => {
+        restoring.current = restoreRoute;
+    });
+
+    // Closing writes what's left and tidies build/, then goes to the page given
+    const finishAndClose = async (to: Route) => {
+        if (!(await project.finish())) return;
+        closeProject();
+        enter(to);
+    };
+
+    // Leaving the project for another page closes it, asking first when that loses changes
+    const leave = (to: Route) => {
+        if (error && project.dirty) setClosing(to);
+        else void finishAndClose(to);
+    };
+
+    // The project back from building, with what was built
+    const reopenProject = async () => {
+        try {
+            const back = await project.finishBuild();
+            if (!back) return;
+            setConverting(false);
+            open(back.scene, back.session, true);
+            setMessage(back.message);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // The project reopens once every conversion it handed over has finished, failed or been
+    // cancelled, checked as the queue changes; once only
+    const reopening = useRef(false);
+    const checkHandover = useRef<() => void>(() => undefined);
+    useEffect(() => {
+        checkHandover.current = () => {
+            if (!handover || reopening.current) return;
+            const state = queue.getState();
+            const items = state.items.filter((item) => handover.ids.includes(item.id));
+            if (state.running || !items.every((item) => ['done', 'failed', 'cancelled'].includes(item.status))) return;
+            reopening.current = true;
+            void reopenProject().finally(() => {
+                reopening.current = false;
+            });
+        };
+    });
+    useEffect(() => queue.subscribe(() => checkHandover.current()), []);
+
+    // The browser's back and forward go to the page in the url: a project leaves as Close does,
+    // asking first when that loses changes. A conversion running, or a dialog up, keeps the page
+    const popping = useRef<(route: Route) => void>(() => undefined);
+    useEffect(() => {
+        popping.current = (route) => {
+            if (closing || discarding) {
+                restoreRoute();
+            } else if (converting) {
+                if (convertState.running) {
+                    setMessage('Pause or cancel the conversion first');
+                    restoreRoute();
+                } else if (handover) {
+                    // back to the project it was converting for, with what finished
+                    void reopenProject();
+                } else {
+                    setConverting(false);
+                    enter(route);
+                }
+            } else if (opened) {
+                if (route.page !== 'experience' || route.id !== openedId || route.convert) leave(route);
+            } else {
+                enter(route);
+            }
+        };
+    });
+    useEffect(() => {
+        const onPop = () => popping.current(parseRoute(location.pathname));
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, []);
+
+    // the page in the url when Studio loads (Convert shows from the start)
+    useEffect(() => {
+        const route = parseRoute(location.pathname);
+        if (route.page === 'experience') showReopen(route.id);
+        else showRoute(route, true);
+        // once, on load
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // --- project actions ---
+
+    // Build hands the project's splats to Convert, which needs the whole machine: the project
+    // closes, and reopens once they're built
+    const onBuild = async () => {
+        try {
+            const started = await project.startBuild(openedId);
+            if (!started) return;
+            closeProject();
+            setConverting(true);
+            if (openedId) showRoute({ page: 'experience', id: openedId, convert: true });
+            void queue.start().catch(fail);
+            setMessage(started.message);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // Discard asks first, naming the files it removes
+    const onDiscard = async () => {
+        try {
+            const files = await project.discardList();
+            if (files) setDiscarding(files);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // the project closes at once; it reopens as it was, or a new one goes to the start page
+    const discard = async () => {
+        const name = opened?.source.name;
+        const restoring = project.discard();
+        closeProject();
+        try {
+            const reopened = await restoring;
+            if (reopened) open(reopened);
+            else enter({ page: 'start' });
+            setMessage(`Discarded the changes to ${name}`);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // the close and discard dialogs cancelled, as by Escape
+    const cancelDialog = useCallback(() => {
+        setClosing(null);
+        setDiscarding(null);
+        restoring.current();
+    }, []);
+    useShortcuts({
+        dialog: !!closing || !!discarding,
+        onCancelDialog: cancelDialog,
+        editing: !playing,
+        editor,
+        undo,
+        redo,
+        setTool
+    });
+
+    // Splat files dropped on the window go to the project, or to Convert, which keeps their
+    // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
+    // says what a drop will do, or why it can't
+    const dropRefusal = converting
+        ? null
+        : !opened
+          ? 'Open a project to add splats to it'
+          : playing
+            ? 'Stop playing to add splats'
+            : project.proxying
+              ? 'Wait for the proxy to be made'
+              : null;
+    const dragging = useFileDrop(
+        dropRefusal,
+        (files) => {
+            if (!converting) {
+                void project.addFiles(files);
+                return;
+            }
+            const { skipped } = queue.add(files);
+            if (skipped.length) setMessage(`Studio can't convert ${skipped.join(', ')}: only ${ACCEPTED} files`);
+        },
+        setMessage
+    );
+
+    // --- editing ---
+
+    // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
+    const index = scene ? indexOf(scene.ids, selection) : -1;
+    const current: Selection = index >= 0 ? selection : { kind: 'scene' };
+    // whether the scene has loaded, followed as the viewer reports it
+    const subscribeLoaded = useCallback(
+        (notify: () => void) => {
+            const handle = viewer?.events.on('loaded:changed', notify);
+            return () => handle?.off();
+        },
+        [viewer]
+    );
+    const loaded = useSyncExternalStore(subscribeLoaded, () => !!viewer?.state.loaded);
+
+    // A scene's first splat gives it a start camera: once loaded, the editor frames it, and the
+    // camera takes that view, on the splat's node. It joins the step that added the splat, so the
+    // document is only briefly without one, and undo takes both back
+    const awaitingStart = !project.migrating && !!doc?.elements?.splat?.length && doc.start?.camera === undefined;
+    // an experience with no splats yet, whose viewer has nothing to load
+    const emptyScene = !!opened && !!doc && !doc.elements?.splat?.length;
+    useEffect(() => {
+        const now = sceneRef.current;
+        if (!awaitingStart || !loaded || !viewer || !editor || !viewer.sceneBounds || !now) return;
+        const node = now.doc.elements!.splat![0].node;
+        const added = addCamera(now, node, getViewPose(viewer, node)).scene;
+        const cameras = [...added.doc.elements!.camera!];
+        cameras[cameras.length - 1] = { ...cameras[cameras.length - 1], name: 'Start' };
+        amend({ ...added, doc: { ...added.doc, elements: { ...added.doc.elements, camera: cameras } } });
+    }, [awaitingStart, loaded, viewer, editor, amend]);
+
+    // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds
+    const { migrating, completeMigration } = project;
+    useEffect(() => {
+        if (migrating && loaded && viewer?.sceneBounds) completeMigration(viewer.sceneBounds);
+    }, [migrating, loaded, viewer, completeMigration]);
+
+    // what the viewport's gizmos are on: a node or a camera
+    const targetKind =
+        current.kind === 'node' ? 'node' : current.kind === 'element' && current.type === 'camera' ? 'camera' : null;
+    const target = useMemo<EditorTarget | null>(
+        () => (targetKind ? { kind: targetKind, index } : null),
+        [targetKind, index]
+    );
+
+    // a camera or node clicked in the viewport, or nothing (the scene)
+    const onViewportSelect = useCallback(
+        (picked: EditorTarget | null) => {
+            if (!picked) {
+                setSelection({ kind: 'scene' });
+                return;
+            }
+            const id =
+                picked.kind === 'camera' ? scene?.ids.elements.camera?.[picked.index] : scene?.ids.nodes[picked.index];
+            if (!id) return;
+            setSelection(picked.kind === 'camera' ? { kind: 'element', type: 'camera', id } : { kind: 'node', id });
+        },
+        [scene]
+    );
+
+    // a move or turn in the viewport, as one edit
+    const onViewportCommit = useCallback(
+        (change: ViewportEdit) => {
+            if (!doc) return;
+            if (change.kind === 'node') {
+                edit(['nodes', change.index, 'transform'], change.transform);
+            } else {
+                const camera = doc.elements?.camera?.[change.index];
+                if (camera) edit(['elements', 'camera', change.index], { ...camera, ...change.pose });
+            }
+        },
+        [doc, edit]
+    );
+
+    const onViewer = useCallback((next: ViewerHandle | null, nextEditor: Editor | null) => {
+        setViewer(next);
+        setEditor(nextEditor);
+    }, []);
+
+    // the selected node or element, removed, as from the Edit menu
+    const deleteSelected = () => {
+        if (!scene) return;
+        if (current.kind === 'node') apply(deleteNode(scene, index), { kind: 'scene' });
+        else if (current.kind === 'element') apply(deleteElement(scene, current.type, index), { kind: 'scene' });
+    };
+
+    // the menus: what to do with projects, and with the document
+    const menus = (
+        <>
+            <Menu
+                label="File"
+                items={[
+                    { text: 'New…', icon: 'new', disabled: !!opened || converting, onSelect: () => void onNew() },
+                    {
+                        text: 'Open…',
+                        icon: 'open',
+                        disabled: !!opened || converting,
+                        onSelect: () => void onOpenFolder()
+                    },
+                    {
+                        text: 'Import…',
+                        icon: 'import',
+                        disabled: !!opened || converting,
+                        title: "A published scene's folder, as a new project",
+                        onSelect: () => void onImport()
+                    },
+                    null,
+                    {
+                        text: 'Close',
+                        icon: 'close',
+                        disabled: !opened,
+                        title: 'Close, and go back to the start screen',
+                        onSelect: () => leave({ page: 'start' })
+                    },
+                    {
+                        text: 'Discard…',
+                        icon: 'reset',
+                        disabled: !project.session,
+                        title: opened ? `Put ${opened.source.name} back as it was when you opened it` : undefined,
+                        onSelect: () => void onDiscard()
+                    }
+                ]}
+            />
+            <Menu
+                label="Edit"
+                items={[
+                    { text: 'Undo', icon: 'edit-undo', shortcut: '⌘Z', disabled: !store.canUndo, onSelect: undo },
+                    { text: 'Redo', icon: 'edit-redo', shortcut: '⇧⌘Z', disabled: !store.canRedo, onSelect: redo },
+                    null,
+                    {
+                        text: 'Delete',
+                        icon: 'delete',
+                        disabled: current.kind === 'scene',
+                        title: 'Delete the selected node or element',
+                        onSelect: deleteSelected
+                    }
+                ]}
+            />
+        </>
+    );
+
+    const editing = !!opened && !!scene && !playing;
+
+    return (
+        <ClipboardBatch.Provider value={store.group}>
+            <div className="studio">
+                <Tooltips />
+                {dragging && (
+                    <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
+                        {dropRefusal ?? (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to import splats')}
+                    </div>
+                )}
+                {playing && opened ? (
+                    // playing takes the whole window: only the way back to editing stays
+                    <div className="play-bar">
+                        <span className="play-bar-dot" />
+                        <span className="play-bar-name">{`Playing ${opened.source.name}`}</span>
+                        <Button
+                            small
+                            className="play"
+                            title="Stop, and go back to editing"
+                            onClick={() => setPlaying(false)}
+                        >
+                            Stop
+                        </Button>
+                    </div>
+                ) : (
+                    <MenuBar
+                        className="menu-bar"
+                        label="Studio"
+                        home={
+                            <>
+                                <Icon name="logo" />
+                                SuperSplat Studio
+                            </>
+                        }
+                        menus={menus}
+                    >
+                        {converting && (
+                            <span className="project">
+                                <span className="kit-menu-divider" />
+                                <span className="scene-name">Convert</span>
+                                <Button
+                                    small
+                                    disabled={convertState.running}
+                                    title={
+                                        convertState.running
+                                            ? 'Pause or cancel the conversion first'
+                                            : handover
+                                              ? `Reopen ${handover.name} with what has finished`
+                                              : 'Back to the start screen'
+                                    }
+                                    onClick={() => {
+                                        if (handover) {
+                                            void reopenProject();
+                                        } else {
+                                            setConverting(false);
+                                            enter({ page: 'start' });
+                                        }
+                                    }}
+                                >
+                                    {handover ? `Back to ${handover.name}` : 'Back'}
+                                </Button>
+                            </span>
+                        )}
+                        {opened && (
+                            <span className="project">
+                                <span className="kit-menu-divider" />
+                                <span className="scene-name">{opened.source.name}</span>
+                            </span>
+                        )}
+                    </MenuBar>
+                )}
+
+                {closing && opened && (
+                    <CloseDialog
+                        name={opened.source.name}
+                        error={error}
+                        onCancel={cancelDialog}
+                        onClose={() => void finishAndClose(closing)}
+                    />
+                )}
+
+                {importing && (
+                    <ImportDialog
+                        name={importing.name}
+                        onCancel={() => setImporting(null)}
+                        onChoose={() => void onImportInto()}
+                    />
+                )}
+
+                {discarding && opened && (
+                    <DiscardDialog
+                        name={opened.source.name}
+                        isNew={project.session?.original === null}
+                        files={discarding}
+                        onCancel={cancelDialog}
+                        onDiscard={() => void discard()}
+                    />
+                )}
+
+                {message && (
+                    <div className="message">
+                        {message}
+                        <Button small onClick={() => setMessage(null)}>
+                            Dismiss
+                        </Button>
+                    </div>
+                )}
+
+                <main className="workspace">
+                    {editing && (
+                        <Outliner
+                            doc={scene.doc}
+                            ids={scene.ids}
+                            selection={current}
+                            onSelect={setSelection}
+                            onAddNode={(parent) => {
+                                const added = addNode(scene, parent);
+                                apply(added.scene, { kind: 'node', id: added.id });
+                            }}
+                            onAddSplat={() => void project.pickAndAdd()}
+                            onAddCamera={
+                                loaded && viewer
+                                    ? (node) => {
+                                          const added = addCamera(scene, node, getViewPose(viewer, node));
+                                          apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                                      }
+                                    : undefined
+                            }
+                            onRename={(renamed, name) => {
+                                const i = indexOf(scene.ids, renamed);
+                                if (i < 0) return;
+                                if (renamed.kind === 'node') edit(['nodes', i, 'name'], name);
+                                else if (renamed.kind === 'element') edit(['elements', renamed.type, i, 'name'], name);
+                            }}
+                            onDelete={(deleted) => {
+                                const i = indexOf(scene.ids, deleted);
+                                if (i < 0) return;
+                                if (deleted.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
+                                else if (deleted.kind === 'element')
+                                    apply(deleteElement(scene, deleted.type, i), { kind: 'scene' });
+                            }}
+                            onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
+                            onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
+                        />
+                    )}
+
+                    <div className={emptyScene ? 'stage empty' : 'stage'}>
+                        {converting ? (
+                            <ConvertScreen onError={setMessage} returnTo={handover?.name ?? null} />
+                        ) : opened && doc ? (
+                            <ViewerView
+                                source={opened.source}
+                                initial={project.shownInitial ?? opened.document}
+                                document={project.shown ?? doc}
+                                playing={playing}
+                                target={target}
+                                tool={tool}
+                                onSelect={onViewportSelect}
+                                onCommit={onViewportCommit}
+                                onViewer={onViewer}
+                            />
+                        ) : reopenTarget ? (
+                            <ReopenPage
+                                folder={reopenTarget}
+                                onReopen={() => onOpenRecent(reopenTarget)}
+                                onStart={() => enter({ page: 'start' })}
+                            />
+                        ) : (
+                            <StartPage
+                                recent={recent}
+                                onNew={onNew}
+                                onOpen={onOpenFolder}
+                                onImport={onImport}
+                                onOpenRecent={onOpenRecent}
+                                onForgetRecent={onForgetRecent}
+                                onConvert={() => {
+                                    setMessage(null);
+                                    enter({ page: 'convert' });
+                                }}
+                                onResumeConversion={onResumeConversion}
+                            />
+                        )}
+                        {emptyScene && !playing && (
+                            <div className="empty-hint">
+                                This experience has no splats yet. Add one with Add splat in the Scene Manager, or drop
+                                a file here.
+                            </div>
+                        )}
+                        {editing && (
+                            <EditToolbar
+                                canUndo={store.canUndo}
+                                canRedo={store.canRedo}
+                                onUndo={undo}
+                                onRedo={redo}
+                                tool={tool}
+                                onTool={setTool}
+                                canPlay={loaded}
+                                onPlay={() => setPlaying(true)}
+                            />
+                        )}
+                    </div>
+
+                    {editing && (
+                        <aside className="inspector">
+                            <Inspector
+                                scene={scene}
+                                selection={current}
+                                index={index}
+                                tab={tab}
+                                edit={edit}
+                                apply={apply}
+                                viewer={viewer}
+                                editor={editor}
+                                loaded={loaded}
+                                studio={project.studio}
+                                checks={project.checks}
+                                onCompression={(id, compression) => project.updateRecord(id, { compression })}
+                            />
+                        </aside>
+                    )}
+                    {editing && (
+                        <Toolbar vertical tooltipSide="left" label="Panels" className="right-toolbar">
+                            {SCENE_PANELS.map((p) => (
+                                <ToolbarPanelButton
+                                    key={p.id}
+                                    icon={p.icon}
+                                    label={p.label}
+                                    active={current.kind === 'scene' && tab === p.id}
+                                    onClick={() => {
+                                        setSelection({ kind: 'scene' });
+                                        setTab(p.id);
+                                    }}
+                                />
+                            ))}
+                        </Toolbar>
+                    )}
+                </main>
+
+                {editing && (
+                    <ProjectStatus
+                        proxying={project.proxying}
+                        awaitingStart={awaitingStart || project.migrating}
+                        error={error}
+                        dirty={project.dirty}
+                        sources={project.usedSources}
+                        unbuilt={project.unbuilt}
+                        onBuild={() => void onBuild()}
+                    />
+                )}
+            </div>
+        </ClipboardBatch.Provider>
+    );
+};
+
+export { App };

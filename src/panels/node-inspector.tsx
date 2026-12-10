@@ -1,9 +1,7 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import { Box, Move3d, Plus, Trash2, Video } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { NumberField, Row, Section, TextField, Vec3Field } from '../ui/fields';
-import { Button } from '../ui-kit';
+import { ActionRow, Button, NumericInput, PanelSection, PropertyRow, TextRow, VectorRow } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -28,25 +26,25 @@ const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, ca
 
     return (
         <>
-            <Section title={node.name ?? `Node ${index}`} icon={<Box />}>
-                <TextField
+            <PanelSection title={node.name ?? `Node ${index}`} icon="group">
+                <TextRow
                     label="Name"
                     value={node.name ?? ''}
                     placeholder={`Node ${index}`}
                     onChange={(v) => edit(np('name'), v || undefined)}
                 />
-            </Section>
+            </PanelSection>
 
-            <Section title="Transform" icon={<Move3d />}>
-                <Vec3Field label="Position" value={position} onChange={(v) => edit(np('transform', 'position'), v)} />
-                <Vec3Field
+            <PanelSection title="Transform" icon="transform">
+                <VectorRow label="Position" value={position} onChange={(v) => edit(np('transform', 'position'), v)} />
+                <VectorRow
                     label="Rotation (°)"
                     value={rotation}
                     step={1}
                     onChange={(v) => edit(np('transform', 'rotation'), v)}
                 />
-                <Row label="Scale">
-                    <NumberField
+                <PropertyRow label="Scale">
+                    <NumericInput
                         label="Scale"
                         value={scale}
                         min={0.001}
@@ -54,31 +52,29 @@ const NodeInspector = ({ doc, index, edit, onAddChild, onAddCamera, onDelete, ca
                             if (v > 0) edit(np('transform', 'scale'), v);
                         }}
                     />
-                </Row>
-            </Section>
+                </PropertyRow>
+            </PanelSection>
 
-            <Section title="Add" icon={<Plus />}>
-                <Row label="">
-                    <Button onClick={onAddChild}>
-                        <Box />
+            <PanelSection title="Add" icon="plus">
+                <ActionRow>
+                    <Button icon="group" onClick={onAddChild}>
                         Child node
                     </Button>
                     <Button
+                        icon="camera-panel"
                         disabled={!canAddCamera}
                         title="A camera on this node, at the current view"
                         onClick={onAddCamera}
                     >
-                        <Video />
                         Camera from view
                     </Button>
-                </Row>
-                <Row label="">
-                    <Button variant="destructive" onClick={onDelete}>
-                        <Trash2 />
+                </ActionRow>
+                <ActionRow>
+                    <Button icon="delete" variant="destructive" onClick={onDelete}>
                         Delete node
                     </Button>
-                </Row>
-            </Section>
+                </ActionRow>
+            </PanelSection>
         </>
     );
 };

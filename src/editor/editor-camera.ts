@@ -148,7 +148,13 @@ class EditorCamera {
      * @param distance - How far the eye ends up from it; kept when omitted.
      */
     focus(target: Vec3, distance = this.distance) {
-        this.glide = { from: this.target.clone(), to: target.clone(), fromDistance: this.distance, toDistance: distance, t: 0 };
+        this.glide = {
+            from: this.target.clone(),
+            to: target.clone(),
+            fromDistance: this.distance,
+            toDistance: distance,
+            t: 0
+        };
     }
 
     /**

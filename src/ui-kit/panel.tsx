@@ -162,7 +162,7 @@ const PanelSection = ({
                     {actions}
                     {switchable && (
                         // the switch acts alone: it stops its own clicks, and the header ignores keys aimed at it
-                        <span className="flex px-1.5">
+                        <span className="kit-panel-section-switch">
                             <Toggle
                                 value={enabled}
                                 label={`${typeof title === 'string' ? title : 'Section'} enabled`}

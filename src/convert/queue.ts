@@ -207,8 +207,12 @@ class ConvertQueue {
         for (const item of added) {
             readInfo(item.file).then(
                 (info) =>
-                    this.update(item.id, chosen.has(item.id) ? { info } : { info, kind: defaultKind(item.file.name, info) }),
-                (err: Error) => this.update(item.id, { status: 'failed', error: `Studio can't read it: ${err.message}` })
+                    this.update(
+                        item.id,
+                        chosen.has(item.id) ? { info } : { info, kind: defaultKind(item.file.name, info) }
+                    ),
+                (err: Error) =>
+                    this.update(item.id, { status: 'failed', error: `Studio can't read it: ${err.message}` })
             );
         }
         return { ids: added.map((item) => item.id), skipped };
@@ -378,7 +382,12 @@ class ConvertQueue {
         const name = await freeSogName(fs, stemOf(item.file.name));
         this.update(id, { activity: 'Compressing to SOG', result: { name, path: `${name}.sog`, bytes: 0, ms: 0 } });
         const outcome = await runInWorker(
-            { type: 'run', workingDir: folder, tempDirName: `supersplat-temp-${name}`, stage: { kind: 'sog', input: item.file, name } },
+            {
+                type: 'run',
+                workingDir: folder,
+                tempDirName: `supersplat-temp-${name}`,
+                stage: { kind: 'sog', input: item.file, name }
+            },
             { signal, createWorker: createStageWorker, onProgress: () => undefined }
         );
         await fs.remove(`supersplat-temp-${name}`);
@@ -404,7 +413,13 @@ class ConvertQueue {
             const view = buildRunView({
                 job,
                 estimatedCount: count,
-                active: active ? { stage: active.stage, progress: active.progress, elapsedMs: performance.now() - active.startedAt } : null,
+                active: active
+                    ? {
+                          stage: active.stage,
+                          progress: active.progress,
+                          elapsedMs: performance.now() - active.startedAt
+                      }
+                    : null,
                 running: true
             });
             this.update(id, {
@@ -498,4 +513,4 @@ const discardConversion = async (saved: SavedJob) => {
 const queue = new ConvertQueue();
 
 export type { ConvertItem, ConvertKind, QueueState };
-export { ACCEPTED, defaultKind, discardConversion, kindsFor, queue, readInfo, unfinishedConversions };
+export { ACCEPTED, discardConversion, kindsFor, queue, unfinishedConversions };

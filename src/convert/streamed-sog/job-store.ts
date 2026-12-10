@@ -10,7 +10,7 @@
 
 import type { DirectoryFileSystem } from '../directory-file-system';
 
-import { JOB_FILENAME, TEMP_DIR_PREFIX, levelCounts, levelFilename, nextStage, parseJob, tempDirName } from './plan';
+import { JOB_FILENAME, levelCounts, levelFilename, parseJob, tempDirName } from './plan';
 import type { Job } from './plan';
 
 const PLY_HEADER_PEEK_BYTES = 64 * 1024;
@@ -131,26 +131,4 @@ export const chooseJobName = async (workingFs: DirectoryFileSystem, inputName: s
             return name;
         }
     }
-};
-
-/**
- * Unfinished jobs in a working folder: temp folders holding a readable job.json
- * with a stage left to run. (A finished job's folder remains when it kept its work files.)
- */
-export const findJobs = async (workingFs: DirectoryFileSystem): Promise<Job[]> => {
-    const jobs: Job[] = [];
-    for (const name of await workingFs.list()) {
-        if (!name.startsWith(TEMP_DIR_PREFIX)) {
-            continue;
-        }
-        try {
-            const job = await readJob(await workingFs.subdirectory(name));
-            if (job && tempDirName(job.name) === name && nextStage(job)) {
-                jobs.push(job);
-            }
-        } catch {
-            // not a folder, or not a job of ours
-        }
-    }
-    return jobs;
 };

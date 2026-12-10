@@ -100,6 +100,12 @@
         user-select: none;
     }
 
+    /* the header's on/off switch */
+    .kit-panel-section-switch {
+        display: flex;
+        padding: 0 var(--kit-gap);
+    }
+
     .kit-panel-section-chevron {
         display: flex;
         margin: 0 6px;
@@ -174,6 +180,13 @@
 
     .kit-property-row.disabled {
         cursor: default;
+    }
+
+    /* actions with no label, such as buttons: they span the row and wrap */
+    .kit-property-row.actions {
+        flex-wrap: wrap;
+        gap: var(--kit-gap);
+        padding-block: 4px;
     }
 
     /* --- inputs: 24px fields in the value font --- */
@@ -385,6 +398,10 @@
         user-select: none;
     }
 
+    .kit-select-check {
+        display: flex;
+    }
+
     .kit-select-item[data-highlighted] {
         background: var(--kit-bg-darkest);
         color: var(--kit-text-primary);
@@ -494,8 +511,10 @@
     }
 
     .kit-color-value {
+        flex: 1;
         color: var(--kit-text-dark);
         font-family: var(--kit-font-mono);
+        text-align: right;
     }
 
     /* --- buttons --- */
@@ -782,7 +801,7 @@
             transform 0.1s ease-out;
     }
 
-    /* an element icon that isn't drawn on the 38px canvas (a lucide glyph) */
+    /* an icon given as an element of its own, not drawn on the 38px canvas */
     .kit-toolbar-button > svg,
     .kit-toolbar-tool > svg,
     .kit-toolbar-panel > svg {

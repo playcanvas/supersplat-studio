@@ -5,12 +5,10 @@
 // - build/: settings.json and the compressed splats, the experience as it is published.
 // Sources stay where they are: this browser keeps their handles, and studio.json what they were.
 
-import { defaultSettings, importSettings } from '@playcanvas/supersplat-viewer/settings';
-import type { ExperienceSettingsV3, GsplatFormat } from '@playcanvas/supersplat-viewer/settings';
+import { defaultSettings, importSettings, validateSettings } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, GsplatFormat, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
 
 import { listFiles, readText, serveFolder, writeText } from './folder';
-import { opened } from './load';
-import type { OpenScene } from './load';
 import { recall, remember } from './recent';
 
 const STUDIO = 'studio.json';
@@ -52,6 +50,35 @@ type StudioFile = {
     sources: SourceRecord[];
 };
 
+/**
+ * Where an open project's files are: its folder, and the build folder, which holds settings.json
+ * and is the document's base, served to the viewer at `base`.
+ */
+type ProjectSource = {
+    name: string;
+    root: FileSystemDirectoryHandle;
+    handle: FileSystemDirectoryHandle;
+    base: string;
+};
+
+/** An open project: its v3 document and studio.json, and where its files are. */
+type OpenScene = {
+    source: ProjectSource;
+    document: ExperienceSettingsV3;
+    studio: StudioFile;
+    /** Not yet written: a new experience. */
+    unsaved?: boolean;
+    /** build/settings.json as it was when opened, or null when it had none (a new experience). */
+    original?: string | null;
+    /** The files Studio has put in the build folder since the project opened. */
+    created?: string[];
+    /**
+     * An imported v1 or v2 scene, migrated again once the splat's bounds are known: the document
+     * as viewer 1.44.0 showed it. Nothing is written until then.
+     */
+    migrate?: (bounds: SceneBounds) => ExperienceSettingsV3;
+};
+
 const STREAMED_ABOVE = 1_000_000;
 
 const sameStat = (a: Stat, b: Stat) => a.size === b.size && a.lastModified === b.lastModified;
@@ -82,6 +109,7 @@ const serveProject = async (root: FileSystemDirectoryHandle) => {
     return { build, base: new URL(`${BUILD}/`, base).href };
 };
 
+// the viewer's defaults, with no nodes, cameras or splats
 const emptyDocument = () => {
     const document = importSettings({ ...defaultSettings(), cameras: [] });
     document.nodes = [];
@@ -100,14 +128,31 @@ const createProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene
     await writeStudio(root, studio);
     const { build, base } = await serveProject(root);
     return {
-        source: { kind: 'folder', name: root.name, handle: build, root, base },
+        source: { name: root.name, handle: build, root, base },
         document: emptyDocument(),
-        loadedVersion: 3,
         unsaved: true,
         original: null,
         created: [],
         studio
     };
+};
+
+// build/settings.json, which Studio writes only once it's valid v3; anything else is refused
+const parseDocument = (root: FileSystemDirectoryHandle, text: string) => {
+    const where = `${root.name}/${BUILD}/settings.json`;
+    let json: unknown;
+    try {
+        json = JSON.parse(text);
+    } catch (err) {
+        throw new Error(`${where} isn't JSON: ${(err as Error).message}`);
+    }
+    if ((json as { version?: unknown } | null)?.version !== 3) throw new Error(`${where} isn't v3 settings`);
+    try {
+        validateSettings(json, { strict: true });
+    } catch (err) {
+        throw new Error(`${where} isn't valid: ${(err as Error).message}`);
+    }
+    return json as ExperienceSettingsV3;
 };
 
 /**
@@ -122,20 +167,12 @@ const openProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> 
     }
     const studio = await readStudio(root);
     const { build, base } = await serveProject(root);
-    const source = { kind: 'folder' as const, name: root.name, handle: build, root, base };
+    const source = { name: root.name, handle: build, root, base };
     if (!(await listFiles(build)).includes('settings.json')) {
-        return {
-            source,
-            document: emptyDocument(),
-            loadedVersion: 3,
-            unsaved: true,
-            original: null,
-            created: [],
-            studio
-        };
+        return { source, document: emptyDocument(), studio, unsaved: true, original: null, created: [] };
     }
     const text = await readText(build, 'settings.json');
-    return { ...opened(source, JSON.parse(text), {}), original: text, studio };
+    return { source, document: parseDocument(root, text), studio, original: text, created: [] };
 };
 
 /**
@@ -143,12 +180,12 @@ const openProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> 
  * proxy. The same document when there are none.
  *
  * @param doc - The document.
- * @param studio - Its project, or null.
+ * @param studio - Its project.
  * @returns The document to show.
  */
-const withProxies = (doc: ExperienceSettingsV3, studio: StudioFile | null | undefined): ExperienceSettingsV3 => {
+const withProxies = (doc: ExperienceSettingsV3, studio: StudioFile): ExperienceSettingsV3 => {
     const gsplat = doc.assets.gsplat;
-    if (!studio || !gsplat?.length) return doc;
+    if (!gsplat?.length) return doc;
     let changed = false;
     const shown = gsplat.map((asset) => {
         const record = studio.sources.find((r) => r.url === asset.url);
@@ -268,7 +305,7 @@ const checkSource = async (studio: StudioFile, record: SourceRecord, ask: boolea
     }
 };
 
-export type { Compression, SourceCheck, SourceRecord, Stat, StudioFile };
+export type { Compression, OpenScene, ProjectSource, SourceCheck, SourceRecord, Stat, StudioFile };
 export {
     checkSource,
     createProject,

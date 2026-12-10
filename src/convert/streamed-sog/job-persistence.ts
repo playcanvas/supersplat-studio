@@ -38,12 +38,6 @@ export type JobPersistence = {
     remove(id: string): Promise<void>;
 };
 
-/** The job this tab has open. */
-export type TabJob = {
-    get(): string | null;
-    set(id: string | null): void;
-};
-
 const DB_NAME = 'supersplat-streamed-sog';
 const STORE = 'jobs';
 
@@ -54,13 +48,9 @@ const request = <T>(req: IDBRequest<T>): Promise<T> =>
     });
 
 const openDb = (): Promise<IDBDatabase> => {
-    // version 1 kept a single record; its job is still found through its folder's job.json
     const open = indexedDB.open(DB_NAME, 2);
     open.onupgradeneeded = () => {
-        if (open.result.objectStoreNames.contains(STORE)) {
-            open.result.deleteObjectStore(STORE);
-        }
-        open.result.createObjectStore(STORE);
+        if (!open.result.objectStoreNames.contains(STORE)) open.result.createObjectStore(STORE);
     };
     return request(open);
 };
@@ -82,11 +72,4 @@ export const indexedDbJobPersistence: JobPersistence = {
     remove: async (id) => {
         await withStore('readwrite', (store) => store.delete(id));
     }
-};
-
-const TAB_JOB_KEY = 'supersplat-streamed-sog-job';
-
-export const sessionTabJob: TabJob = {
-    get: () => sessionStorage.getItem(TAB_JOB_KEY),
-    set: (id) => (id === null ? sessionStorage.removeItem(TAB_JOB_KEY) : sessionStorage.setItem(TAB_JOB_KEY, id))
 };

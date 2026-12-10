@@ -26,7 +26,6 @@ type State = {
 
 type Action =
     | { type: 'reset'; doc: ExperienceSettingsV3 | null }
-    | { type: 'replace'; doc: ExperienceSettingsV3 }
     | { type: 'edit'; path: Path; value: unknown; time: number }
     | { type: 'apply'; scene: Scene }
     | { type: 'amend'; scene: Scene }
@@ -53,17 +52,6 @@ const reducer = (state: State, action: Action): State => {
                 lastPath: null,
                 lastTime: 0
             };
-        case 'replace': {
-            // the document completed after load: not an undoable step, and nothing before it is.
-            // Tables that kept their length keep their ids, so the selection holds
-            const ids = makeIds(action.doc);
-            const old = state.scene?.ids;
-            if (old && old.nodes.length === ids.nodes.length) ids.nodes = old.nodes;
-            for (const [type, list] of Object.entries(ids.elements)) {
-                if (old?.elements[type]?.length === list.length) ids.elements[type] = old.elements[type];
-            }
-            return { ...state, scene: { doc: action.doc, ids }, past: [], future: [] };
-        }
         case 'edit': {
             if (!state.scene) return state;
             const scene = { ...state.scene, doc: setIn(state.scene.doc, action.path, action.value) };
@@ -122,7 +110,6 @@ const reducer = (state: State, action: Action): State => {
 const useDocumentStore = () => {
     const [state, dispatch] = useReducer(reducer, { scene: null, past: [], future: [], lastPath: null, lastTime: 0 });
     const reset = useCallback((doc: ExperienceSettingsV3 | null) => dispatch({ type: 'reset', doc }), []);
-    const replace = useCallback((doc: ExperienceSettingsV3) => dispatch({ type: 'replace', doc }), []);
     const edit = useCallback(
         (path: Path, value: unknown) => dispatch({ type: 'edit', path, value, time: performance.now() }),
         []
@@ -142,7 +129,6 @@ const useDocumentStore = () => {
             canUndo: state.past.length > 0,
             canRedo: state.future.length > 0,
             reset,
-            replace,
             edit,
             apply,
             amend,
@@ -150,7 +136,7 @@ const useDocumentStore = () => {
             undo,
             redo
         }),
-        [state, reset, replace, edit, apply, amend, group, undo, redo]
+        [state, reset, edit, apply, amend, group, undo, redo]
     );
 };
 

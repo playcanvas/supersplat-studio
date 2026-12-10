@@ -1,4 +1,4 @@
-// Development only: run conversions from the browser tests, before the convert screen exists.
+// Development only: run conversions from the browser checks directly, without the Convert page.
 // Each resolves with how long it took and what it wrote.
 
 import { DirectoryFileSystem } from './directory-file-system';
@@ -24,7 +24,12 @@ const streamed = async (input: File, folder: FileSystemDirectoryHandle, pauseAft
     const stages: StageTiming[] = [];
     const onEvent = (event: Parameters<NonNullable<Parameters<typeof runJob>[0]['onEvent']>>[0]) => {
         if (event.type === 'stage-done') {
-            stages.push({ stage: stageKey(event.stage), ms: event.result.durationMs, count: event.result.count, bytes: event.result.bytes });
+            stages.push({
+                stage: stageKey(event.stage),
+                ms: event.result.durationMs,
+                count: event.result.count,
+                bytes: event.result.bytes
+            });
         }
     };
     const started = performance.now();

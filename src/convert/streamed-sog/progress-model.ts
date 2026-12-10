@@ -1,7 +1,6 @@
 /**
  * View model for the streamed-SOG page: the four steps, the LOD ladder, the
- * active stage's sub-steps, overall progress and time left, plus the up-front
- * estimates shown before a job starts. Pure: built from the job record, the
+ * active stage's sub-steps, overall progress and time left. Pure: built from the job record, the
  * input's header count, and the live stage's log events.
  */
 
@@ -16,11 +15,6 @@ import type { Job, Stage } from './plan';
 const PREPARE_S_PER_M = 0.8;
 const DECIMATE_S_PER_M = 4.7;
 const WRITE_S_PER_M = 2.5;
-
-// Memory and disk estimates from the same spike: 107 B per source gaussian
-// at peak in Chrome, ~25 B of output per source gaussian at SH0.
-const PEAK_BYTES_PER_GAUSSIAN = 110;
-const BASE_MEMORY_BYTES = 1.5e9;
 
 export const DECIMATE_SUB_STEPS = ['Read positions', 'Partition', 'Plan merges', 'Merge and write'] as const;
 const DECIMATE_SUB_STEP_WEIGHTS = [1, 2, 85, 12];
@@ -350,52 +344,5 @@ export const buildRunView = ({ job, estimatedCount, active, running }: RunInput)
         fraction,
         etaMs,
         activeStage: active ? describeStage(active.stage) : null
-    };
-};
-
-// ---- the setup screen -------------------------------------------------------
-
-export type JobEstimate = {
-    /** Levels in the output, LOD 0 included. */
-    levels: number;
-    /** Free disk the working folder needs (work files plus output). */
-    diskBytes: number;
-    /** Peak memory across the browser's processes. */
-    memoryBytes: number;
-    /** Approximate output size. */
-    outputBytes: number;
-    /** Memory or speed caveat for this input format, if any. */
-    warning: string | null;
-};
-
-const shCoefficientsPerChannel = (bands: number) => (bands + 1) ** 2 - 1;
-
-export const estimateJob = ({
-    format,
-    count,
-    shBands
-}: {
-    format: string;
-    count: number;
-    shBands: number;
-}): JobEstimate => {
-    // lod0.ply stores 14 floats plus the SH rest coefficients per gaussian, and
-    // the halving levels add up to about the same again
-    const plyBytes = count * (14 + 3 * shCoefficientsPerChannel(shBands)) * 4;
-    const outputBytes = count * (shBands > 0 ? 30 : 25);
-    const warning =
-        format === 'ksplat'
-            ? 'KSPLAT files are decoded whole, so preparing them needs about as much memory as the scene as a PLY.'
-            : format === 'spz'
-              ? 'SPZ files are decompressed into memory while they are prepared, which needs extra memory.'
-              : format === 'lod' || format === 'lcc' || format === 'lcc2'
-                ? 'This format already has detail levels; they are rebuilt from the finest one. Reading it is slower than a PLY.'
-                : null;
-    return {
-        levels: lodLevelCount(count) + 1,
-        diskBytes: (2 * plyBytes + outputBytes) * 1.1,
-        memoryBytes: count * PEAK_BYTES_PER_GAUSSIAN + BASE_MEMORY_BYTES,
-        outputBytes,
-        warning
     };
 };

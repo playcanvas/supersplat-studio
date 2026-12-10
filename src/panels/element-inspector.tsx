@@ -1,12 +1,10 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import { Trash2 } from 'lucide-react';
 
 import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
-import { Row, Section, Select, TextField } from '../ui/fields';
-import { Button } from '../ui-kit';
+import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -62,8 +60,8 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
     const asset = type === 'splat' && element.gsplat !== undefined ? doc.assets.gsplat?.[element.gsplat] : undefined;
 
     return (
-        <Section title={title}>
-            <TextField
+        <PanelSection title={title}>
+            <TextRow
                 label="Name"
                 value={element.name ?? ''}
                 placeholder={`${TITLES[type] ?? type} ${index}`}
@@ -71,12 +69,12 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
             />
             {source && (
                 <>
-                    <Row label="Source">
+                    <PropertyRow label="Source">
                         <span className="truncate text-kit-secondary" data-tooltip={source.record.name}>
                             {source.record.name} ({formatCount(source.record.count)} gaussians)
                         </span>
-                    </Row>
-                    <Select
+                    </PropertyRow>
+                    <SelectRow
                         label="Compression"
                         value={source.record.compression.format}
                         options={COMPRESSION}
@@ -86,21 +84,20 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
                 </>
             )}
             {asset && !source && (
-                <Row label="File">
+                <PropertyRow label="File">
                     <span className="truncate text-kit-secondary">
                         {asset.url} ({asset.format})
                     </span>
-                </Row>
+                </PropertyRow>
             )}
             {type !== 'splat' && <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>}
             {/* one the start or an animation uses is refused, with the reason */}
-            <Row label="">
-                <Button variant="destructive" onClick={onDelete}>
-                    <Trash2 />
+            <ActionRow>
+                <Button icon="delete" variant="destructive" onClick={onDelete}>
                     Delete
                 </Button>
-            </Row>
-        </Section>
+            </ActionRow>
+        </PanelSection>
     );
 };
 

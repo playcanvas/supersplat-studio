@@ -5,30 +5,10 @@
  * Read side: reads are served from File.slice(), so only the requested byte
  * ranges are pulled into memory — header-only operations (e.g. readFileInfo)
  * never read the file body.
- *
- * Write side: a FileSystemFileHandle (from showSaveFilePicker) backs a
- * splat-transform Writer, so output streams to disk instead of accumulating
- * in memory. The File System Access API only commits the file on close(),
- * so an aborted write never leaves a truncated file behind.
  */
 
 import { ReadStream } from '@playcanvas/splat-transform';
-import type { FileSystem, ProgressCallback, ReadFileSystem, ReadSource, Writer } from '@playcanvas/splat-transform';
-
-// window.showSaveFilePicker is WICG File System Access — shipped in
-// Chromium but not yet in TypeScript's lib.dom.
-type SaveFilePickerOptions = {
-    suggestedName?: string;
-    types?: { description?: string; accept: Record<string, string[]> }[];
-};
-
-declare global {
-    // global augmentation requires declaration merging, which only interfaces support
-     
-    interface Window {
-        showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
-    }
-}
+import type { ProgressCallback, ReadFileSystem, ReadSource } from '@playcanvas/splat-transform';
 
 // Reads go through a BYOB reader into pooled scratch buffers rather than
 // File.slice().arrayBuffer(), which allocates a fresh ArrayBuffer per read.
@@ -169,97 +149,4 @@ export class BrowserFileSystem implements ReadFileSystem {
 
         return new BrowserFileReadSource(this.file, progress);
     }
-}
-
-class FileHandleWriter implements Writer {
-    bytesWritten = 0;
-    private done = false;
-
-    constructor(private readonly stream: FileSystemWritableFileStream) {}
-
-    async write(data: Uint8Array): Promise<void> {
-        // splat-transform hands out Uint8Array<ArrayBufferLike>; the stream API
-        // wants a plain ArrayBuffer view (the data never comes from a SAB)
-        await this.stream.write(data as Uint8Array<ArrayBuffer>);
-        this.bytesWritten += data.length;
-    }
-
-    async close(): Promise<void> {
-        if (!this.done) {
-            this.done = true;
-            await this.stream.close();
-        }
-    }
-
-    async abort(): Promise<void> {
-        if (!this.done) {
-            this.done = true;
-            await this.stream.abort();
-        }
-    }
-}
-
-/**
- * Write-side FileSystem over a single user-picked file handle. The convert
- * page's output formats each produce exactly one file (.ply, .sog bundle,
- * .html bundle, .csv — voxel output is routed through a ZipFileSystem), so a
- * second createWriter call indicates a bug rather than a supported layout.
- */
-export class FileHandleFileSystem implements FileSystem {
-    private writer: FileHandleWriter | null = null;
-
-    constructor(private readonly handle: FileSystemFileHandle) {}
-
-    async createWriter(filename: string): Promise<Writer> {
-        if (this.writer) {
-            throw new Error(`Cannot write '${filename}': the selected output file is already being written`);
-        }
-
-        this.writer = new FileHandleWriter(await this.handle.createWritable());
-        return this.writer;
-    }
-
-    async mkdir(): Promise<void> {
-        // single-file target: directories have no meaning
-    }
-
-    /** Discard any partial output (safe to call whether or not a write started). */
-    async abort(): Promise<void> {
-        await this.writer?.abort();
-    }
-}
-
-/**
- * Prompt the user for a save destination via the File System Access API.
- * Returns null when the user cancels. Must be called from a user gesture.
- */
-export async function pickSaveFile(
-    suggestedName: string,
-    extension: string,
-    options: { mimeType?: string; description?: string } = {}
-): Promise<FileSystemFileHandle | null> {
-    if (!window.showSaveFilePicker) {
-        throw new Error('The File System Access API is not available in this browser');
-    }
-
-    try {
-        return await window.showSaveFilePicker({
-            suggestedName,
-            types: [
-                {
-                    description: options.description,
-                    accept: { [options.mimeType ?? 'application/octet-stream']: [extension] }
-                }
-            ]
-        });
-    } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') {
-            return null;
-        }
-        throw error;
-    }
-}
-
-export function supportsSaveFilePicker(): boolean {
-    return typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function';
 }

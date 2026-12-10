@@ -1,0 +1,139 @@
+import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
+import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+
+import type { Editor } from '../editor/editor';
+import type { Path } from '../scene/edit';
+import { addCamera, addNode, deleteElement, deleteNode } from '../scene/ops';
+import type { Scene, Selection } from '../scene/ops';
+import type { Compression, StudioFile } from '../scene/project';
+import { PanelHeader } from '../ui-kit';
+
+import { BackgroundPanel } from './background-panel';
+import { CameraInspector } from './camera-inspector';
+import { ElementInspector } from './element-inspector';
+import { LookPanel } from './look-panel';
+import { NodeInspector } from './node-inspector';
+
+type SceneTab = 'look' | 'background';
+
+/** The scene's side panels, opened from the right toolbar into the inspector column. */
+const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
+    { id: 'look', label: 'Look', icon: 'colors' },
+    { id: 'background', label: 'Background', icon: 'image' }
+];
+
+type InspectorProps = {
+    scene: Scene;
+    /** The selection, resolved: the scene, or a node or element that exists. */
+    selection: Selection;
+    /** The selected node's or element's index. */
+    index: number;
+    /** The scene's panel shown when the scene is selected. */
+    tab: SceneTab;
+    edit: (path: Path, value: unknown) => void;
+    /** A structural edit, or the reason it was refused, and what to select after it. */
+    apply: (result: Scene | string, select?: Selection) => void;
+    viewer: ViewerHandle | null;
+    editor: Editor | null;
+    /** Whether the scene has loaded, so the view can place cameras. */
+    loaded: boolean;
+    studio: StudioFile | null;
+    /** What each source was found to be when last checked, by record id. */
+    checks: Record<string, 'ok' | 'missing' | 'unchecked'>;
+    onCompression: (record: string, compression: Compression) => void;
+};
+
+/**
+ * The inspector column: the selected node or element, or the scene's open panel.
+ *
+ * @param props - The scene, the selection, and what edits do.
+ * @returns The inspector.
+ */
+const Inspector = ({
+    scene,
+    selection,
+    index,
+    tab,
+    edit,
+    apply,
+    viewer,
+    editor,
+    loaded,
+    studio,
+    checks,
+    onCompression
+}: InspectorProps) => {
+    const doc = scene.doc;
+
+    if (selection.kind === 'node') {
+        return (
+            <div className="panel">
+                <NodeInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    canAddCamera={loaded}
+                    onAddChild={() => {
+                        const added = addNode(scene, index);
+                        apply(added.scene, { kind: 'node', id: added.id });
+                    }}
+                    onAddCamera={() => {
+                        if (!viewer) return;
+                        const added = addCamera(scene, index, getViewPose(viewer, index));
+                        apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                    }}
+                    onDelete={() => apply(deleteNode(scene, index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    if (selection.kind === 'element' && selection.type === 'camera') {
+        return (
+            <div className="panel">
+                <CameraInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    viewer={viewer}
+                    onGoTo={() => editor?.lookThrough(index)}
+                    onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    if (selection.kind === 'element') {
+        // a splat's source, with what Studio last found it to be
+        const gsplat = selection.type === 'splat' ? doc.elements?.splat?.[index]?.gsplat : undefined;
+        const url = gsplat === undefined ? undefined : doc.assets.gsplat?.[gsplat]?.url;
+        const record = studio?.sources.find((r) => r.url === url);
+        return (
+            <div className="panel">
+                <ElementInspector
+                    doc={doc}
+                    type={selection.type}
+                    index={index}
+                    edit={edit}
+                    source={record ? { record, check: checks[record.id] ?? null } : null}
+                    onCompression={onCompression}
+                    onDelete={() => apply(deleteElement(scene, selection.type, index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    const panel = SCENE_PANELS.find((p) => p.id === tab)!;
+    return (
+        <>
+            <PanelHeader icon={panel.icon} title={panel.label} />
+            <div className="panel">
+                {tab === 'look' && <LookPanel doc={doc} edit={edit} />}
+                {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
+            </div>
+        </>
+    );
+};
+
+export type { SceneTab };
+export { Inspector, SCENE_PANELS };

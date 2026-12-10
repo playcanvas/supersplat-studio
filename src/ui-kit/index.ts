@@ -15,23 +15,14 @@ export { ContextMenu } from './context-menu';
 export type { ContextMenuItem } from './context-menu';
 export { Dialog } from './dialog';
 export { Icon, iconNames } from './icon';
-export {
-    Button,
-    ColorInput,
-    NumericInput,
-    SelectInput,
-    SliderInput,
-    TextInput,
-    Toggle,
-    ToggleRow,
-    VectorInput
-} from './inputs';
+export { ColorRow, SelectRow, SliderRow, TextRow, ToggleRow, VectorRow } from './field-rows';
+export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput } from './inputs';
 export type { Vec3 } from './inputs';
 export { Menu, MenuBar } from './menu';
 export type { MenuItem } from './menu';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
 export { ProgressBar } from './progress';
-export { PropertyRow, useRow } from './row';
+export { ActionRow, PropertyRow, useRow } from './row';
 export { StatusBar, StatusButton, StatusSpacer } from './status-bar';
 export { Tooltips } from './tooltip';
 export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';

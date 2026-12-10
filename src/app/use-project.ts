@@ -1,0 +1,571 @@
+import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, GsplatAsset, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { runProxy } from '../convert/proxy/run-proxy';
+import { queue } from '../convert/queue';
+import type { ConvertKind } from '../convert/queue';
+import { entryBytes, removeEntry, writeText } from '../scene/folder';
+import { addSplat } from '../scene/ops';
+import type { Scene } from '../scene/ops';
+import {
+    checkSource,
+    defaultCompression,
+    isBuilt,
+    openProject,
+    plannedAsset,
+    rememberSource,
+    sameStat,
+    statOf,
+    withProxies,
+    writeProxy,
+    writeStudio
+} from '../scene/project';
+import type { Compression, OpenScene, SourceRecord, Stat, StudioFile } from '../scene/project';
+import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
+import type { DocumentStore } from '../scene/store';
+
+// What Studio writes must load in this viewer, so it passes the strict check
+const validate = (doc: ExperienceSettingsV3) => {
+    try {
+        validateSettings(doc, { strict: true });
+        return null;
+    } catch (err) {
+        return (err as Error).message;
+    }
+};
+
+const serialize = (doc: ExperienceSettingsV3) => `${JSON.stringify(doc, null, 4)}\n`;
+
+// settings.json is written this long after the last edit, so a drag is one write
+const AUTOSAVE_MS = 500;
+
+// The files and folders directly in the build folder that a document uses: the first part of each
+// asset's url
+const usedEntries = (doc: ExperienceSettingsV3 | null) =>
+    new Set(
+        Object.values(doc?.assets ?? {}).flatMap((list) =>
+            (Array.isArray(list) ? list : []).flatMap((asset: { url?: unknown }) =>
+                typeof asset?.url === 'string' ? [asset.url.split('/')[0]] : []
+            )
+        )
+    );
+
+/**
+ * A project's session: build/ as it was when the project opened, which Discard puts back, and the
+ * files Studio has put in it since.
+ */
+type Session = {
+    /** settings.json as it was, or null when there was none (a new experience). */
+    original: string | null;
+    /** Files and folders directly in build/ that Studio created. */
+    created: string[];
+};
+
+/** A project closed to build, which reopens with what was built. */
+type Handover = {
+    handle: FileSystemDirectoryHandle;
+    name: string;
+    /** Its id in the recent list, for the url. */
+    id: string | null;
+    /** The project's session, which carries on when it reopens. */
+    session: Session;
+    /** The builds' queue items. */
+    ids: string[];
+    /** Each build: its queue item, its source, and what it was built from. */
+    builds: { id: string; record: string; stat: Stat; compression: Compression }[];
+};
+
+type SourceState = 'ok' | 'missing' | 'unchecked';
+
+type ProjectHost = {
+    store: DocumentStore;
+    fail: (err: unknown) => void;
+    say: (message: string | null) => void;
+    /** Splats added, as one step: the scene with them, and the last one's node. */
+    onAdded: (next: Scene, node: string) => void;
+};
+
+/**
+ * The open project: its document's place on disk (kept in step as it changes), its studio.json,
+ * its sources and their proxies, building, closing and discarding.
+ *
+ * @param host - The document store, and how to report errors, messages and splats added.
+ * @returns The project's state, and what can be done with it.
+ */
+const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
+    const { scene, reset } = store;
+    const doc = scene?.doc ?? null;
+    // the scene now, for work that finishes after an await
+    const sceneRef = useRef(scene);
+    useEffect(() => {
+        sceneRef.current = scene;
+    }, [scene]);
+
+    const [opened, setOpened] = useState<OpenScene | null>(null);
+    // the document build/settings.json holds: written, or as opened
+    const [saved, setSaved] = useState<ExperienceSettingsV3 | null>(null);
+    const [session, setSession] = useState<Session | null>(null);
+    // studio.json, as Studio last wrote it; the ref for work across awaits
+    const [studio, setStudio] = useState<StudioFile | null>(null);
+    const studioRef = useRef<StudioFile | null>(null);
+    // what each source was found to be when last checked, by record id: absent until checked
+    const [checks, setChecks] = useState<Record<string, SourceState>>({});
+    // making proxies, in words, while it goes
+    const [proxying, setProxying] = useState<string | null>(null);
+    const [handover, setHandover] = useState<Handover | null>(null);
+    // an imported scene's last migration step, waiting for the splat's bounds
+    const [migrate, setMigrate] = useState<OpenScene['migrate'] | null>(null);
+    // counts closings, so a write scheduled before one never happens after it
+    const generation = useRef(0);
+
+    // why the document can't be written, or null
+    const error = useMemo(() => (doc ? validate(doc) : null), [doc]);
+    // changes build/ doesn't have yet
+    const dirty = doc !== saved;
+    const folder = opened?.source.handle ?? null;
+
+    // Takes an opened project. Its session starts here, or carries on from the one that closed it
+    // to build
+    const load = useCallback(
+        (next: OpenScene, carried?: Session) => {
+            setOpened(next);
+            studioRef.current = next.studio;
+            setStudio(next.studio);
+            setChecks({});
+            setMigrate(() => next.migrate ?? null);
+            reset(next.document);
+            // a new experience isn't on disk until it's written
+            setSaved(next.unsaved ? null : next.document);
+            setSession(
+                carried
+                    ? { ...carried, created: [...carried.created, ...(next.created ?? [])] }
+                    : { original: next.original ?? null, created: next.created ?? [] }
+            );
+        },
+        [reset]
+    );
+
+    // Lets the project go: nothing is written for it after this
+    const unload = useCallback(() => {
+        generation.current++;
+        setOpened(null);
+        setMigrate(null);
+        studioRef.current = null;
+        setStudio(null);
+        reset(null);
+        setSaved(null);
+        setSession(null);
+    }, [reset]);
+
+    // A change to studio.json: shown at once, and written to the project folder in order
+    const studioWrites = useRef<Promise<unknown>>(Promise.resolve());
+    const updateStudio = (change: (s: StudioFile) => StudioFile) => {
+        const root = opened?.source.root;
+        if (!studioRef.current || !root) return;
+        const next = change(studioRef.current);
+        studioRef.current = next;
+        setStudio(next);
+        studioWrites.current = studioWrites.current.then(() => writeStudio(root, next)).catch(fail);
+    };
+    const updateRecord = (id: string, change: Partial<SourceRecord>) =>
+        updateStudio((s) => ({ ...s, sources: s.sources.map((r) => (r.id === id ? { ...r, ...change } : r)) }));
+
+    // the document as the viewer shows it: a splat not built from its source as it is, its proxy
+    const shownInitial = useMemo(() => opened && withProxies(opened.document, opened.studio), [opened]);
+    const shown = useMemo(() => doc && studio && withProxies(doc, studio), [doc, studio]);
+    // the sources the document uses, and those whose splats need building
+    const usedSources = useMemo(
+        () => (studio && doc ? studio.sources.filter((r) => doc.assets.gsplat?.some((a) => a.url === r.url)) : []),
+        [studio, doc]
+    );
+    const unbuilt = usedSources.filter((r) => !isBuilt(r));
+
+    // Splats joining the scene as it is by then, as one step
+    const addAssets = (assets: GsplatAsset[]) => {
+        let next = sceneRef.current;
+        let id: string | null = null;
+        for (const asset of assets) {
+            if (!next) break;
+            const added = addSplat(next, asset);
+            next = added.scene;
+            id = added.id;
+        }
+        if (!next || !id) return;
+        onAdded(next, id);
+        // the viewer doesn't reveal a scene it opened with no splats, even once one is added: the
+        // first one starts it again, with the document (and project) as they are now
+        const withSplats = next.doc;
+        const project = studioRef.current;
+        setOpened((o) =>
+            o && !o.document.elements?.splat?.length ? { ...o, document: withSplats, studio: project ?? o.studio } : o
+        );
+    };
+
+    // Splat files in a format the viewer reads as it is: each copied into build/ under a free name.
+    // Files Studio can't add are named in a message
+    const copySplats = async (files: (FileSystemFileHandle | File)[]) => {
+        const source = opened?.source;
+        if (!source) return;
+        const skipped: string[] = [];
+        const assets: GsplatAsset[] = [];
+        try {
+            for (const file of files) {
+                const format = splatFormat(file.name);
+                if (!format) {
+                    skipped.push(file.name);
+                    continue;
+                }
+                const url = await copyIn(source.handle, file);
+                setSession((s) => s && { ...s, created: [...s.created, url] });
+                assets.push({ name: url.replace(/\.[^.]+$/, ''), url, format });
+            }
+        } catch (err) {
+            fail(err);
+        }
+        addAssets(assets);
+        if (skipped.length) say(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz and .lcc2 files`);
+    };
+
+    // A proxy of a source as it is now, written over its old one or as a new one
+    const makeProxyOf = async (file: File, replaces?: string) => {
+        const root = opened?.source.root;
+        if (!root || !studioRef.current) throw new Error('No project is open');
+        setProxying(`Making a proxy of ${file.name}`);
+        try {
+            const result = await runProxy(file, studioRef.current.proxyTarget, (done) =>
+                setProxying(`Making a proxy of ${file.name}: ${Math.round(done * 100)}%`)
+            );
+            return { ...result, path: await writeProxy(root, file.name, result.ply, replaces) };
+        } finally {
+            setProxying(null);
+        }
+    };
+
+    // Files coming into the project: a PLY is a source, kept where it is, shown by a proxy made now
+    // and built later; a file in a format the viewer reads as it is is copied into build/. Each
+    // joins on a node of its own, in one undo step
+    const addFiles = async (files: { file: File; handle: FileSystemFileHandle | null }[]) => {
+        const source = opened?.source;
+        if (!source || !studioRef.current) return;
+        const plys = files.filter(({ file }) => file.name.toLowerCase().endsWith('.ply'));
+        const others = files.filter((f) => !plys.includes(f));
+        const refused: string[] = [];
+        const assets: GsplatAsset[] = [];
+        try {
+            for (const { file, handle } of plys) {
+                // a source is read again to check and build it, which takes its handle
+                if (!handle) {
+                    refused.push(file.name);
+                    continue;
+                }
+                const proxy = await makeProxyOf(file);
+                const compression = defaultCompression(proxy.sourceCount);
+                const asset = await plannedAsset(source.handle, studioRef.current, file.name, compression);
+                const record: SourceRecord = {
+                    id: crypto.randomUUID(),
+                    url: asset.url,
+                    name: file.name,
+                    ...statOf(file),
+                    count: proxy.sourceCount,
+                    proxy: proxy.path,
+                    compression,
+                    built: null
+                };
+                await rememberSource(studioRef.current, record, handle);
+                updateStudio((s) => ({ ...s, sources: [...s.sources, record] }));
+                assets.push(asset);
+            }
+        } catch (err) {
+            fail(err);
+        }
+        addAssets(assets);
+        if (others.length) await copySplats(others.map((f) => f.handle ?? f.file));
+        if (refused.length) {
+            say(
+                `Studio can't keep track of ${refused.join(', ')}: add it with + Splat, or drag it from Finder or Explorer`
+            );
+        }
+    };
+
+    // Splat files picked, added as addFiles does
+    const pickAndAdd = async () => {
+        try {
+            const handles = await pickSplats();
+            if (!handles.length) return;
+            await addFiles(
+                await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })))
+            );
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    // A source found changed has its proxy made again, and its splat needs building; one Studio
+    // can't read is marked. Without asking: a source this visit has no access to stays unchecked
+    const checkSources = async (ask: boolean) => {
+        const project = studioRef.current;
+        if (!project) return [];
+        const found: { record: SourceRecord; file: File | null; handle: FileSystemFileHandle | null }[] = [];
+        for (const record of usedSources) {
+            const check = await checkSource(project, record, ask).catch(() => ({ state: 'missing' as const }));
+            setChecks((c) => ({ ...c, [record.id]: check.state }));
+            if (check.state !== 'ok') {
+                found.push({ record, file: null, handle: null });
+                continue;
+            }
+            let current = record;
+            if (!sameStat(statOf(check.file), record)) {
+                const proxy = await makeProxyOf(check.file, record.proxy);
+                current = { ...record, ...statOf(check.file), count: proxy.sourceCount };
+                updateRecord(record.id, current);
+            }
+            found.push({ record: current, file: check.file, handle: check.handle });
+        }
+        return found;
+    };
+    const checkRef = useRef(checkSources);
+    useEffect(() => {
+        checkRef.current = checkSources;
+    });
+    // when a project opens, and whenever Studio comes back to the front (a source may have been
+    // saved from the editor meanwhile)
+    useEffect(() => {
+        if (!opened) return;
+        let checking = false;
+        const check = () => {
+            if (checking || document.visibilityState !== 'visible') return;
+            checking = true;
+            void checkRef
+                .current(false)
+                .catch(fail)
+                .finally(() => {
+                    checking = false;
+                });
+        };
+        check();
+        window.addEventListener('focus', check);
+        return () => window.removeEventListener('focus', check);
+    }, [opened, fail]);
+
+    // The document is written to build/settings.json shortly after each change, once it's valid.
+    // Writes go one at a time, in order
+    const writing = useRef<Promise<unknown>>(Promise.resolve());
+    const write = useCallback(
+        (handle: FileSystemDirectoryHandle, next: ExperienceSettingsV3) => {
+            const done = writing.current.then(async () => {
+                await writeText(handle, 'settings.json', serialize(next));
+                setSaved(next);
+            });
+            writing.current = done.catch(fail);
+            return done;
+        },
+        [fail]
+    );
+    useEffect(() => {
+        if (!folder || !doc || error || doc === saved || migrate) return;
+        const at = generation.current;
+        const timer = setTimeout(() => {
+            if (generation.current === at) void write(folder, doc);
+        }, AUTOSAVE_MS);
+        return () => clearTimeout(timer);
+    }, [folder, doc, error, saved, migrate, write]);
+
+    // Writes the document now rather than shortly; false when it's invalid (or an import not yet
+    // migrated), so can't be
+    const flush = async () => {
+        await writing.current;
+        if (!folder || !doc || doc === saved) return true;
+        if (error || migrate) return false;
+        await write(folder, doc);
+        return true;
+    };
+
+    // Before closing: what's left is written, then the files Studio put in build/ that
+    // settings.json doesn't use (an import undone, a splat deleted) are removed. Invalid last
+    // changes aren't written. False when that failed, so the project should stay open
+    const finish = async () => {
+        const created = session?.created ?? [];
+        try {
+            await flush();
+            const used = usedEntries(error ? saved : doc);
+            if (folder) for (const name of created) if (!used.has(name)) await removeEntry(folder, name);
+            return true;
+        } catch (err) {
+            fail(err);
+            return false;
+        }
+    };
+
+    // An imported scene's migration finished with the splat's bounds: the document as the old
+    // viewer showed it replaces the first step's, and is written
+    const completeMigration = (bounds: SceneBounds) => {
+        if (!migrate) return;
+        setMigrate(null);
+        reset(migrate(bounds));
+    };
+
+    // What Discard removes: the files Studio put in build/, with their sizes
+    const discardList = async () => {
+        if (!folder || !session) return null;
+        const names = [...new Set(session.created)];
+        return Promise.all(names.map(async (name) => ({ name, bytes: await entryBytes(folder, name) })));
+    };
+
+    // Discard: the project lets go at once; settings.json goes back first, so it never names a file
+    // that has gone, then Studio's files go. Resolves to the project reopened as it was, or null
+    // for a new experience, which closes
+    const discard = async () => {
+        const handle = folder;
+        const root = opened?.source.root;
+        const was = session;
+        if (!handle || !root || !was) return null;
+        unload();
+        await writing.current;
+        if (was.original === null) await removeEntry(handle, 'settings.json');
+        else await writeText(handle, 'settings.json', was.original);
+        for (const name of new Set(was.created)) await removeEntry(handle, name);
+        return was.original === null ? null : openProject(root);
+    };
+
+    // Build: each splat whose output isn't from its source as it is now, compressed as it is to be,
+    // is queued for converting into build/. Sources are read again first, asking for access (from
+    // the click). Resolves, once the builds are queued, to what to say about sources it couldn't
+    // read: converting needs the whole machine, so the project is to close, and reopens with
+    // finishBuild. Null when nothing was queued
+    const startBuild = async (id: string | null) => {
+        const source = opened?.source;
+        if (!source || !studioRef.current) return null;
+        say(null);
+        const found = await checkSources(true);
+        const unread = found.filter((f) => !f.file).map((f) => f.record.name);
+        const toBuild = found.filter((f) => f.file && !isBuilt(f.record));
+        if (!toBuild.length) {
+            say(unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Every splat is built');
+            return null;
+        }
+        if (!(await flush())) {
+            say(`Fix this first, so the project can be written before building: ${error}`);
+            return null;
+        }
+        await studioWrites.current;
+        const { ids } = queue.add(
+            toBuild.map((f) => ({
+                file: f.file!,
+                handle: f.handle,
+                kind: (f.record.compression.format === 'streamed-sog' ? 'streamed' : 'sog') as ConvertKind,
+                folder: source.handle
+            }))
+        );
+        setHandover({
+            handle: source.root,
+            name: source.name,
+            id,
+            session: session ?? { original: null, created: [] },
+            ids,
+            builds: toBuild.map((f, i) => ({
+                id: ids[i],
+                record: f.record.id,
+                stat: statOf(f.file!),
+                compression: f.record.compression
+            }))
+        });
+        return { message: unread.length ? `Studio can't read ${unread.join(', ')}, so is building the rest` : null };
+    };
+
+    // The project back from building: each splat built names its output, and the output it
+    // replaces goes. Resolves to the project to open, its session, and what to say: what was
+    // built, and what didn't finish, to build again
+    const finishBuild = async () => {
+        const back = handover;
+        if (!back) return null;
+        setHandover(null);
+        const items = queue.getState().items.filter((item) => back.ids.includes(item.id));
+        const unfinished = items.filter((item) => item.status !== 'done').map((item) => item.file.name);
+        queue.removeAll(items.filter((item) => item.status !== 'paused').map((item) => item.id));
+        const reopened = await openProject(back.handle);
+        let document = reopened.document;
+        let project = reopened.studio;
+        const built: string[] = [];
+        for (const b of back.builds) {
+            const item = items.find((i) => i.id === b.id);
+            const record: SourceRecord | undefined = project.sources.find((r) => r.id === b.record);
+            if (item?.status !== 'done' || !item.result || !record) continue;
+            const url = item.result.path;
+            if (record.url !== url) {
+                const gsplat = document.assets.gsplat?.map((a) =>
+                    a.url === record.url ? { ...a, url, format: b.compression.format } : a
+                );
+                document = { ...document, assets: { ...document.assets, gsplat } };
+                const old = record.url.split('/')[0];
+                if (old !== url.split('/')[0]) await removeEntry(reopened.source.handle, old);
+            }
+            project = {
+                ...project,
+                sources: project.sources.map((r): SourceRecord =>
+                    r.id === record.id ? { ...r, ...b.stat, url, built: { ...b.stat, compression: b.compression } } : r
+                )
+            };
+            built.push(record.name);
+        }
+        await writeStudio(back.handle, project);
+        const message = [
+            built.length ? `Built ${built.join(', ')}` : '',
+            unfinished.length ? `${unfinished.join(', ')} didn't finish building: Build again to retry` : ''
+        ]
+            .filter(Boolean)
+            .join('. ');
+        return {
+            scene: {
+                ...reopened,
+                document,
+                studio: project,
+                unsaved: reopened.unsaved || document !== reopened.document
+            },
+            session: back.session,
+            message: message || null
+        };
+    };
+
+    // leaving the page with changes not yet written asks first
+    useEffect(() => {
+        if (!opened || !dirty) return;
+        const onBeforeUnload = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+            // older browsers ask only when this is set
+            e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    }, [opened, dirty]);
+
+    return {
+        opened,
+        studio,
+        session,
+        checks,
+        proxying,
+        handover,
+        error,
+        dirty,
+        shown,
+        shownInitial,
+        usedSources,
+        unbuilt,
+        migrating: !!migrate,
+        completeMigration,
+        load,
+        unload,
+        updateRecord,
+        addFiles,
+        pickAndAdd,
+        finish,
+        discardList,
+        discard,
+        startBuild,
+        finishBuild
+    };
+};
+
+export type { Session };
+export { useProject };

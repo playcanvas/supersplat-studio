@@ -1,11 +1,20 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { Crosshair, Eye, Lock, Trash2, Video } from 'lucide-react';
 
 import type { Path } from '../scene/edit';
-import { NumberField, Row, Section, Select, Slider, TextField, Toggle, Vec3Field } from '../ui/fields';
-import { Button } from '../ui-kit';
+import {
+    ActionRow,
+    Button,
+    NumericInput,
+    PanelSection,
+    PropertyRow,
+    SelectRow,
+    SliderRow,
+    TextRow,
+    ToggleRow,
+    VectorRow
+} from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -65,16 +74,16 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
 
     return (
         <>
-            <Section title={camera.name ?? `Camera ${index}`} icon={<Video />}>
-                <TextField
+            <PanelSection title={camera.name ?? `Camera ${index}`} icon="camera-panel">
+                <TextRow
                     label="Name"
                     value={camera.name ?? ''}
                     placeholder={`Camera ${index}`}
                     onChange={(v) => edit(cp('name'), v || undefined)}
                 />
-                <Vec3Field label="Position" value={camera.position} onChange={(v) => edit(cp('position'), v)} />
-                <Vec3Field label="Look at" value={camera.lookAt} onChange={(v) => edit(cp('lookAt'), v)} />
-                <Slider
+                <VectorRow label="Position" value={camera.position} onChange={(v) => edit(cp('position'), v)} />
+                <VectorRow label="Look at" value={camera.lookAt} onChange={(v) => edit(cp('lookAt'), v)} />
+                <SliderRow
                     label="FOV"
                     value={camera.fov}
                     min={10}
@@ -82,8 +91,9 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     step={1}
                     onChange={(v) => edit(cp('fov'), v)}
                 />
-                <Row label="">
+                <ActionRow>
                     <Button
+                        icon="crosshair"
                         disabled={!loaded}
                         title="Set the position, look-at point and fov from the current view"
                         onClick={() => {
@@ -93,39 +103,36 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                             edit(cp(), { ...camera, ...pose, fov: Math.round(pose.fov * 100) / 100 });
                         }}
                     >
-                        <Crosshair />
                         Set from view
                     </Button>
-                    <Button disabled={!loaded} onClick={onGoTo}>
-                        <Eye />
+                    <Button icon="shown" disabled={!loaded} onClick={onGoTo}>
                         Go to camera
                     </Button>
-                </Row>
-                <Toggle
+                </ActionRow>
+                <ToggleRow
                     label="Start camera"
                     value={doc.start?.camera === index}
                     onChange={(on) => {
                         if (on) edit(['start', 'camera'], index);
                     }}
                 />
-                <Row label="">
-                    <Button variant="destructive" onClick={onDelete}>
-                        <Trash2 />
+                <ActionRow>
+                    <Button icon="delete" variant="destructive" onClick={onDelete}>
                         Delete camera
                     </Button>
-                </Row>
-            </Section>
+                </ActionRow>
+            </PanelSection>
 
-            <Section title="Constraints" icon={<Lock />}>
+            <PanelSection title="Constraints" icon="select-lock">
                 {MODES.map((mode) => (
-                    <Toggle
+                    <ToggleRow
                         key={mode}
                         label={`Offer ${mode}`}
                         value={(constraints.modes ?? MODES).includes(mode)}
                         onChange={(on) => toggleMode(mode, on)}
                     />
                 ))}
-                <Select
+                <SelectRow
                     label="Starting mode"
                     value={constraints.mode ?? ''}
                     options={[
@@ -143,7 +150,7 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                     const range = orbit[key];
                     return (
                         <div key={key}>
-                            <Toggle
+                            <ToggleRow
                                 label={`Limit orbit ${key}`}
                                 value={!!range}
                                 onChange={(on) =>
@@ -151,8 +158,8 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                                 }
                             />
                             {range && (
-                                <Row label={RANGE_LABELS[key]}>
-                                    <NumberField
+                                <PropertyRow label={RANGE_LABELS[key]}>
+                                    <NumericInput
                                         label={`${key} min`}
                                         value={range[0]}
                                         step={key === 'distance' ? 0.1 : 1}
@@ -160,7 +167,7 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                                             edit(cp('constraints', 'orbit', key), [v, Math.max(v, range[1])])
                                         }
                                     />
-                                    <NumberField
+                                    <NumericInput
                                         label={`${key} max`}
                                         value={range[1]}
                                         step={key === 'distance' ? 0.1 : 1}
@@ -168,17 +175,17 @@ const CameraInspector = ({ doc, index, edit, viewer, onGoTo, onDelete }: CameraI
                                             edit(cp('constraints', 'orbit', key), [Math.min(v, range[0]), v])
                                         }
                                     />
-                                </Row>
+                                </PropertyRow>
                             )}
                         </div>
                     );
                 })}
-                <Toggle
+                <ToggleRow
                     label="Allow pan"
                     value={orbit.pan ?? true}
                     onChange={(v) => edit(cp('constraints', 'orbit', 'pan'), v)}
                 />
-            </Section>
+            </PanelSection>
         </>
     );
 };

@@ -1,7 +1,5 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import { MapPin, Shield, Volume2, Wand2, Zap } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 
 import { ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
@@ -39,18 +37,18 @@ const LABELS: Record<string, string> = {
     trigger: 'Trigger'
 };
 
-// the editor's icons where it has one for the kind, lucide's otherwise
-const ICONS: Record<string, string | ReactNode> = {
+// each kind's icon
+const ICONS: Record<string, string> = {
     scene: 'colors',
     node: 'group',
     splat: 'node-splat',
     camera: 'camera-panel',
-    annotation: <MapPin />,
-    sound: <Volume2 />,
-    collision: <Shield />,
+    annotation: 'annotation',
+    sound: 'sound',
+    collision: 'collision',
     volume: 'node-box',
-    effect: <Wand2 />,
-    trigger: <Zap />
+    effect: 'effect',
+    trigger: 'trigger'
 };
 
 // A row of the tree as shown: the scene's settings, a node, or an element on a node

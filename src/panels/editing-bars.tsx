@@ -1,0 +1,120 @@
+import type { Tool } from '../editor/editor';
+import type { SourceRecord } from '../scene/project';
+import {
+    StatusBar,
+    StatusButton,
+    StatusSpacer,
+    Toolbar,
+    ToolbarButton,
+    ToolbarSeparator,
+    ToolbarTool,
+    ToolbarWell
+} from '../ui-kit';
+
+type EditToolbarProps = {
+    canUndo: boolean;
+    canRedo: boolean;
+    onUndo: () => void;
+    onRedo: () => void;
+    tool: Tool;
+    onTool: (tool: Tool) => void;
+    canPlay: boolean;
+    onPlay: () => void;
+};
+
+/**
+ * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
+ * move and rotate, and play.
+ *
+ * @param props - What can be done, the tool chosen, and what each does.
+ * @returns The toolbar.
+ */
+const EditToolbar = ({ canUndo, canRedo, onUndo, onRedo, tool, onTool, canPlay, onPlay }: EditToolbarProps) => (
+    <Toolbar label="Tools" tooltipSide="top" className="bottom-toolbar">
+        <ToolbarButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo} />
+        <ToolbarButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={onRedo} />
+        <ToolbarSeparator />
+        <ToolbarWell>
+            <ToolbarTool
+                icon="move"
+                label="Move"
+                title="Move (W)"
+                active={tool === 'translate'}
+                onClick={() => onTool('translate')}
+            />
+            <ToolbarTool
+                icon="rotate"
+                label="Rotate"
+                title="Rotate (E)"
+                active={tool === 'rotate'}
+                onClick={() => onTool('rotate')}
+            />
+        </ToolbarWell>
+        <ToolbarSeparator />
+        <ToolbarButton
+            icon="play"
+            label="Play"
+            title="Play the experience as a visitor gets it, full screen"
+            className="play"
+            disabled={!canPlay}
+            onClick={onPlay}
+        />
+    </Toolbar>
+);
+
+type ProjectStatusProps = {
+    /** Making a proxy, in words, while it goes. */
+    proxying: string | null;
+    /** The first splat is loading, to give the scene its start camera. */
+    awaitingStart: boolean;
+    /** Why the document is invalid, so isn't written. */
+    error: string | null;
+    /** Changes not yet written. */
+    dirty: boolean;
+    /** The sources the document uses, and those whose splats need building. */
+    sources: SourceRecord[];
+    unbuilt: SourceRecord[];
+    onBuild: () => void;
+};
+
+/**
+ * The status bar under an open project: whether it's saved, and Build.
+ *
+ * @param props - The project's state, and Build.
+ * @returns The status bar.
+ */
+const ProjectStatus = ({ proxying, awaitingStart, error, dirty, sources, unbuilt, onBuild }: ProjectStatusProps) => (
+    <StatusBar>
+        <span
+            className={error && !awaitingStart ? 'status invalid' : 'status valid'}
+            data-tooltip={error ?? undefined}
+            data-tooltip-side="top"
+        >
+            {proxying
+                ? `${proxying}…`
+                : awaitingStart
+                  ? 'Loading the splat…'
+                  : error
+                    ? `Invalid, not saved: ${error}`
+                    : dirty
+                      ? 'Saving…'
+                      : 'Saved'}
+        </span>
+        <StatusSpacer />
+        <StatusButton
+            className="build"
+            active={unbuilt.length > 0}
+            disabled={!sources.length || !!proxying}
+            title={
+                unbuilt.length
+                    ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
+                    : 'Check the sources, and build any that have changed'
+            }
+            onClick={onBuild}
+        >
+            {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
+        </StatusButton>
+    </StatusBar>
+);
+
+export { EditToolbar, ProjectStatus };
