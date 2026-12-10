@@ -1,14 +1,20 @@
-@import './theme.css';
+@import 'tailwindcss';
 @import './ui-kit/kit.css';
 
-/* Studio's layout and its named parts, in old Studio's style: the theme's tokens through Tailwind.
-   The class names are also what the browser tests find things by. */
+/* Studio's layout and its named parts, in the UI kit's tokens through Tailwind. The class names are
+   also what the browser tests find things by. */
 
 @layer base {
     html,
     body,
     #root {
-        @apply m-0 h-full font-sans text-sm antialiased;
+        @apply m-0 h-full bg-kit-darkest font-kit text-sm text-kit-secondary antialiased;
+    }
+
+    /* Tailwind 4 gives buttons the default cursor */
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
     }
 
     input[type='radio'],

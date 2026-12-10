@@ -1,5 +1,5 @@
 /* The UI kit's styles: its fonts, its tokens, and those tokens as Tailwind utilities (bg-kit-dark,
-   text-kit-secondary, rounded-kit-island and so on). Imported after the theme, which loads Tailwind. */
+   text-kit-secondary, rounded-kit-island and so on). Imported after Tailwind. */
 
 @import '@fontsource/ibm-plex-sans/400.css';
 @import '@fontsource/ibm-plex-sans/600.css';

@@ -72,7 +72,7 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
             {source && (
                 <>
                     <Row label="Source">
-                        <span className="truncate text-xs text-muted-foreground" data-tooltip={source.record.name}>
+                        <span className="truncate text-xs text-kit-secondary" data-tooltip={source.record.name}>
                             {source.record.name} ({formatCount(source.record.count)} gaussians)
                         </span>
                     </Row>
@@ -82,18 +82,18 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
                         options={COMPRESSION}
                         onChange={(format) => onCompression?.(source.record.id, { format })}
                     />
-                    <p className="source-state text-xs text-muted-foreground">{stateOf(source)}</p>
+                    <p className="source-state text-xs text-kit-secondary">{stateOf(source)}</p>
                 </>
             )}
             {asset && !source && (
                 <Row label="File">
-                    <span className="truncate text-xs text-muted-foreground">
+                    <span className="truncate text-xs text-kit-secondary">
                         {asset.url} ({asset.format})
                     </span>
                 </Row>
             )}
             {type !== 'splat' && (
-                <p className="text-xs text-muted-foreground">Studio can&apos;t edit {type} elements yet.</p>
+                <p className="text-xs text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>
             )}
             {/* one the start or an animation uses is refused, with the reason */}
             <Row label="">

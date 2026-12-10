@@ -1,6 +1,6 @@
 /* The UI kit's design tokens: the SuperSplat editor's (its colors.scss, PCUI's grey theme and its
    layout scss), with Studio's blue accent in place of the editor's orange. Every name is
-   prefixed --kit- so it can't collide with the shadcn theme's (--accent, --background and so on).
+   prefixed --kit- so it can't collide with an app's own (--accent, --background and so on).
    The fonts are IBM Plex, bundled (SIL Open Font License), where the editor names Proxima Nova. */
 
 :root {
