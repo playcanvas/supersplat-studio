@@ -26,6 +26,8 @@ type OutlinerProps = {
     onMoveNode: (index: number, parent: number, before: number | null) => void;
     /** Moves an element onto another node. */
     onMoveElement: (type: string, index: number, node: number) => void;
+    /** A row's drag started (what it is) or ended (null), for drops elsewhere, as on the timeline. */
+    onDragChange?: (target: Selection | null) => void;
 };
 
 const ELEMENT_LABELS: Record<string, string> = {
@@ -103,7 +105,8 @@ const Outliner = ({
     onDelete,
     onDuplicateAnimation,
     onMoveNode,
-    onMoveElement
+    onMoveElement,
+    onDragChange
 }: OutlinerProps) => {
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
@@ -339,6 +342,7 @@ const Outliner = ({
                     const b = byKey.get(over);
                     if (a && b) onDropOn(a, b, where);
                 }}
+                onDragChange={(key) => onDragChange?.(key ? (byKey.get(key)?.target ?? null) : null)}
                 // below the rows: a node dropped there goes to the top level, last
                 canDropEnd={(from) => byKey.get(from)?.node !== undefined}
                 onDropEnd={(from) => {

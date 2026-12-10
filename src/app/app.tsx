@@ -1,4 +1,4 @@
-import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
+import { getEditorScene, getSplatSequence, getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
@@ -13,7 +13,7 @@ import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
-import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { importScene } from '../scene/import';
 import { addCamera, addNode, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
@@ -57,6 +57,12 @@ const App = () => {
     const [playing, setPlaying] = useState(false);
     const [tool, setTool] = useState<Tool>('translate');
     const [timeline, setTimeline] = useState(false);
+    // splat sequences just added (by element id), waiting to load to get their animation
+    const awaitingSequences = useRef(new Set<string>());
+    // counts splats landing, so what's read from them is read again
+    const [landed, setLanded] = useState(0);
+    // the Scene Manager row being dragged, which the timeline may take
+    const [draggingRow, setDraggingRow] = useState<Selection | null>(null);
     // the animation the timeline shows, by id; null for the one the experience shows first
     const [timelineAnimation, setTimelineAnimation] = useState<string | null>(null);
     const toggleTimeline = useCallback(() => setTimeline((open) => !open), []);
@@ -103,8 +109,17 @@ const App = () => {
         store,
         fail,
         say: setMessage,
-        // splats just added, with the last one's node selected so the gizmo is on it
-        onAdded: (next, node) => apply(next, { kind: 'node', id: node })
+        // splats just added, with the last one's node selected so the gizmo is on it; sequences
+        // among them get their animation once loaded
+        onAdded: (next, node) => {
+            const before = new Set(sceneRef.current?.ids.elements.splat ?? []);
+            const splats = next.doc.elements?.splat ?? [];
+            const sequences = (next.ids.elements.splat ?? []).filter(
+                (id, i) => !before.has(id) && next.doc.assets.gsplat?.[splats[i].gsplat]?.format === 'gsaf'
+            );
+            for (const id of sequences) awaitingSequences.current.add(id);
+            apply(next, { kind: 'node', id: node });
+        }
     });
     const { opened, handover, error } = project;
 
@@ -520,11 +535,66 @@ const App = () => {
         amend({ ...added, doc: { ...added.doc, elements: { ...added.doc.elements, camera: cameras } } });
     }, [awaitingStart, loaded, viewer, editor, amend]);
 
-    // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds
+    // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds and
+    // an animated sequence's length, played on an animation of its own as the v2 viewer did
     const { migrating, completeMigration } = project;
     useEffect(() => {
-        if (migrating && loaded && viewer?.sceneBounds) completeMigration(viewer.sceneBounds);
+        if (migrating && loaded && viewer?.sceneBounds) {
+            completeMigration({ bounds: viewer.sceneBounds, gsafDuration: getSplatSequence(viewer, 0)?.duration });
+        }
     }, [migrating, loaded, viewer, completeMigration]);
+
+    // Splats still loading are watched until each lands (every 250ms, only while one is), so what
+    // is read from them, such as their sequences, is read again: after an add, an undo or a redo
+    const splats = doc?.elements?.splat;
+    useEffect(() => {
+        if (!viewer || !splats?.length) return;
+        const { splatEntity } = getEditorScene(viewer);
+        const count = () => splats.reduce((n, _, i) => n + (splatEntity(i) ? 1 : 0), 0);
+        let seen = -1;
+        const id = setInterval(() => {
+            const now = count();
+            if (now === seen) return;
+            seen = now;
+            setLanded((n) => n + 1);
+            if (now === splats.length) clearInterval(id);
+        }, 250);
+        return () => clearInterval(id);
+    }, [viewer, splats]);
+
+    // A splat sequence added to the scene plays on an animation of its own, as an imported one
+    // does, made once it has loaded and its length is known. It joins the step that added the
+    // splat, so undo takes both back; one with a single frame gets none
+    useEffect(() => {
+        let now = sceneRef.current;
+        const awaiting = awaitingSequences.current;
+        if (!awaiting.size || !viewer || !now) return;
+        for (const element of [...awaiting]) {
+            const index = now.ids.elements.splat?.indexOf(element) ?? -1;
+            if (index >= 0 && !getEditorScene(viewer).splatEntity(index)) continue;
+            const sequence = index >= 0 ? getSplatSequence(viewer, index) : null;
+            if (sequence) now = addSequence(now, index, sequence);
+            awaiting.delete(element);
+        }
+        if (now !== sceneRef.current) amend(now);
+    }, [viewer, amend, landed]);
+
+    // each splat's animated sequence, once loaded, which the timeline lays its clips out against
+    const sequences = useMemo(
+        () => (viewer ? (splats ?? []).map((_, i) => getSplatSequence(viewer, i)) : []),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- read again as splats land
+        [viewer, splats, landed]
+    );
+
+    // a splat sequence dragged from the Scene Manager, which the timeline places as a clip
+    const draggedSplat =
+        scene && draggingRow?.kind === 'element' && draggingRow.type === 'splat' ? indexOf(scene.ids, draggingRow) : -1;
+    const draggedSequence = draggedSplat >= 0 ? sequences[draggedSplat] : null;
+    const draggedName = doc?.elements?.splat?.[draggedSplat]?.name ?? `Splat ${draggedSplat}`;
+    const incoming = useMemo(
+        () => (draggedSequence ? { splat: draggedSplat, sequence: draggedSequence, label: draggedName } : null),
+        [draggedSplat, draggedSequence, draggedName]
+    );
 
     // what the viewport's gizmos are on: a node or a camera
     const targetKind =
@@ -799,6 +869,7 @@ const App = () => {
                             }}
                             onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
                             onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
+                            onDragChange={setDraggingRow}
                         />
                     )}
 
@@ -903,6 +974,8 @@ const App = () => {
                         onChange={apply}
                         keying={keying}
                         keyTarget={keyTarget}
+                        sequences={sequences}
+                        incoming={incoming}
                         onAnimationChange={(id) => {
                             setTimelineAnimation(id);
                             // the inspector follows when it shows an animation

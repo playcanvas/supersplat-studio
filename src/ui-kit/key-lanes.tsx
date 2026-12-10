@@ -1,5 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
+import type {
+    DragEvent,
+    KeyboardEvent,
+    MouseEvent,
+    PointerEvent as ReactPointerEvent,
+    ReactElement
+} from 'react';
 
 import { ContextMenu } from './context-menu';
 import type { ContextMenuItem } from './context-menu';
@@ -10,8 +16,11 @@ import { rowHeight } from './track-list';
 // A timeline's key lanes (a dope sheet), after the old Studio's strip and Blender's: a lane per
 // row, a key where each row is keyed. Click selects, Ctrl or Cmd toggles, a drag on empty lane
 // draws a box; dragging keys moves them (Shift copies, Alt doesn't snap, Escape cancels) with
-// ghosts where they'd land; the keyboard deletes, copies, pastes and nudges. Every edit is
-// reported: what keys there are, where a drag may land and what it does are the owner's.
+// ghosts where they'd land; the keyboard deletes, copies, pastes and nudges. A row may hold clips
+// instead, bars as in a sequencer's NLA: dragging one moves it, its edges trim it (Shift
+// stretches), with a ghost where it would land; a clip dragged in from elsewhere (a splat from the
+// scene) shows where it would land too. Every edit is reported: what keys and clips there are,
+// where a drag may land and what it does are the owner's.
 
 type KeyShape = 'diamond' | 'cut-out' | 'cut-in' | 'summary';
 
@@ -37,8 +46,31 @@ type LaneRange = { row: string; start: number; end: number; kind?: string };
 /** A drag of keys: which, by how much time, and whether it copies them. */
 type KeyDrag = { ids: string[]; delta: number; copy: boolean };
 
-/** What a right-click is on: keys (selected first), or a place on a row. */
-type LanesMenuTarget = { keys: string[] } | { row: string; time: number };
+/** A span on a row drawn as a bar, moved by its body and trimmed or stretched by its edges. */
+type TimelineClip = {
+    id: string;
+    /** The row it's on: a TrackRow's key. */
+    row: string;
+    start: number;
+    end: number;
+    /** Its text, and accessible name. */
+    label?: string;
+    /** Its tooltip. */
+    title?: string;
+    /** Drawn as playing backwards. */
+    reversed?: boolean;
+    /** Shown but not selectable, as the repeats of a looping track. */
+    locked?: boolean;
+};
+
+/**
+ * A drag of a clip: its body to start at `time`, or an edge to `time`; with Shift an edge
+ * stretches it rather than trimming.
+ */
+type ClipDrag = { id: string; edge: 'move' | 'start' | 'end'; stretch: boolean; time: number };
+
+/** What a right-click is on: keys (selected first), a clip, or a place on a row. */
+type LanesMenuTarget = { keys: string[] } | { clip: string; time: number } | { row: string; time: number };
 
 type KeyLanesProps = {
     /** The rows, in the track list's order, with its heights. */
@@ -70,17 +102,65 @@ type KeyLanesProps = {
     nudgeStep?: number;
     /** The right-click menu's rows for what it's on; null is a separator. */
     contextMenu?: (target: LanesMenuTarget) => (ContextMenuItem | null)[];
+    /** Clips, selected with the keys, by id. */
+    clips?: TimelineClip[];
+    /** Where a clip drag lands, or null where it can't go. */
+    constrainClip?: (drag: ClipDrag) => { start: number; end: number } | null;
+    /** A clip drag let go. */
+    onClipDrop?: (drag: ClipDrag) => void;
+    /** Delete pressed with clips selected. */
+    onClipDelete?: (ids: string[]) => void;
+    /** A clip being dragged in from elsewhere (a splat from the scene, say); null while none is. */
+    incoming?: { label?: string } | null;
+    /**
+     * Where the incoming clip would land let go at a time over a row (null below the rows), or
+     * null where it can't. The pointer is where it starts.
+     */
+    placeIncoming?: (row: string | null, time: number) => { row: string; start: number; end: number } | null;
+    /** The incoming clip let go where it can land. */
+    onIncomingDrop?: (row: string | null, time: number) => void;
     /** Its accessible name. */
     label: string;
 };
 
 type Preview = KeyDrag & { collisions: Set<string>; blocked: boolean };
+type ClipPreview = { drag: ClipDrag; landing: { start: number; end: number } | null };
+type Arrival = { landing: { row: string; start: number; end: number } | null };
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
 // the distance a press may move and still be a click
 const THRESHOLD = 3;
 
 const idsOf = (key: TimelineKey) => key.members ?? [key.id];
+
+const NO_CLIPS: TimelineClip[] = [];
+
+// Escape cancels a drag: stops it and clears what it showed. Returns what removes the listener
+const escapeCancels = (stop: () => void, clear: () => void) => {
+    const onEscape = (ev: globalThis.KeyboardEvent) => {
+        if (ev.key !== 'Escape') return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        stop();
+        window.removeEventListener('keydown', onEscape, true);
+        clear();
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+};
+
+// where a dragged clip would land: outlined there, or where it is in the error tone when it can't go
+const ClipGhost = ({ preview, clip }: { preview: ClipPreview; clip: TimelineClip }) => {
+    const { scale } = useTimeline();
+    const { start, end } = preview.landing ?? clip;
+    return (
+        <div
+            className={preview.landing ? 'kit-clip ghost' : 'kit-clip ghost blocked'}
+            style={{ left: scale.x(start), width: scale.x(end) - scale.x(start) }}
+            aria-hidden
+        />
+    );
+};
 
 /**
  * A timeline's key lanes, laid out by the timeline's scale.
@@ -107,11 +187,22 @@ const KeyLanes = ({
     onLaneDoubleClick,
     nudgeStep,
     contextMenu,
+    clips = NO_CLIPS,
+    constrainClip,
+    onClipDrop,
+    onClipDelete,
+    incoming,
+    placeIncoming,
+    onIncomingDrop,
     label
 }: KeyLanesProps) => {
     const { scale } = useTimeline();
     const root = useRef<HTMLDivElement>(null);
     const [preview, setPreview] = useState<Preview | null>(null);
+    const [clipPreview, setClipPreview] = useState<ClipPreview | null>(null);
+    const [arrival, setArrival] = useState<Arrival | null>(null);
+    // where an incoming clip would land, while one is coming
+    const arriving = incoming ? arrival : null;
     const [box, setBox] = useState<Box | null>(null);
     const [menu, setMenu] = useState<(ContextMenuItem | null)[]>([]);
 
@@ -120,6 +211,12 @@ const KeyLanes = ({
         for (const key of keys) map.set(key.row, [...(map.get(key.row) ?? []), key]);
         return map;
     }, [keys]);
+    const clipsByRow = useMemo(() => {
+        const map = new Map<string, TimelineClip[]>();
+        for (const clip of clips) map.set(clip.row, [...(map.get(clip.row) ?? []), clip]);
+        return map;
+    }, [clips]);
+    const clipIds = useMemo(() => new Set(clips.map((c) => c.id)), [clips]);
     const rangesByRow = useMemo(() => {
         const map = new Map<string, LaneRange[]>();
         for (const range of ranges) map.set(range.row, [...(map.get(range.row) ?? []), range]);
@@ -136,7 +233,10 @@ const KeyLanes = ({
     );
 
     const isSelected = (key: TimelineKey) => idsOf(key).every((id) => selection.has(id));
-    const selectable = () => keys.filter((k) => !k.locked && !k.members).map((k) => k.id);
+    const selectable = () => [
+        ...keys.filter((k) => !k.locked && !k.members).map((k) => k.id),
+        ...clips.filter((c) => !c.locked).map((c) => c.id)
+    ];
     const local = (e: { clientX: number; clientY: number }) => {
         const rect = root.current?.getBoundingClientRect();
         return { x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0) };
@@ -174,7 +274,7 @@ const KeyLanes = ({
         const stop = drag(e, (ev, phase) => {
             if (phase === 'start') return;
             if (phase === 'end') {
-                window.removeEventListener('keydown', onEscape, true);
+                release();
                 setPreview(null);
                 if (moved && last && !last.blocked && last.delta !== 0) {
                     onDrop({ ids: last.ids, delta: last.delta, copy: last.copy });
@@ -190,15 +290,56 @@ const KeyLanes = ({
             last = constrain({ ids, delta: time - anchor, copy: ev.shiftKey });
             setPreview(last);
         });
-        const onEscape = (ev: globalThis.KeyboardEvent) => {
-            if (ev.key !== 'Escape') return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            stop();
-            window.removeEventListener('keydown', onEscape, true);
-            setPreview(null);
-        };
-        window.addEventListener('keydown', onEscape, true);
+        const release = escapeCancels(stop, () => setPreview(null));
+    };
+
+    // a clip pressed: its body, or an edge
+    const onClipPointerDown = (e: ReactPointerEvent<HTMLElement>, clip: TimelineClip, edge: ClipDrag['edge']) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        root.current?.focus({ preventScroll: true });
+        const wasSelected = selection.has(clip.id);
+        if (e.ctrlKey || e.metaKey) {
+            onSelectionChange(
+                wasSelected ? [...selection].filter((id) => id !== clip.id) : [...selection, clip.id]
+            );
+            return;
+        }
+        if (!wasSelected) onSelectionChange(e.shiftKey ? [...selection, clip.id] : [clip.id]);
+
+        const anchor = edge === 'end' ? clip.end : clip.start;
+        const length = clip.end - clip.start;
+        const x0 = e.clientX;
+        let moved = false;
+        let last: ClipPreview | null = null;
+        const stop = drag(e, (ev, phase) => {
+            if (phase === 'start') return;
+            if (phase === 'end') {
+                release();
+                setClipPreview(null);
+                // a drag that lands where the clip is changes nothing
+                const landing = last?.landing;
+                const changed = landing && (landing.start !== clip.start || landing.end !== clip.end);
+                if (moved && last && changed) onClipDrop?.(last.drag);
+                else if (!moved && wasSelected && !ev.shiftKey) onSelectionChange([clip.id]);
+                return;
+            }
+            if (!moved && Math.abs(ev.clientX - x0) < THRESHOLD) return;
+            moved = true;
+            const raw = anchor + (ev.clientX - x0) / scale.pxPerUnit;
+            const time = snap && !ev.altKey ? snap(raw) : raw;
+            const dragged: ClipDrag = { id: clip.id, edge, stretch: edge !== 'move' && ev.shiftKey, time };
+            const free =
+                edge === 'move'
+                    ? { start: time, end: time + length }
+                    : edge === 'start'
+                      ? { start: time, end: clip.end }
+                      : { start: clip.start, end: time };
+            last = { drag: dragged, landing: constrainClip ? constrainClip(dragged) : free };
+            setClipPreview(last);
+        });
+        const release = escapeCancels(stop, () => setClipPreview(null));
     };
 
     const onLanePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -230,12 +371,49 @@ const KeyLanes = ({
                     const x = scale.x(key.time);
                     if (!key.locked && x >= left && x <= right) for (const id of idsOf(key)) hit.add(id);
                 }
+                for (const clip of clipsByRow.get(band.key) ?? []) {
+                    if (!clip.locked && scale.x(clip.end) >= left && scale.x(clip.start) <= right) hit.add(clip.id);
+                }
             }
             onSelectionChange([...hit]);
         });
     };
 
+    // an incoming clip over the lanes: the row and time under the pointer, and where it lands
+    const arrivalAt = (e: DragEvent<HTMLDivElement>) => {
+        const { x, y } = local(e);
+        const raw = scale.time(x);
+        return { row: rowAt(y), time: snap && !e.altKey ? snap(raw) : raw };
+    };
+    const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+        if (!incoming) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const { row, time } = arrivalAt(e);
+        const landing = placeIncoming?.(row, time) ?? null;
+        e.dataTransfer.dropEffect = landing ? 'move' : 'none';
+        const same =
+            arrival?.landing === landing ||
+            (arrival?.landing && landing && JSON.stringify(arrival.landing) === JSON.stringify(landing));
+        if (!arrival || !same) setArrival({ landing });
+    };
+    // left only once outside the lanes: crossing into a lane or a key leaves the one before
+    const onDragLeave = (e: DragEvent<HTMLDivElement>) => {
+        const r = root.current?.getBoundingClientRect();
+        const inside = r && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+        if (!inside) setArrival(null);
+    };
+    const onDropIn = (e: DragEvent<HTMLDivElement>) => {
+        if (!incoming) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setArrival(null);
+        const { row, time } = arrivalAt(e);
+        if (placeIncoming?.(row, time)) onIncomingDrop?.(row, time);
+    };
+
     const onDoubleClick = (e: MouseEvent<HTMLDivElement>) => {
+        if ((e.target as HTMLElement).closest('[data-clip-id]')) return;
         const target = (e.target as HTMLElement).closest<HTMLElement>('[data-key-id]');
         if (target) {
             onKeyDoubleClick?.(target.dataset.keyId!);
@@ -250,16 +428,20 @@ const KeyLanes = ({
     };
 
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        const ids = [...selection];
+        // the clipboard, duplicating and nudging are for keys; Delete is for both
+        const ids = [...selection].filter((id) => !clipIds.has(id));
+        const chosenClips = [...selection].filter((id) => clipIds.has(id));
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key.toLowerCase();
-        if ((e.key === 'Delete' || e.key === 'Backspace') && ids.length && onDelete) onDelete(ids);
-        else if (mod && key === 'a') onSelectionChange(selectable());
+        if ((e.key === 'Delete' || e.key === 'Backspace') && (ids.length || chosenClips.length)) {
+            if (ids.length) onDelete?.(ids);
+            if (chosenClips.length) onClipDelete?.(chosenClips);
+        } else if (mod && key === 'a') onSelectionChange(selectable());
         else if (mod && key === 'c' && ids.length && onCopy) onCopy(ids);
         else if (mod && key === 'x' && ids.length && onCut) onCut(ids);
         else if (mod && key === 'v' && onPaste) onPaste();
         else if (mod && key === 'd' && ids.length && onDuplicate) onDuplicate(ids);
-        else if (e.key === 'Escape' && ids.length) onSelectionChange([]);
+        else if (e.key === 'Escape' && selection.size) onSelectionChange([]);
         else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && nudgeStep && ids.length) {
             const step = nudgeStep * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowLeft' ? -1 : 1);
             const nudge = constrain({ ids, delta: step, copy: false });
@@ -272,15 +454,19 @@ const KeyLanes = ({
         if (!contextMenu) return;
         const target = (e.target as HTMLElement).closest<HTMLElement>('[data-key-id]');
         const key = target && keys.find((k) => k.id === target.dataset.keyId);
+        const clip = (e.target as HTMLElement).closest<HTMLElement>('[data-clip-id]')?.dataset.clipId;
+        const { x } = local(e);
         let items: (ContextMenuItem | null)[];
-        if (key) {
+        if (clip) {
+            if (!selection.has(clip)) onSelectionChange([clip]);
+            items = contextMenu({ clip, time: snap ? snap(scale.time(x)) : scale.time(x) });
+        } else if (key) {
             const own = idsOf(key);
             const ids = isSelected(key) ? [...new Set([...selection, ...own])] : own;
             if (!isSelected(key)) onSelectionChange(own);
             items = contextMenu({ keys: ids });
         } else {
-            const { x, y } = local(e);
-            const row = rowAt(y);
+            const row = rowAt(local(e).y);
             items = row ? contextMenu({ row, time: snap ? snap(scale.time(x)) : scale.time(x) }) : [];
         }
         if (!items.length) {
@@ -289,6 +475,9 @@ const KeyLanes = ({
         }
         setMenu(items);
     };
+
+    // the clip being dragged, drawn again where it would land
+    const dragging = clipPreview && clips.find((c) => c.id === clipPreview.drag.id);
 
     // where dragged keys would land: each dragged key, and each summary whose keys all go
     const dragged = preview ? new Set(preview.ids) : null;
@@ -313,7 +502,12 @@ const KeyLanes = ({
         // the lanes take the keys for their keys: Delete, the clipboard, Escape and the arrows
         <div
             ref={root}
-            className={['kit-lanes', preview?.blocked && 'blocked', preview?.copy && 'copying']
+            className={[
+                'kit-lanes',
+                (preview?.blocked || (clipPreview && !clipPreview.landing) || (arriving && !arriving.landing)) &&
+                    'blocked',
+                preview?.copy && 'copying'
+            ]
                 .filter(Boolean)
                 .join(' ')}
             role="listbox"
@@ -324,6 +518,10 @@ const KeyLanes = ({
             onDoubleClick={onDoubleClick}
             onKeyDown={onKeyDown}
             onContextMenu={onContextMenu}
+            onDragEnter={onDragOver}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDropIn}
         >
             {rows.map((row) => (
                 <div
@@ -340,6 +538,55 @@ const KeyLanes = ({
                             style={{ left: scale.x(range.start), width: scale.x(range.end) - scale.x(range.start) }}
                         />
                     ))}
+                    {(clipsByRow.get(row.key) ?? []).map((clip) => (
+                        <div
+                            key={clip.id}
+                            role="option"
+                            aria-selected={!clip.locked && selection.has(clip.id)}
+                            aria-label={clip.label}
+                            aria-disabled={clip.locked || undefined}
+                            data-clip-id={clip.id}
+                            title={clip.title}
+                            className={[
+                                'kit-clip',
+                                clip.reversed && 'reversed',
+                                clip.locked && 'locked',
+                                !clip.locked && selection.has(clip.id) && 'selected',
+                                clipPreview?.drag.id === clip.id && 'moving'
+                            ]
+                                .filter(Boolean)
+                                .join(' ')}
+                            style={{ left: scale.x(clip.start), width: scale.x(clip.end) - scale.x(clip.start) }}
+                            onPointerDown={clip.locked ? undefined : (e) => onClipPointerDown(e, clip, 'move')}
+                        >
+                            <span className="kit-clip-label">{clip.label}</span>
+                            {!clip.locked && (
+                                <>
+                                    <span
+                                        className="kit-clip-edge start"
+                                        onPointerDown={(e) => onClipPointerDown(e, clip, 'start')}
+                                    />
+                                    <span
+                                        className="kit-clip-edge end"
+                                        onPointerDown={(e) => onClipPointerDown(e, clip, 'end')}
+                                    />
+                                </>
+                            )}
+                        </div>
+                    ))}
+                    {clipPreview && dragging?.row === row.key && <ClipGhost preview={clipPreview} clip={dragging} />}
+                    {arriving?.landing?.row === row.key && (
+                        <div
+                            className="kit-clip ghost"
+                            style={{
+                                left: scale.x(arriving.landing.start),
+                                width: scale.x(arriving.landing.end) - scale.x(arriving.landing.start)
+                            }}
+                            aria-hidden
+                        >
+                            <span className="kit-clip-label">{incoming?.label}</span>
+                        </div>
+                    )}
                     {(byRow.get(row.key) ?? []).map((key) => (
                         <div
                             key={key.id}
@@ -389,4 +636,4 @@ const KeyLanes = ({
 };
 
 export { KeyLanes };
-export type { KeyDrag, KeyShape, LaneRange, LanesMenuTarget, TimelineKey };
+export type { ClipDrag, KeyDrag, KeyShape, LaneRange, LanesMenuTarget, TimelineClip, TimelineKey };

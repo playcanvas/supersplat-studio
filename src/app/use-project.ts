@@ -224,7 +224,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
             fail(err);
         }
         addAssets(assets);
-        if (skipped.length) say(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz and .lcc2 files`);
+        if (skipped.length) say(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz, .lcc2 and .gsaf files`);
     };
 
     // A proxy of a source as it is now, written over its old one or as a new one
@@ -397,12 +397,12 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
-    // An imported scene's migration finished with the splat's bounds: the document as the old
-    // viewer showed it replaces the first step's, and is written
-    const completeMigration = (bounds: SceneBounds) => {
+    // An imported scene's migration finished with the splat's bounds and a sequence's length: the
+    // document as the old viewer showed it replaces the first step's, and is written
+    const completeMigration = (loaded: { bounds: SceneBounds; gsafDuration?: number }) => {
         if (!migrate) return;
         setMigrate(null);
-        reset(migrate(bounds));
+        reset(migrate(loaded));
     };
 
     // What Discard removes: the files Studio put in build/, with their sizes

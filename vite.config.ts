@@ -14,6 +14,11 @@ export default defineConfig({
         format: 'es'
     },
     server: {
-        port: 5180
+        port: 5180,
+        // the viewer's own files (its decoders' wasm, fetched by url) are served from where
+        // package.json links it, outside the project
+        fs: {
+            allow: ['.', '../supersplat-viewer-v3']
+        }
     }
 });

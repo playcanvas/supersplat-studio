@@ -5,7 +5,8 @@ import type { GsplatFormat } from '@playcanvas/supersplat-viewer/settings';
 import { listFiles } from './folder';
 
 /**
- * Asks for splat files to add to a project: PLY sources, and files the viewer reads as they are.
+ * Asks for splat files to add to a project: PLY sources, and files the viewer reads as they are,
+ * splat sequences (gsaf) among them.
  *
  * @returns The files, none if the user cancelled.
  */
@@ -16,7 +17,7 @@ const pickSplats = async (): Promise<FileSystemFileHandle[]> => {
             types: [
                 {
                     description: 'Gaussian splats',
-                    accept: { 'application/octet-stream': ['.ply', '.sog', '.spz', '.lcc2'] }
+                    accept: { 'application/octet-stream': ['.ply', '.sog', '.spz', '.lcc2', '.gsaf'] }
                 }
             ]
         });
@@ -27,7 +28,7 @@ const pickSplats = async (): Promise<FileSystemFileHandle[]> => {
 };
 
 // the format of a splat file the picker offers, by its extension
-const SPLAT_FORMATS: Record<string, GsplatFormat> = { ply: 'ply', sog: 'sog', spz: 'spz', lcc2: 'lcc2' };
+const SPLAT_FORMATS: Record<string, GsplatFormat> = { ply: 'ply', sog: 'sog', spz: 'spz', lcc2: 'lcc2', gsaf: 'gsaf' };
 
 /**
  * The format of a single-file splat, from its name.

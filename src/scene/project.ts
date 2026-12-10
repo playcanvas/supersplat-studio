@@ -73,10 +73,11 @@ type OpenScene = {
     /** The files Studio has put in the build folder since the project opened. */
     created?: string[];
     /**
-     * An imported v1 or v2 scene, migrated again once the splat's bounds are known: the document
-     * as viewer 1.44.0 showed it. Nothing is written until then.
+     * An imported v1 or v2 scene, migrated again once the splat has loaded, with its bounds and
+     * an animated sequence's length: the document as viewer 1.44.0 showed it. Nothing is written
+     * until then.
      */
-    migrate?: (bounds: SceneBounds) => ExperienceSettingsV3;
+    migrate?: (loaded: { bounds: SceneBounds; gsafDuration?: number }) => ExperienceSettingsV3;
 };
 
 const STREAMED_ABOVE = 1_000_000;

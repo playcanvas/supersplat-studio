@@ -15,19 +15,38 @@ import {
     TrackList,
     Transport
 } from '.';
-import type { KeyDrag, KeyState, StepUnit, TimelineKey, TimeSignal, TimeView, TrackRow } from '.';
+import type {
+    ClipDrag,
+    KeyDrag,
+    KeyState,
+    StepUnit,
+    TimelineClip,
+    TimelineKey,
+    TimeSignal,
+    TimeView,
+    TrackRow
+} from '.';
 
 // The gallery's timeline, live over a small made-up animation, with time in seconds shown as
 // frames: a camera track with a cut, a field of view track, and a rocket's spin that repeats every
-// two seconds (its repeats drawn as locked keys). Moving a key onto another replaces it; keys stay
-// within their track. This is the gallery's own model, standing in for an owner's.
+// two seconds (its repeats drawn as locked keys), and a sequence's clips, moved and trimmed between
+// their neighbours. Moving a key onto another replaces it; keys stay within their track. This is
+// the gallery's own model, standing in for an owner's.
 
 type DemoKey = { id: string; time: number };
 type DemoTrack = { row: string; label: string; group: string; repeat?: number; keys: DemoKey[] };
 
 const GROUPS = [
     { key: 'camera', label: 'Camera', icon: 'camera-panel' },
-    { key: 'rocket', label: 'Rocket', icon: 'group' }
+    { key: 'rocket', label: 'Rocket', icon: 'group' },
+    { key: 'splat', label: 'Dancer', icon: 'node-splat' }
+];
+
+type DemoClip = { id: string; start: number; end: number };
+
+const CLIPS: DemoClip[] = [
+    { id: 'c1', start: 0.5, end: 2.5 },
+    { id: 'c2', start: 3, end: 5.5 }
 ];
 
 let nextId = 0;
@@ -74,6 +93,7 @@ const GalleryTimeline = () => {
     const [activeRow, setActiveRow] = useState<string | null>('pose');
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [clipboard, setClipboard] = useState<{ row: string; offset: number }[]>([]);
+    const [clips, setClips] = useState(CLIPS);
     const time = useMemo(() => createTimeSignal(0), []);
     const frame = useFrame(time, fps);
 
@@ -108,6 +128,7 @@ const GalleryTimeline = () => {
         const open = !closed.has(group.key);
         const head: TrackRow = { key: group.key, depth: 0, label: group.label, icon: group.icon, branch: true, open };
         if (!open) return [head];
+        if (group.key === 'splat') return [head, { key: 'sequence', depth: 1, label: 'Sequence time' }];
         return [
             head,
             ...tracks
@@ -163,6 +184,28 @@ const GalleryTimeline = () => {
         }
     }
     const ranges = tracks.filter((t) => t.repeat).map((t) => ({ row: t.row, start: 0, end: endOf(t) }));
+    const timelineClips: TimelineClip[] = clips.map((c, i) => ({
+        ...c,
+        row: 'sequence',
+        label: `Clip ${i + 1}`,
+        title: 'Drag to move it; drag an edge to trim it'
+    }));
+
+    // a clip kept between its neighbours and within the clock, a frame long at least
+    const constrainClip = ({ id, edge, time: t }: ClipDrag) => {
+        const i = clips.findIndex((c) => c.id === id);
+        const clip = clips[i];
+        const lo = i > 0 ? clips[i - 1].end : 0;
+        const hi = i + 1 < clips.length ? clips[i + 1].start : duration;
+        const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+        if (edge === 'move') {
+            const start = clamp(t, lo, hi - (clip.end - clip.start));
+            return { start, end: start + clip.end - clip.start };
+        }
+        return edge === 'start'
+            ? { start: clamp(t, lo, clip.end - 1 / fps), end: clip.end }
+            : { start: clip.start, end: clamp(t, clip.start + 1 / fps, hi) };
+    };
 
     // a drag kept within each track; the keys it lands on are replaced
     const constrainDrag = ({ ids, delta }: KeyDrag) => {
@@ -369,8 +412,24 @@ const GalleryTimeline = () => {
                     onPaste={paste}
                     onLaneDoubleClick={addKey}
                     nudgeStep={1 / fps}
+                    clips={timelineClips}
+                    constrainClip={constrainClip}
+                    onClipDrop={(dragged) =>
+                        setClips(clips.map((c) => (c.id === dragged.id ? { ...c, ...constrainClip(dragged) } : c)))
+                    }
+                    onClipDelete={(ids) => setClips(clips.filter((c) => !ids.includes(c.id)))}
                     contextMenu={(target) =>
-                        'keys' in target
+                        'clip' in target
+                            ? [
+                                  {
+                                      text: 'Delete',
+                                      icon: 'delete',
+                                      destructive: true,
+                                      shortcut: '⌫',
+                                      onSelect: () => setClips(clips.filter((c) => c.id !== target.clip))
+                                  }
+                              ]
+                            : 'keys' in target
                             ? [
                                   { text: 'Copy', icon: 'copy', shortcut: '⌘C', onSelect: () => copy(target.keys) },
                                   null,

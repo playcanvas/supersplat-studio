@@ -18,7 +18,7 @@ export { Icon, iconNames } from './icon';
 export { KeyButton } from './key-button';
 export type { KeyState } from './key-button';
 export { KeyLanes } from './key-lanes';
-export type { KeyDrag, KeyShape, LaneRange, LanesMenuTarget, TimelineKey } from './key-lanes';
+export type { ClipDrag, KeyDrag, KeyShape, LaneRange, LanesMenuTarget, TimelineClip, TimelineKey } from './key-lanes';
 export { ColorRow, SelectRow, SliderRow, TextRow, ToggleRow, VectorRow } from './field-rows';
 export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput } from './inputs';
 export type { Vec3 } from './inputs';

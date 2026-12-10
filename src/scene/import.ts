@@ -60,8 +60,9 @@ const copyTree = async (from: FileSystemDirectoryHandle, to: FileSystemDirectory
 
 /**
  * Makes a published scene into a new project. A v1 or v2 scene is migrated at once, and again
- * with the splat's bounds once the viewer has loaded it (`migrate`): the v2 viewer measured them
- * to place a camera and make up an animation when the settings had none.
+ * once the viewer has loaded the splat (`migrate`), with its bounds and a sequence's length: the
+ * v2 viewer measured the bounds to place a camera and make up an animation when the settings had
+ * none, and played an animated sequence on an animation of its own.
  *
  * @param scene - The published scene's folder: settings.json and the files it shows.
  * @param root - The new project's folder, opened for writing.
@@ -88,7 +89,7 @@ const importScene = async (scene: FileSystemDirectoryHandle, root: FileSystemDir
         ...project,
         document,
         created,
-        migrate: migrated ? (bounds) => importSettings(json, { ...inputs, bounds }) : undefined
+        migrate: migrated ? (loaded) => importSettings(json, { ...inputs, ...loaded }) : undefined
     };
 };
 

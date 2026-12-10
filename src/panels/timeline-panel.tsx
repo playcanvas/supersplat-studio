@@ -1,4 +1,5 @@
 import { loopTime } from '@playcanvas/supersplat-viewer/authoring';
+import type { SplatSequence } from '@playcanvas/supersplat-viewer/authoring';
 import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -24,6 +25,19 @@ import {
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
 import { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, trackLabel } from '../scene/animation';
+import {
+    addSequenceClip,
+    clipId,
+    clipLanding,
+    clipRepeats,
+    clipSpeed,
+    deleteClips,
+    editClip,
+    reverseClip,
+    sequenceLanding,
+    trackClips
+} from '../scene/clips';
+import type { Clip, Sequence } from '../scene/clips';
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
@@ -44,6 +58,7 @@ import type {
     LanesMenuTarget,
     LaneRange,
     StepUnit,
+    TimelineClip,
     TimelineKey,
     TimeView,
     TrackRow
@@ -56,6 +71,8 @@ import { ELEMENT_LABELS, KIND_ICONS } from './outliner';
 // viewer shows its values at the playhead (splat weights and sequence frames, the sky, the fog);
 // the cameras it moves follow in the viewport, and the view can look through the one it poses.
 // Keys move, copy, paste, duplicate and delete, and tracks cut at the playhead (scene/anim-ops).
+// A splat's sequence shows as clips, moved, trimmed, stretched, reversed and cut (scene/clips);
+// a splat sequence dragged from the Scene Manager drops in as a clip where it's let go.
 
 const SETTINGS: Record<string, { label: string; icon: string }> = {
     'background.skybox': { label: 'Sky', icon: 'sky' },
@@ -63,6 +80,17 @@ const SETTINGS: Record<string, { label: string; icon: string }> = {
 };
 
 const LOOP_WORDS = { none: 'plays once', repeat: 'loops', pingpong: 'ping-pongs' } as const;
+
+const CLIP_TITLE = 'Drag to move it; drag an edge to trim it, with Shift to change its speed';
+
+// what a clip plays: the sequence's frames (its seconds before it loads), and its speed when not 1
+const clipLabel = (clip: Clip, sequence: SplatSequence | null) => {
+    const range = sequence
+        ? `Frames ${Math.round(clip.from * sequence.frameRate)}–${Math.round(clip.to * sequence.frameRate)}`
+        : `${+clip.from.toFixed(2)}–${+clip.to.toFixed(2)} s`;
+    const speed = Math.abs(clipSpeed(clip));
+    return Math.abs(speed - 1) < 1e-3 ? range : `${range}, ${+speed.toFixed(2)}×`;
+};
 
 // what a group of tracks animates, named as the outliner names it
 const groupLabel = (doc: ExperienceSettingsV3, target: TrackTarget) => {
@@ -86,6 +114,10 @@ type TimelinePanelProps = {
     keying: Keying;
     /** What the scene's selection keys: a camera, or a node (a splat's, say); null for neither. */
     keyTarget: EditorTarget | null;
+    /** Each splat's animated sequence, by index, once loaded. */
+    sequences: readonly (SplatSequence | null)[];
+    /** A splat sequence being dragged from the Scene Manager, which drops in as a clip. */
+    incoming: { splat: number; sequence: Sequence; label: string } | null;
 };
 
 /**
@@ -94,7 +126,16 @@ type TimelinePanelProps = {
  * @param props - The scene, the editor that previews it, where its edits go, and the keying state.
  * @returns The panel.
  */
-const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, keyTarget }: TimelinePanelProps) => {
+const TimelinePanel = ({
+    scene,
+    editor,
+    onChange,
+    onAnimationChange,
+    keying,
+    keyTarget,
+    sequences,
+    incoming
+}: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
     const { index, time, pending } = keying;
@@ -174,19 +215,27 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
         };
     }, [editor, doc, animation, index, camera, through, time, pending]);
 
-    // the rows, keys and ranges: a group per target, its tracks under it while it's open
+    // the rows, keys, clips and ranges: a group per target, its tracks under it while it's open
     const animationIds = scene.ids.animations[index];
-    const { rows, keys, ranges, keyTimes, rowTracks } = useMemo(() => {
+    const { rows, keys, clips, sources, ranges, keyTimes, rowTracks, incomingRow } = useMemo(() => {
         const rows: TrackRow[] = [];
         const keys: TimelineKey[] = [];
+        const clips: TimelineClip[] = [];
+        // each clip's sequence length, null before it loads
+        const sources = new Map<string, number | null>();
         const ranges: LaneRange[] = [];
         const keyTimes = new Set<number>();
         // each row's tracks, by index: a group's, or a track's own
         const rowTracks = new Map<string, number[]>();
-        if (!animation) return { rows, keys, ranges, keyTimes: [], rowTracks };
+        if (!animation) return { rows, keys, clips, sources, ranges, keyTimes: [], rowTracks, incomingRow: null };
+        // a dragged sequence lands on its splat's sequence track, open for it, or on a row of its own
+        const incomingTrack = incoming
+            ? animation.tracks.findIndex((tr) => 'splat' in tr.target && tr.target.splat === incoming.splat && 'time' in tr.keyframes.values)
+            : -1;
+        let incomingRow: string | null = null;
         for (const group of groupTracks(animation)) {
             rowTracks.set(group.key, group.tracks);
-            const open = !closed.has(group.key);
+            const open = !closed.has(group.key) || group.tracks.includes(incomingTrack);
             rows.push({
                 key: group.key,
                 depth: 0,
@@ -201,21 +250,42 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
                 const { id: trackId, keys: keyIds } = animationIds.tracks[ti];
                 const row = `track:${trackId}`;
                 rowTracks.set(row, [ti]);
+                if (ti === incomingTrack) incomingRow = row;
                 if (open) rows.push({ key: row, depth: 1, label: trackLabel(track) });
                 const { times } = track.keyframes;
+                // a sequence's clips stand for its keys on its row, the repeats of a shorter track locked
+                const trackClipList = trackClips(track);
+                if (trackClipList) {
+                    const sequence = 'splat' in track.target ? (sequences[track.target.splat] ?? null) : null;
+                    const clip = (c: Clip, id: string, locked?: boolean): TimelineClip => ({
+                        id,
+                        row,
+                        start: c.start,
+                        end: c.end,
+                        label: clipLabel(c, sequence),
+                        title: locked ? undefined : CLIP_TITLE,
+                        reversed: c.to < c.from,
+                        locked
+                    });
+                    trackClipList.forEach((c, n) => {
+                        clips.push(clip(c, clipId(trackId, n)));
+                        sources.set(clipId(trackId, n), sequence?.duration ?? null);
+                    });
+                    clipRepeats(track, trackClipList, duration).forEach((c, r) => clips.push(clip(c, `${row}~${r}`, true)));
+                }
                 const shown: number[] = [];
                 times.forEach((t, k) => {
                     const id = keyIds[k];
                     const cutOut = k + 1 < times.length && Math.abs(times[k + 1] - t) < EPSILON;
                     const cutIn = k > 0 && Math.abs(times[k - 1] - t) < EPSILON;
-                    keys.push({ id, row, time: t, shape: cutOut ? 'cut-out' : cutIn ? 'cut-in' : undefined });
+                    if (!trackClipList) keys.push({ id, row, time: t, shape: cutOut ? 'cut-out' : cutIn ? 'cut-in' : undefined });
                     shown.push(t);
                     keyTimes.add(t);
                     const at = [...members.keys()].find((m) => Math.abs(m - t) < EPSILON) ?? t;
                     members.set(at, [...(members.get(at) ?? []), id]);
                 });
                 // a shorter track's repeats, locked, where no key already is
-                repeats(track, duration).forEach((t, r) => {
+                if (!trackClipList) repeats(track, duration).forEach((t, r) => {
                     if (shown.some((s) => Math.abs(s - t) < EPSILON)) return;
                     shown.push(t);
                     keys.push({ id: `${row}~${r}`, row, time: t, locked: true });
@@ -226,19 +296,25 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
                 keys.push({ id: `${group.key}@${t}`, row: group.key, time: t, shape: 'summary', members: ids });
             }
         }
-        return { rows, keys, ranges, keyTimes: [...keyTimes].sort((a, b) => a - b), rowTracks };
-    }, [doc, animation, animationIds, duration, closed]);
+        if (incoming && incomingTrack < 0) {
+            rows.push({ key: 'incoming', depth: 0, label: incoming.label, icon: 'node-splat', branch: true, open: true });
+            rows.push({ key: 'incoming:track', depth: 1, label: 'Sequence time' });
+            incomingRow = 'incoming:track';
+        }
+        const sorted = [...keyTimes].sort((a, b) => a - b);
+        return { rows, keys, clips, sources, ranges, keyTimes: sorted, rowTracks, incomingRow };
+    }, [doc, animation, animationIds, duration, closed, sequences, incoming]);
 
     const span = useMemo(() => ({ start: 0, end: duration }), [duration]);
     const limits = useMemo(
         () => ({ min: -1, max: Math.max(duration * 1.5, duration + 2), minSpan: 10 / fps }),
         [duration, fps]
     );
-    // the selected keys still there, as an undo may have taken some
+    // the selected keys and clips still there, as an undo may have taken some
     const selected = useMemo(() => {
-        const present = new Set(keys.map((k) => k.id));
+        const present = new Set([...keys.map((k) => k.id), ...clips.map((c) => c.id)]);
         return new Set([...selection].filter((id) => present.has(id)));
-    }, [keys, selection]);
+    }, [keys, clips, selection]);
 
     const step = (direction: -1 | 1, unit: StepUnit) => {
         setPlaying(false);
@@ -281,6 +357,12 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
     const cut = (row: string | null, at = snap(time.get())) =>
         commit(cutAt(scene, index, row ? (rowTracks.get(row) ?? []) : (animation?.tracks ?? []).map((_, t) => t), at));
 
+    const sequenceOf = (id: string) => sources.get(id) ?? null;
+    const removeClips = (ids: string[]) => {
+        onChange(deleteClips(scene, index, ids));
+        setSelection(new Set());
+    };
+
     // Add Key at the playhead: looking through a camera, the view's pose on it; otherwise the
     // selection as it's shown, a camera's pose or a node's transform
     const keySelection = () => {
@@ -316,6 +398,15 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
         !!doc.start?.animations?.includes(index) || JSON.stringify(doc).includes(`"playAnimation","animation":${index}}`);
 
     const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
+        if ('clip' in target) {
+            const row = clips.find((c) => c.id === target.clip)?.row ?? null;
+            return [
+                { text: 'Cut here', shortcut: '⇧↵', onSelect: () => cut(row, target.time) },
+                { text: 'Reverse', onSelect: () => onChange(reverseClip(scene, index, target.clip)) },
+                null,
+                { text: 'Delete', shortcut: '⌫', destructive: true, onSelect: () => removeClips([target.clip]) }
+            ];
+        }
         if ('row' in target) {
             return [
                 { text: 'Paste here', shortcut: '⌘V', disabled: !clipboard, onSelect: () => paste(target.time) },
@@ -504,6 +595,25 @@ const TimelinePanel = ({ scene, editor, onChange, onAnimationChange, keying, key
                         onDuplicate={(ids) => commit(duplicateKeys(scene, index, ids))}
                         nudgeStep={1 / fps}
                         contextMenu={menu}
+                        clips={clips}
+                        constrainClip={({ id, ...edit }) => clipLanding(scene, index, id, edit, sequenceOf(id))}
+                        onClipDrop={({ id, ...edit }) => onChange(editClip(scene, index, id, edit, sequenceOf(id)))}
+                        onClipDelete={removeClips}
+                        incoming={incoming && { label: incoming.label }}
+                        placeIncoming={(_, at) => {
+                            const landed = incoming && sequenceLanding(scene, index, incoming.splat, at, incoming.sequence);
+                            return landed && incomingRow ? { row: incomingRow, start: landed.clip.start, end: landed.clip.end } : null;
+                        }}
+                        onIncomingDrop={(_, at) => {
+                            if (!incoming) return;
+                            const added = addSequenceClip(scene, index, incoming.splat, at, incoming.sequence);
+                            if (typeof added === 'string') {
+                                onChange(added);
+                                return;
+                            }
+                            onChange(added.scene);
+                            setSelection(new Set([added.clip]));
+                        }}
                     />
                 }
                 playhead={<Playhead time={time} format={frames} follow={playing} />}

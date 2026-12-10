@@ -56,6 +56,8 @@ type TreeViewProps = {
     onDropEnd?: (dragged: string) => void;
     /** Whether a dragged row may be dropped below the rows. */
     canDropEnd?: (dragged: string) => boolean;
+    /** A row's drag started (its key), or ended wherever it went (null), for drops elsewhere. */
+    onDragChange?: (dragged: string | null) => void;
     /** Wraps a row, as in a context menu. */
     wrapRow?: (item: TreeItem, row: ReactElement) => ReactElement;
     className?: string;
@@ -95,6 +97,7 @@ const TreeView = ({
     onDrop,
     onDropEnd,
     canDropEnd,
+    onDragChange,
     wrapRow,
     className
 }: TreeViewProps) => {
@@ -183,6 +186,7 @@ const TreeView = ({
     };
 
     const endDrag = () => {
+        if (dragged.current) onDragChange?.(null);
         dragged.current = null;
         setDrop(null);
     };
@@ -221,6 +225,7 @@ const TreeView = ({
                     e.dataTransfer.setData(DRAG_TYPE, item.key);
                     e.dataTransfer.effectAllowed = 'move';
                     onSelect(item.key);
+                    onDragChange?.(item.key);
                 }}
                 onDragOver={(e) => {
                     // files dragged in are the app's to take

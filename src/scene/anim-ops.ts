@@ -528,6 +528,45 @@ const addAnimation = ({ doc, ids }: Scene) => {
 };
 
 /**
+ * Adds an animation playing a splat's sequence through once and again, at the sequence's frame
+ * rate, started with the experience as an imported sequence is; shown first when nothing else is.
+ *
+ * @param scene - The document and its ids.
+ * @param splat - The splat element.
+ * @param sequence - Its sequence's length and frame rate.
+ * @param sequence.duration - Seconds.
+ * @param sequence.frameRate - Frames a second.
+ * @returns The scene.
+ */
+const addSequence = ({ doc, ids }: Scene, splat: number, sequence: { duration: number; frameRate: number }): Scene => {
+    const animations = doc.animations ?? [];
+    const { duration, frameRate: fps } = sequence;
+    const animation: Animation = {
+        name: freeName(animations, 'Sequence', 'Sequence'),
+        controllable: true,
+        duration,
+        loopMode: 'repeat',
+        frameRate: fps,
+        tracks: [
+            {
+                target: { splat },
+                duration,
+                loopMode: 'repeat',
+                interpolation: 'linear',
+                keyframes: { times: [0, duration], values: { time: [0, duration] } }
+            }
+        ]
+    };
+    const index = animations.length;
+    const start = { ...doc.start, animations: [...(doc.start?.animations ?? []), index] };
+    if (start.timeline === undefined) start.timeline = index;
+    return {
+        doc: { ...doc, animations: [...animations, animation], start },
+        ids: { ...ids, animations: [...ids.animations, makeAnimationIds(animation)] }
+    };
+};
+
+/**
  * Duplicates an animation after the others, named after it. Nothing starts the copy.
  *
  * @param scene - The document and its ids.
@@ -630,6 +669,7 @@ const setTrackDuration = ({ doc, ids }: Scene, index: number, track: number, dur
 export type { KeyClip, KeyEdit };
 export {
     addAnimation,
+    addSequence,
     keyPose,
     keyTransform,
     unkey,

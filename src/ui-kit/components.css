@@ -1842,6 +1842,89 @@
         box-shadow: inset 0 0 0 1.5px var(--kit-error);
     }
 
+    /* a clip: a bar on its row, moved by its body, trimmed (Shift: stretched) by its edges */
+    .kit-clip {
+        position: absolute;
+        top: 3px;
+        bottom: 4px;
+        display: flex;
+        align-items: center;
+        min-width: 2px;
+        overflow: hidden;
+        border-radius: var(--kit-radius-small);
+        background: color-mix(in srgb, var(--kit-accent-2) 30%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kit-accent-2) 70%, transparent);
+        cursor: grab;
+    }
+
+    .kit-clip:hover {
+        background: color-mix(in srgb, var(--kit-accent-2) 40%, transparent);
+    }
+
+    .kit-clip.selected {
+        box-shadow: inset 0 0 0 1.5px var(--kit-text-primary);
+    }
+
+    /* playing backwards: stripes leaning the other way */
+    .kit-clip.reversed {
+        background-image: repeating-linear-gradient(
+            -45deg,
+            transparent 0 6px,
+            rgb(0 0 0 / 15%) 6px 12px
+        );
+    }
+
+    .kit-clip.locked {
+        opacity: 0.35;
+        pointer-events: none;
+    }
+
+    .kit-clip.moving {
+        opacity: 0.35;
+    }
+
+    .kit-clip.ghost {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--kit-text-primary);
+        pointer-events: none;
+    }
+
+    .kit-clip.ghost.blocked {
+        box-shadow: inset 0 0 0 1.5px var(--kit-error);
+    }
+
+    .kit-clip-label {
+        flex: 1;
+        min-width: 0;
+        padding: 0 8px;
+        overflow: hidden;
+        color: var(--kit-text-primary);
+        font-size: var(--kit-font-size-s);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    .kit-clip-edge {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 6px;
+        cursor: ew-resize;
+    }
+
+    .kit-clip-edge.start {
+        left: 0;
+    }
+
+    .kit-clip-edge.end {
+        right: 0;
+    }
+
+    .kit-clip-edge:hover {
+        background: rgb(255 255 255 / 25%);
+    }
+
     .kit-lanes-box {
         position: absolute;
         border: 1px solid var(--kit-accent);
