@@ -36,7 +36,8 @@ const StatusButton = ({ children, onClick, active, disabled, title, className }:
         type="button"
         className={['kit-status-button', active && 'active', className].filter(Boolean).join(' ')}
         disabled={disabled}
-        title={title}
+        data-tooltip={title}
+        data-tooltip-side="top"
         onClick={onClick}
     >
         {children}

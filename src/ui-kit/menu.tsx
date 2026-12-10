@@ -76,7 +76,8 @@ const Menu = ({ label, items }: MenuProps) => (
                             key={item.text}
                             className="kit-menu-row"
                             disabled={item.disabled}
-                            title={item.title}
+                            data-tooltip={item.title}
+                            data-tooltip-side="right"
                             onSelect={item.onSelect}
                         >
                             <span className="kit-menu-row-icon">

@@ -9,6 +9,8 @@ import { Icon } from './icon';
 type ToolbarProps = {
     /** Laid out down, as the editor's right toolbar, or across, as its bottom toolbar. */
     vertical?: boolean;
+    /** Which side of a control its tooltip shows: away from the window's edge the bar is on. */
+    tooltipSide?: 'top' | 'bottom' | 'left' | 'right';
     /** Its accessible name. */
     label: string;
     className?: string;
@@ -18,14 +20,15 @@ type ToolbarProps = {
 /**
  * A bar of toolbar controls.
  *
- * @param props - Its direction, name, class and controls.
+ * @param props - Its direction, its tooltips' side, name, class and controls.
  * @returns The toolbar.
  */
-const Toolbar = ({ vertical, label, className, children }: ToolbarProps) => (
+const Toolbar = ({ vertical, tooltipSide, label, className, children }: ToolbarProps) => (
     <div
         role="toolbar"
         aria-label={label}
         aria-orientation={vertical ? 'vertical' : 'horizontal'}
+        data-tooltip-side={tooltipSide}
         className={['kit-toolbar', vertical ? 'vertical' : 'horizontal', className].filter(Boolean).join(' ')}
     >
         {children}
@@ -54,7 +57,7 @@ const control = (kind: string, { icon, label, title, onClick, disabled, classNam
         className={[kind, on && 'active', className].filter(Boolean).join(' ')}
         aria-label={label}
         aria-pressed={on === undefined ? undefined : on}
-        title={title ?? label}
+        data-tooltip={title ?? label}
         disabled={disabled}
         onClick={onClick}
     >

@@ -1,19 +1,11 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import { Box, MapPin, Shield, Volume2, Wand2, Video, Zap } from 'lucide-react';
+import { MapPin, Shield, Volume2, Wand2, Zap } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
-import {
-    ContextMenu,
-    ContextMenuContent,
-    ContextMenuItem,
-    ContextMenuSeparator,
-    ContextMenuShortcut,
-    ContextMenuTrigger
-} from '../ui/context-menu';
-import { PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
+import { ContextMenu, PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
 import type { TreeItem, Where } from '../ui-kit';
 
 type OutlinerProps = {
@@ -333,42 +325,41 @@ const Outliner = ({
                 wrapRow={(item, view) => {
                     const row = byKey.get(item.key)!;
                     if (row.kind === 'scene') return view;
+                    const node = row.node;
                     return (
-                        <ContextMenu key={row.key} onOpenChange={(opened) => opened && onSelect(row.target)}>
-                            <ContextMenuTrigger asChild>{view}</ContextMenuTrigger>
-                            {/* closing for Rename, the focus goes to the rename field, not the row */}
-                            <ContextMenuContent
-                                onCloseAutoFocus={(e) => {
-                                    if (!renamingRef.current) return;
-                                    e.preventDefault();
-                                    document.querySelector<HTMLInputElement>('.outliner .kit-tree-rename')?.focus();
-                                }}
-                            >
-                                {row.node !== undefined && (
-                                    <>
-                                        <ContextMenuItem onSelect={() => onAddNode(row.node!)}>
-                                            <Box />
-                                            Add child node
-                                        </ContextMenuItem>
-                                        <ContextMenuItem
-                                            disabled={!onAddCamera}
-                                            onSelect={() => onAddCamera?.(row.node!)}
-                                        >
-                                            <Video />
-                                            Add camera from view
-                                        </ContextMenuItem>
-                                        <ContextMenuSeparator />
-                                    </>
-                                )}
-                                <ContextMenuItem onSelect={() => startRename(row.key)}>
-                                    Rename
-                                    <ContextMenuShortcut>F2</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuItem variant="destructive" onSelect={() => onDelete(row.target)}>
-                                    Delete
-                                    <ContextMenuShortcut>⌫</ContextMenuShortcut>
-                                </ContextMenuItem>
-                            </ContextMenuContent>
+                        <ContextMenu
+                            key={row.key}
+                            onOpenChange={(opened) => opened && onSelect(row.target)}
+                            // closing for Rename, the focus goes to the rename field, not the row
+                            onCloseAutoFocus={(e) => {
+                                if (!renamingRef.current) return;
+                                e.preventDefault();
+                                document.querySelector<HTMLInputElement>('.outliner .kit-tree-rename')?.focus();
+                            }}
+                            items={[
+                                ...(node !== undefined
+                                    ? [
+                                          { text: 'Add child node', icon: 'group', onSelect: () => onAddNode(node) },
+                                          {
+                                              text: 'Add camera from view',
+                                              icon: 'camera-panel',
+                                              disabled: !onAddCamera,
+                                              onSelect: () => onAddCamera?.(node)
+                                          },
+                                          null
+                                      ]
+                                    : []),
+                                { text: 'Rename', shortcut: 'F2', onSelect: () => startRename(row.key) },
+                                {
+                                    text: 'Delete',
+                                    icon: 'delete',
+                                    shortcut: '⌫',
+                                    destructive: true,
+                                    onSelect: () => onDelete(row.target)
+                                }
+                            ]}
+                        >
+                            {view}
                         </ContextMenu>
                     );
                 }}

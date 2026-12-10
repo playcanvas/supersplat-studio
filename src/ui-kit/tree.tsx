@@ -302,7 +302,7 @@ const TreeView = ({
                         tabIndex={-1}
                         className="kit-tree-delete"
                         aria-label={`Delete ${item.label}`}
-                        title="Delete"
+                        data-tooltip="Delete"
                         onClick={(e) => {
                             e.stopPropagation();
                             onDelete(item.key);

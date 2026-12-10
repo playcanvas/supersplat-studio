@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 
+import { SectionClipboard, SectionFields, useSectionFields } from './clipboard';
 import { Icon } from './icon';
 import { Toggle } from './inputs';
 
@@ -77,7 +78,8 @@ const PanelHeaderButton = ({ icon, label, title, onClick, active, disabled }: Pa
     <button
         type="button"
         className={active ? 'kit-panel-header-button active' : 'kit-panel-header-button'}
-        title={title ?? label}
+        data-tooltip={title ?? label}
+        data-tooltip-side="top"
         aria-label={label}
         aria-pressed={active === undefined ? undefined : active}
         disabled={disabled}
@@ -141,35 +143,43 @@ const PanelSection = ({
             toggle();
         }
     };
-    const showRows = !isCollapsed && (!switchable || enabled) && children;
+    // collapsed rows stay, hidden, so the header's copy has them
+    const showRows = (!switchable || enabled) && children;
+    const registry = useSectionFields();
     return (
         <section className={['kit-panel-section', isCollapsed && 'collapsed', className].filter(Boolean).join(' ')}>
-            <div
-                className="kit-panel-header"
-                role="button"
-                tabIndex={0}
-                aria-expanded={!isCollapsed}
-                onClick={toggle}
-                onKeyDown={onKey}
-            >
-                {headerIcon(icon)}
-                <span className="kit-panel-header-label">{title}</span>
-                {actions}
-                {switchable && (
-                    // the switch acts alone: it stops its own clicks, and the header ignores keys aimed at it
-                    <span className="flex px-1.5">
-                        <Toggle
-                            value={enabled}
-                            label={`${typeof title === 'string' ? title : 'Section'} enabled`}
-                            onChange={onEnabledChange}
-                        />
+            <SectionClipboard registry={registry}>
+                <div
+                    className="kit-panel-header"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!isCollapsed}
+                    onClick={toggle}
+                    onKeyDown={onKey}
+                >
+                    {headerIcon(icon)}
+                    <span className="kit-panel-header-label">{title}</span>
+                    {actions}
+                    {switchable && (
+                        // the switch acts alone: it stops its own clicks, and the header ignores keys aimed at it
+                        <span className="flex px-1.5">
+                            <Toggle
+                                value={enabled}
+                                label={`${typeof title === 'string' ? title : 'Section'} enabled`}
+                                onChange={onEnabledChange}
+                            />
+                        </span>
+                    )}
+                    <span className="kit-panel-section-chevron">
+                        <Icon name="arrow" size={12} />
                     </span>
-                )}
-                <span className="kit-panel-section-chevron">
-                    <Icon name="arrow" size={12} />
-                </span>
-            </div>
-            {showRows && <div className="kit-panel-section-content">{children}</div>}
+                </div>
+            </SectionClipboard>
+            {showRows && (
+                <SectionFields.Provider value={registry}>
+                    <div className="kit-panel-section-content">{children}</div>
+                </SectionFields.Provider>
+            )}
         </section>
     );
 };

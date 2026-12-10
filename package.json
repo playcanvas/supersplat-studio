@@ -33,12 +33,10 @@
     "@radix-ui/react-menubar": "1.2.4",
     "@radix-ui/react-select": "2.4.3",
     "@radix-ui/react-slider": "1.6.3",
-    "clsx": "2.1.1",
     "lucide-react": "0.563.0",
     "playcanvas": "2.24.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "tailwind-merge": "3.7.3"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@playcanvas/eslint-config": "3.0.0",

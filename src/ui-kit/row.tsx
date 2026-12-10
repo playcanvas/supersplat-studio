@@ -1,6 +1,9 @@
 import { createContext, useContext, useId } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
+import { RowClipboard } from './clipboard';
+import type { ClipboardField } from './clipboard';
+
 // The editor's property rows (property-row.ts): a label that flexes, then a control column of a
 // fixed width per panel, so every control in a panel starts at the same x. A row's control learns
 // the row's id and label from context, for its label to point at it and for its accessible name
@@ -22,6 +25,8 @@ type PropertyRowProps = {
     title?: string;
     /** The control column's width for this row; panels usually set `--kit-row-control-width` instead. */
     controlWidth?: number;
+    /** Its value, for the right-click menu that copies and pastes it. */
+    clipboard?: ClipboardField;
     className?: string;
     children?: ReactNode;
 };
@@ -29,20 +34,27 @@ type PropertyRowProps = {
 /**
  * A label and its control.
  *
- * @param props - The label, its tooltip, the control column's width and the control.
+ * @param props - The label, its tooltip, the control column's width, its clipboard and the control.
  * @returns The row.
  */
-const PropertyRow = ({ label, title, controlWidth, className, children }: PropertyRowProps) => {
+const PropertyRow = ({ label, title, controlWidth, clipboard, className, children }: PropertyRowProps) => {
     const id = useId();
     const style = controlWidth ? ({ '--kit-row-control-width': `${controlWidth}px` } as CSSProperties) : undefined;
     return (
         <RowContext.Provider value={{ id, label }}>
-            <div className={className ? `kit-property-row ${className}` : 'kit-property-row'} style={style}>
-                <label className="kit-property-row-label" htmlFor={id} title={title}>
-                    {label}
-                </label>
-                <div className="kit-property-row-control">{children}</div>
-            </div>
+            <RowClipboard label={label} field={clipboard}>
+                <div className={className ? `kit-property-row ${className}` : 'kit-property-row'} style={style}>
+                    <label
+                        className="kit-property-row-label"
+                        htmlFor={id}
+                        data-tooltip={title}
+                        data-tooltip-side="left"
+                    >
+                        {label}
+                    </label>
+                    <div className="kit-property-row-control">{children}</div>
+                </div>
+            </RowClipboard>
         </RowContext.Provider>
     );
 };

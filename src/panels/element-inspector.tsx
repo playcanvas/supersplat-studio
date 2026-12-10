@@ -72,7 +72,7 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
             {source && (
                 <>
                     <Row label="Source">
-                        <span className="truncate text-xs text-muted-foreground" title={source.record.name}>
+                        <span className="truncate text-xs text-muted-foreground" data-tooltip={source.record.name}>
                             {source.record.name} ({formatCount(source.record.count)} gaussians)
                         </span>
                     </Row>

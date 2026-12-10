@@ -1206,3 +1206,63 @@
         }
     }
 }
+
+@layer components {
+    /* --- tooltip: the editor's tooltips.scss --- */
+
+    .kit-tooltip {
+        position: fixed;
+        z-index: 100;
+        width: max-content;
+        max-width: min(260px, calc(100vw - 24px));
+        padding: 4px;
+        border: 1px solid var(--kit-bg-primary);
+        background: var(--kit-bg-darkest);
+        color: var(--kit-glyph-default);
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+        line-height: 1.4;
+        pointer-events: none;
+    }
+
+    .kit-tooltip-title {
+        margin-bottom: 4px;
+        color: var(--kit-text-primary);
+        white-space: nowrap;
+    }
+
+    .kit-tooltip-body {
+        white-space: pre-line;
+    }
+
+    /* --- context menu rows: removing something in the error colour --- */
+
+    .kit-menu-row.destructive:not([data-disabled]) {
+        color: var(--kit-error-secondary);
+    }
+
+    .kit-menu-row.destructive[data-highlighted] {
+        color: var(--kit-error);
+    }
+
+    /* --- clipboard menu: the editor's clipboard-menu; Copy and Paste, sized to their text --- */
+
+    .kit-clipboard-menu .kit-menu-row {
+        min-width: 0;
+        padding-right: 16px;
+    }
+
+    .kit-clipboard-target[data-state='open'] {
+        box-shadow: inset 0 0 0 1px var(--kit-accent);
+    }
+
+    .kit-clipboard-invalid {
+        animation: kit-clipboard-invalid 0.4s ease-out;
+    }
+
+    @keyframes kit-clipboard-invalid {
+        from {
+            background-color: var(--kit-error-flash);
+        }
+    }
+}

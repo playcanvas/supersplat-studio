@@ -3,6 +3,8 @@ import * as SliderPrimitive from '@radix-ui/react-slider';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 
+import { RowClipboard } from './clipboard';
+import type { ClipboardField } from './clipboard';
 import { Icon } from './icon';
 import { RowContext, useRow } from './row';
 
@@ -333,6 +335,8 @@ type ToggleRowProps = ToggleProps & {
     label: string;
     /** The label's tooltip. */
     title?: string;
+    /** Its value, for the right-click menu that copies and pastes it. */
+    clipboard?: ClipboardField;
 };
 
 /**
@@ -341,23 +345,25 @@ type ToggleRowProps = ToggleProps & {
  * @param props - The label, tooltip, value, change handler and whether it's disabled.
  * @returns The row.
  */
-const ToggleRow = ({ label, title, value, onChange, disabled }: ToggleRowProps) => {
+const ToggleRow = ({ label, title, value, onChange, disabled, clipboard }: ToggleRowProps) => {
     const id = useId();
     return (
         <RowContext.Provider value={{ id, label }}>
-            {/* the row is a larger target for the switch's pointer users; keyboard users reach the switch */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-            <div
-                className={disabled ? 'kit-property-row toggle disabled' : 'kit-property-row toggle'}
-                onClick={() => {
-                    if (!disabled) onChange(!value);
-                }}
-            >
-                <span className="kit-property-row-label" title={title}>
-                    {label}
-                </span>
-                <Toggle value={value} onChange={onChange} disabled={disabled} label={label} />
-            </div>
+            <RowClipboard label={label} field={clipboard}>
+                {/* the row is a larger target for the switch's pointer users; keyboard users reach the switch */}
+                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+                <div
+                    className={disabled ? 'kit-property-row toggle disabled' : 'kit-property-row toggle'}
+                    onClick={() => {
+                        if (!disabled) onChange(!value);
+                    }}
+                >
+                    <span className="kit-property-row-label" data-tooltip={title} data-tooltip-side="left">
+                        {label}
+                    </span>
+                    <Toggle value={value} onChange={onChange} disabled={disabled} label={label} />
+                </div>
+            </RowClipboard>
         </RowContext.Provider>
     );
 };
@@ -487,7 +493,7 @@ const Button = ({
     <button
         type={type}
         className={['kit-button', variant, small && 'small', className].filter(Boolean).join(' ')}
-        title={title}
+        data-tooltip={title}
         disabled={disabled}
         onClick={onClick}
     >

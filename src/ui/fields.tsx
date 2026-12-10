@@ -1,20 +1,27 @@
 import type { ReactNode } from 'react';
 
 import {
+    booleanField,
+    choiceField,
     ColorInput,
+    colorField,
     NumericInput,
     PanelSection,
     PropertyRow,
     SelectInput,
     SliderInput,
     TextInput,
+    textField,
     ToggleRow,
-    VectorInput
+    VectorInput,
+    vectorField,
+    numberField
 } from '../ui-kit';
 import type { Vec3 } from '../ui-kit';
 
 // The inspector's fields, each a row of the UI kit (the SuperSplat editor's look): a label, then
-// the control in the panel's control column
+// the control in the panel's control column. Each row's value copies and pastes from its
+// right-click menu, and a section's from its header's
 
 // the decimals a step needs: 1 needs none, 0.5 one, 0.01 two
 const decimalsOf = (step: number) => {
@@ -68,7 +75,7 @@ type TextFieldProps = {
 };
 
 const TextField = ({ label, value, placeholder, onChange }: TextFieldProps) => (
-    <PropertyRow label={label}>
+    <PropertyRow label={label} clipboard={textField(value, onChange)}>
         <TextInput value={value} placeholder={placeholder} onChange={onChange} />
     </PropertyRow>
 );
@@ -84,7 +91,7 @@ type SliderProps = {
 
 /** A number with a slider for its usual range. */
 const Slider = ({ label, value, min, max, step = 0.01, onChange }: SliderProps) => (
-    <PropertyRow label={label}>
+    <PropertyRow label={label} clipboard={numberField(value, onChange, min, max)}>
         <SliderInput value={value} min={min} max={max} step={step} precision={decimalsOf(step)} onChange={onChange} />
     </PropertyRow>
 );
@@ -100,7 +107,7 @@ const Vec3Field = ({
     onChange: (value: Vec3) => void;
     step?: number;
 }) => (
-    <PropertyRow label={label}>
+    <PropertyRow label={label} clipboard={vectorField(value, onChange)}>
         <VectorInput
             value={value}
             onChange={onChange}
@@ -111,7 +118,7 @@ const Vec3Field = ({
 );
 
 const Toggle = ({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) => (
-    <ToggleRow label={label} value={value} onChange={onChange} />
+    <ToggleRow label={label} value={value} onChange={onChange} clipboard={booleanField(value, onChange)} />
 );
 
 const Select = <T extends string>({
@@ -125,13 +132,20 @@ const Select = <T extends string>({
     options: readonly { value: T; label: string }[];
     onChange: (value: T) => void;
 }) => (
-    <PropertyRow label={label}>
+    <PropertyRow
+        label={label}
+        clipboard={choiceField(
+            value,
+            onChange,
+            options.map((o) => o.value)
+        )}
+    >
         <SelectInput value={value} options={options} onChange={onChange} />
     </PropertyRow>
 );
 
 const ColorField = ({ label, value, onChange }: { label: string; value: Vec3; onChange: (value: Vec3) => void }) => (
-    <PropertyRow label={label}>
+    <PropertyRow label={label} clipboard={colorField(value, onChange)}>
         <ColorInput value={value} onChange={onChange} />
     </PropertyRow>
 );

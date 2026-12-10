@@ -29,7 +29,10 @@ import {
     ToolbarSeparator,
     ToolbarTool,
     ToolbarWell,
-    VectorInput
+    Tooltips,
+    VectorInput,
+    numberField,
+    vectorField
 } from '.';
 import type { TreeItem, Vec3 } from '.';
 
@@ -89,6 +92,7 @@ const GalleryComponents = () => {
 
     return (
         <div className="flex flex-col gap-4">
+            <Tooltips />
             <MenuBar
                 className="rounded-kit-island"
                 label="Gallery"
@@ -220,13 +224,17 @@ const GalleryComponents = () => {
                         <PropertyRow label="Name">
                             <TextInput value={name} onChange={setName} />
                         </PropertyRow>
-                        <PropertyRow label="Position">
+                        <PropertyRow label="Position" clipboard={vectorField(position, setPosition)}>
                             <VectorInput value={position} onChange={setPosition} />
                         </PropertyRow>
                         <PropertyRow label="Rotation">
                             <VectorInput value={rotation} onChange={setRotation} precision={1} step={1} />
                         </PropertyRow>
-                        <PropertyRow label="Scale">
+                        <PropertyRow
+                            label="Scale"
+                            title="Right-click to copy or paste"
+                            clipboard={numberField(scale, setScale, 0.001)}
+                        >
                             <NumericInput value={scale} onChange={setScale} min={0.001} />
                         </PropertyRow>
                         <PropertyRow label="Disabled">

@@ -58,6 +58,7 @@ import { copyIn, pickSplats, splatFormat } from './scene/splat-files';
 import { useDocumentStore } from './scene/store';
 import {
     Button,
+    ClipboardBatch,
     Dialog,
     Icon,
     Menu,
@@ -73,7 +74,8 @@ import {
     ToolbarPanelButton,
     ToolbarSeparator,
     ToolbarTool,
-    ToolbarWell
+    ToolbarWell,
+    Tooltips
 } from './ui-kit';
 import { ViewerView } from './viewer-view';
 
@@ -1309,439 +1311,449 @@ const App = () => {
     );
 
     return (
-        <div className="studio">
-            {dragging && (
-                <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
-                    {dropRefusal ?? (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to import splats')}
-                </div>
-            )}
-            {playing && opened ? (
-                // playing takes the whole window: only the way back to editing stays
-                <div className="play-bar">
-                    <span className="play-bar-dot" />
-                    <span className="play-bar-name">{`Playing ${opened.source.name}`}</span>
-                    <Button
-                        small
-                        className="play"
-                        title="Stop, and go back to editing"
-                        onClick={() => setPlaying(false)}
+        <ClipboardBatch.Provider value={store.group}>
+            <div className="studio">
+                <Tooltips />
+                {dragging && (
+                    <div className={dropRefusal ? 'drop-hint refused' : 'drop-hint'}>
+                        {dropRefusal ?? (converting ? `Drop to convert: ${ACCEPTED}` : 'Drop to import splats')}
+                    </div>
+                )}
+                {playing && opened ? (
+                    // playing takes the whole window: only the way back to editing stays
+                    <div className="play-bar">
+                        <span className="play-bar-dot" />
+                        <span className="play-bar-name">{`Playing ${opened.source.name}`}</span>
+                        <Button
+                            small
+                            className="play"
+                            title="Stop, and go back to editing"
+                            onClick={() => setPlaying(false)}
+                        >
+                            Stop
+                        </Button>
+                    </div>
+                ) : (
+                    <MenuBar
+                        className="menu-bar"
+                        label="Studio"
+                        home={
+                            <>
+                                <Icon name="logo" />
+                                SuperSplat Studio
+                            </>
+                        }
+                        menus={menus}
                     >
-                        Stop
-                    </Button>
-                </div>
-            ) : (
-                <MenuBar
-                    className="menu-bar"
-                    label="Studio"
-                    home={
-                        <>
-                            <Icon name="logo" />
-                            SuperSplat Studio
-                        </>
-                    }
-                    menus={menus}
-                >
-                    {converting && (
-                        <span className="project">
-                            <span className="kit-menu-divider" />
-                            <span className="scene-name">Convert</span>
-                            <Button
-                                small
-                                disabled={convertState.running}
-                                title={
-                                    convertState.running
-                                        ? 'Pause or cancel the conversion first'
-                                        : returnTo
-                                          ? `Reopen ${returnTo.name} with what has finished`
-                                          : 'Back to the start screen'
-                                }
-                                onClick={() => {
-                                    if (returnTo) {
-                                        void reopenProject();
-                                    } else {
-                                        setConverting(false);
-                                        enter({ page: 'start' });
-                                    }
-                                }}
-                            >
-                                {returnTo ? `Back to ${returnTo.name}` : 'Back'}
-                            </Button>
-                        </span>
-                    )}
-                    {opened && (
-                        <span className="project">
-                            <span className="kit-menu-divider" />
-                            <span className="scene-name">
-                                {opened.source.name}
-                                {!folderHandle && dirty && ' •'}
-                            </span>
-                        </span>
-                    )}
-                </MenuBar>
-            )}
-
-            {closing && opened && (
-                <Dialog
-                    className="dialog"
-                    title="Close"
-                    icon="close"
-                    footer={
-                        <>
-                            <Button onClick={cancelClosing}>Cancel</Button>
-                            <Button
-                                variant={folderHandle ? 'primary' : undefined}
-                                onClick={() => void finishAndClose(closing)}
-                            >
-                                {folderHandle ? 'Close' : "Don't download"}
-                            </Button>
-                            {!folderHandle && (
+                        {converting && (
+                            <span className="project">
+                                <span className="kit-menu-divider" />
+                                <span className="scene-name">Convert</span>
                                 <Button
-                                    variant="primary"
-                                    disabled={!!error}
+                                    small
+                                    disabled={convertState.running}
+                                    title={
+                                        convertState.running
+                                            ? 'Pause or cancel the conversion first'
+                                            : returnTo
+                                              ? `Reopen ${returnTo.name} with what has finished`
+                                              : 'Back to the start screen'
+                                    }
                                     onClick={() => {
-                                        onDownload();
-                                        closeProject();
-                                        enter(closing);
+                                        if (returnTo) {
+                                            void reopenProject();
+                                        } else {
+                                            setConverting(false);
+                                            enter({ page: 'start' });
+                                        }
                                     }}
                                 >
-                                    Download
+                                    {returnTo ? `Back to ${returnTo.name}` : 'Back'}
                                 </Button>
-                            )}
-                        </>
-                    }
-                >
-                    {folderHandle ? (
-                        <>
-                            <p className="kit-dialog-message">{"Close with changes that aren't saved?"}</p>
-                            <p className="kit-dialog-note">
-                                {`Your latest changes aren't valid, so ${opened.source.name}/settings.json has the version before them.`}
-                            </p>
-                            <p className="kit-dialog-error">{error}</p>
-                        </>
-                    ) : (
-                        <>
-                            <p className="kit-dialog-message">Download settings.json before closing?</p>
-                            <p className="kit-dialog-note">
-                                {"A project opened from a url can't be saved: closing loses the changes."}
-                            </p>
-                            {error && <p className="kit-dialog-error">{`It can't be downloaded: ${error}`}</p>}
-                        </>
-                    )}
-                </Dialog>
-            )}
-
-            {discarding && opened && (
-                <Dialog
-                    className="dialog"
-                    title="Discard"
-                    icon="reset"
-                    footer={
-                        <>
-                            <Button
-                                onClick={() => {
-                                    setDiscarding(null);
-                                    restoreRoute();
-                                }}
-                            >
-                                Cancel
-                            </Button>
-                            <Button variant="destructive" onClick={() => void discard()}>
-                                Discard
-                            </Button>
-                        </>
-                    }
-                >
-                    <p className="kit-dialog-message">{`Discard the changes to ${opened.source.name}?`}</p>
-                    <p className="kit-dialog-note">
-                        {session?.original === null
-                            ? 'This experience is new: discarding removes its settings.json, and the project closes.'
-                            : 'settings.json goes back to how it was when you opened the project, and the undo history goes.'}
-                    </p>
-                    {discarding.length > 0 && (
-                        <>
-                            <p className="kit-dialog-note">These files, which Studio put in the folder, are removed:</p>
-                            <ul className="discard-files">
-                                {discarding.map((f) => (
-                                    <li key={f.name}>
-                                        {f.name}
-                                        <span className="muted">{` ${formatBytes(f.bytes)}`}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </>
-                    )}
-                </Dialog>
-            )}
-
-            {message && (
-                <div className="message">
-                    {message}
-                    <Button small onClick={() => setMessage(null)}>
-                        Dismiss
-                    </Button>
-                </div>
-            )}
-
-            <main className="workspace">
-                {scene && doc && !playing && (
-                    <Outliner
-                        doc={doc}
-                        ids={scene.ids}
-                        selection={current}
-                        onSelect={setSelection}
-                        onAddNode={(parent) => {
-                            const added = addNode(scene, parent);
-                            apply(added.scene, { kind: 'node', id: added.id });
-                        }}
-                        onAddSplat={opened?.source.kind === 'folder' ? onAddSplat : undefined}
-                        onAddCamera={
-                            loaded && viewer
-                                ? (node) => {
-                                      const added = addCamera(scene, node, getViewPose(viewer, node));
-                                      apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
-                                  }
-                                : undefined
-                        }
-                        onRename={(target, name) => {
-                            const i = indexOf(scene.ids, target);
-                            if (i < 0) return;
-                            if (target.kind === 'node') edit(['nodes', i, 'name'], name);
-                            else if (target.kind === 'element') edit(['elements', target.type, i, 'name'], name);
-                        }}
-                        onDelete={(target) => {
-                            const i = indexOf(scene.ids, target);
-                            if (i < 0) return;
-                            if (target.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
-                            else if (target.kind === 'element')
-                                apply(deleteElement(scene, target.type, i), { kind: 'scene' });
-                        }}
-                        onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
-                        onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
-                    />
+                            </span>
+                        )}
+                        {opened && (
+                            <span className="project">
+                                <span className="kit-menu-divider" />
+                                <span className="scene-name">
+                                    {opened.source.name}
+                                    {!folderHandle && dirty && ' •'}
+                                </span>
+                            </span>
+                        )}
+                    </MenuBar>
                 )}
 
-                <div className={emptyScene ? 'stage empty' : 'stage'}>
-                    {converting ? (
-                        <ConvertScreen onError={setMessage} returnTo={returnTo?.name ?? null} />
-                    ) : opened && doc ? (
-                        <ViewerView
-                            source={opened.source}
-                            initial={shownInitial ?? opened.document}
-                            document={shown ?? doc}
-                            playing={playing}
-                            target={target}
-                            tool={tool}
-                            onSelect={onViewportSelect}
-                            onCommit={onViewportCommit}
-                            onViewer={onViewer}
-                        />
-                    ) : reopenTarget ? (
-                        <div className="reopen">
-                            <Panel island className="start-group">
-                                <PanelHeader icon="open" title={reopenTarget.name} />
-                                <div className="start-body">
-                                    <p>Studio needs your permission to open this folder again.</p>
-                                    <div className="welcome-actions">
-                                        <Button variant="primary" onClick={() => onOpenRecent(reopenTarget)}>
-                                            Reopen {reopenTarget.name}
-                                        </Button>
-                                        <Button onClick={() => enter({ page: 'start' })}>Start page</Button>
-                                    </div>
-                                </div>
-                            </Panel>
-                        </div>
-                    ) : (
-                        <div className="welcome">
-                            <h1 className="welcome-title">
-                                <Icon name="logo" size={32} />
-                                SuperSplat Studio
-                            </h1>
-                            <Panel island className="start-group experience-group">
-                                <PanelHeader icon="node-splat" title="Experience" />
-                                <div className="start-body">
-                                    <p>
-                                        A project folder: your PLY sources shown by proxies, and the experience built
-                                        into build/.
-                                    </p>
-                                    <div className="welcome-actions">
-                                        <Button icon="new" onClick={onNew}>
-                                            New…
-                                        </Button>
-                                        <Button icon="open" onClick={onOpenFolder}>
-                                            Open…
-                                        </Button>
-                                    </div>
-                                </div>
-                                {recent.length > 0 && (
-                                    <div className="recent">
-                                        <PanelSectionBar title="Recent" />
-                                        {recent.map((f) => (
-                                            <div key={f.id} className="recent-row">
-                                                <button
-                                                    type="button"
-                                                    className="recent-item"
-                                                    onClick={() => onOpenRecent(f)}
-                                                >
-                                                    <span>{f.name}</span>
-                                                    <span className="muted">
-                                                        {new Date(f.openedAt).toLocaleString()}
-                                                    </span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="recent-remove"
-                                                    title={`Remove ${f.name} from the list (the folder stays)`}
-                                                    aria-label={`Remove ${f.name} from the recent list`}
-                                                    onClick={() => onForgetRecent(f)}
-                                                >
-                                                    <Icon name="close" size={16} />
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
+                {closing && opened && (
+                    <Dialog
+                        className="dialog"
+                        title="Close"
+                        icon="close"
+                        footer={
+                            <>
+                                <Button onClick={cancelClosing}>Cancel</Button>
+                                <Button
+                                    variant={folderHandle ? 'primary' : undefined}
+                                    onClick={() => void finishAndClose(closing)}
+                                >
+                                    {folderHandle ? 'Close' : "Don't download"}
+                                </Button>
+                                {!folderHandle && (
+                                    <Button
+                                        variant="primary"
+                                        disabled={!!error}
+                                        onClick={() => {
+                                            onDownload();
+                                            closeProject();
+                                            enter(closing);
+                                        }}
+                                    >
+                                        Download
+                                    </Button>
                                 )}
-                            </Panel>
-                            <Panel island className="start-group convert-group">
-                                <PanelHeader icon="export" title="Convert" />
-                                <div className="start-body">
-                                    <p>{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
-                                    <div className="welcome-actions">
-                                        <Button
-                                            onClick={() => {
-                                                setMessage(null);
-                                                enter({ page: 'convert' });
-                                            }}
-                                        >
-                                            Convert files…
-                                        </Button>
-                                    </div>
-                                </div>
-                                {unfinished.length > 0 && <PanelSectionBar title="Unfinished" />}
-                                {unfinished.map((saved) => (
-                                    <div key={saved.snapshot.id} className="unfinished">
-                                        <span>
-                                            {`${saved.snapshot.input.name} → streamed SOG`}
-                                            <span className="muted">{` in ${saved.workingDir.name}`}</span>
-                                        </span>
-                                        <Button small onClick={() => onResumeConversion(saved)}>
-                                            Resume
-                                        </Button>
-                                        <Button small variant="destructive" onClick={() => onDiscardConversion(saved)}>
-                                            Discard
-                                        </Button>
-                                    </div>
-                                ))}
-                            </Panel>
-                        </div>
+                            </>
+                        }
+                    >
+                        {folderHandle ? (
+                            <>
+                                <p className="kit-dialog-message">{"Close with changes that aren't saved?"}</p>
+                                <p className="kit-dialog-note">
+                                    {`Your latest changes aren't valid, so ${opened.source.name}/settings.json has the version before them.`}
+                                </p>
+                                <p className="kit-dialog-error">{error}</p>
+                            </>
+                        ) : (
+                            <>
+                                <p className="kit-dialog-message">Download settings.json before closing?</p>
+                                <p className="kit-dialog-note">
+                                    {"A project opened from a url can't be saved: closing loses the changes."}
+                                </p>
+                                {error && <p className="kit-dialog-error">{`It can't be downloaded: ${error}`}</p>}
+                            </>
+                        )}
+                    </Dialog>
+                )}
+
+                {discarding && opened && (
+                    <Dialog
+                        className="dialog"
+                        title="Discard"
+                        icon="reset"
+                        footer={
+                            <>
+                                <Button
+                                    onClick={() => {
+                                        setDiscarding(null);
+                                        restoreRoute();
+                                    }}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button variant="destructive" onClick={() => void discard()}>
+                                    Discard
+                                </Button>
+                            </>
+                        }
+                    >
+                        <p className="kit-dialog-message">{`Discard the changes to ${opened.source.name}?`}</p>
+                        <p className="kit-dialog-note">
+                            {session?.original === null
+                                ? 'This experience is new: discarding removes its settings.json, and the project closes.'
+                                : 'settings.json goes back to how it was when you opened the project, and the undo history goes.'}
+                        </p>
+                        {discarding.length > 0 && (
+                            <>
+                                <p className="kit-dialog-note">
+                                    These files, which Studio put in the folder, are removed:
+                                </p>
+                                <ul className="discard-files">
+                                    {discarding.map((f) => (
+                                        <li key={f.name}>
+                                            {f.name}
+                                            <span className="muted">{` ${formatBytes(f.bytes)}`}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                    </Dialog>
+                )}
+
+                {message && (
+                    <div className="message">
+                        {message}
+                        <Button small onClick={() => setMessage(null)}>
+                            Dismiss
+                        </Button>
+                    </div>
+                )}
+
+                <main className="workspace">
+                    {scene && doc && !playing && (
+                        <Outliner
+                            doc={doc}
+                            ids={scene.ids}
+                            selection={current}
+                            onSelect={setSelection}
+                            onAddNode={(parent) => {
+                                const added = addNode(scene, parent);
+                                apply(added.scene, { kind: 'node', id: added.id });
+                            }}
+                            onAddSplat={opened?.source.kind === 'folder' ? onAddSplat : undefined}
+                            onAddCamera={
+                                loaded && viewer
+                                    ? (node) => {
+                                          const added = addCamera(scene, node, getViewPose(viewer, node));
+                                          apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                                      }
+                                    : undefined
+                            }
+                            onRename={(target, name) => {
+                                const i = indexOf(scene.ids, target);
+                                if (i < 0) return;
+                                if (target.kind === 'node') edit(['nodes', i, 'name'], name);
+                                else if (target.kind === 'element') edit(['elements', target.type, i, 'name'], name);
+                            }}
+                            onDelete={(target) => {
+                                const i = indexOf(scene.ids, target);
+                                if (i < 0) return;
+                                if (target.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
+                                else if (target.kind === 'element')
+                                    apply(deleteElement(scene, target.type, i), { kind: 'scene' });
+                            }}
+                            onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
+                            onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
+                        />
                     )}
-                    {emptyScene && !playing && (
-                        <div className="empty-hint">
-                            This experience has no splats yet. Add one with Add splat in the Scene Manager, or drop a
-                            file here.
-                        </div>
-                    )}
-                    {opened && doc && !playing && (
-                        <Toolbar label="Tools" className="bottom-toolbar">
-                            <ToolbarButton
-                                icon="undo"
-                                label="Undo"
-                                title="Undo (⌘Z)"
-                                disabled={!store.canUndo}
-                                onClick={undo}
+
+                    <div className={emptyScene ? 'stage empty' : 'stage'}>
+                        {converting ? (
+                            <ConvertScreen onError={setMessage} returnTo={returnTo?.name ?? null} />
+                        ) : opened && doc ? (
+                            <ViewerView
+                                source={opened.source}
+                                initial={shownInitial ?? opened.document}
+                                document={shown ?? doc}
+                                playing={playing}
+                                target={target}
+                                tool={tool}
+                                onSelect={onViewportSelect}
+                                onCommit={onViewportCommit}
+                                onViewer={onViewer}
                             />
-                            <ToolbarButton
-                                icon="redo"
-                                label="Redo"
-                                title="Redo (⇧⌘Z)"
-                                disabled={!store.canRedo}
-                                onClick={redo}
-                            />
-                            <ToolbarSeparator />
-                            <ToolbarWell>
-                                <ToolbarTool
-                                    icon={<Move />}
-                                    label="Move"
-                                    title="Move (W)"
-                                    active={tool === 'translate'}
-                                    onClick={() => setTool('translate')}
+                        ) : reopenTarget ? (
+                            <div className="reopen">
+                                <Panel island className="start-group">
+                                    <PanelHeader icon="open" title={reopenTarget.name} />
+                                    <div className="start-body">
+                                        <p>Studio needs your permission to open this folder again.</p>
+                                        <div className="welcome-actions">
+                                            <Button variant="primary" onClick={() => onOpenRecent(reopenTarget)}>
+                                                Reopen {reopenTarget.name}
+                                            </Button>
+                                            <Button onClick={() => enter({ page: 'start' })}>Start page</Button>
+                                        </div>
+                                    </div>
+                                </Panel>
+                            </div>
+                        ) : (
+                            <div className="welcome">
+                                <h1 className="welcome-title">
+                                    <Icon name="logo" size={32} />
+                                    SuperSplat Studio
+                                </h1>
+                                <Panel island className="start-group experience-group">
+                                    <PanelHeader icon="node-splat" title="Experience" />
+                                    <div className="start-body">
+                                        <p>
+                                            A project folder: your PLY sources shown by proxies, and the experience
+                                            built into build/.
+                                        </p>
+                                        <div className="welcome-actions">
+                                            <Button icon="new" onClick={onNew}>
+                                                New…
+                                            </Button>
+                                            <Button icon="open" onClick={onOpenFolder}>
+                                                Open…
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    {recent.length > 0 && (
+                                        <div className="recent">
+                                            <PanelSectionBar title="Recent" />
+                                            {recent.map((f) => (
+                                                <div key={f.id} className="recent-row">
+                                                    <button
+                                                        type="button"
+                                                        className="recent-item"
+                                                        onClick={() => onOpenRecent(f)}
+                                                    >
+                                                        <span>{f.name}</span>
+                                                        <span className="muted">
+                                                            {new Date(f.openedAt).toLocaleString()}
+                                                        </span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="recent-remove"
+                                                        data-tooltip={`Remove ${f.name} from the list (the folder stays)`}
+                                                        aria-label={`Remove ${f.name} from the recent list`}
+                                                        onClick={() => onForgetRecent(f)}
+                                                    >
+                                                        <Icon name="close" size={16} />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </Panel>
+                                <Panel island className="start-group convert-group">
+                                    <PanelHeader icon="export" title="Convert" />
+                                    <div className="start-body">
+                                        <p>{`${ACCEPTED} files, to SOG or streamed SOG.`}</p>
+                                        <div className="welcome-actions">
+                                            <Button
+                                                onClick={() => {
+                                                    setMessage(null);
+                                                    enter({ page: 'convert' });
+                                                }}
+                                            >
+                                                Convert files…
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    {unfinished.length > 0 && <PanelSectionBar title="Unfinished" />}
+                                    {unfinished.map((saved) => (
+                                        <div key={saved.snapshot.id} className="unfinished">
+                                            <span>
+                                                {`${saved.snapshot.input.name} → streamed SOG`}
+                                                <span className="muted">{` in ${saved.workingDir.name}`}</span>
+                                            </span>
+                                            <Button small onClick={() => onResumeConversion(saved)}>
+                                                Resume
+                                            </Button>
+                                            <Button
+                                                small
+                                                variant="destructive"
+                                                onClick={() => onDiscardConversion(saved)}
+                                            >
+                                                Discard
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </Panel>
+                            </div>
+                        )}
+                        {emptyScene && !playing && (
+                            <div className="empty-hint">
+                                This experience has no splats yet. Add one with Add splat in the Scene Manager, or drop
+                                a file here.
+                            </div>
+                        )}
+                        {opened && doc && !playing && (
+                            <Toolbar label="Tools" tooltipSide="top" className="bottom-toolbar">
+                                <ToolbarButton
+                                    icon="undo"
+                                    label="Undo"
+                                    title="Undo (⌘Z)"
+                                    disabled={!store.canUndo}
+                                    onClick={undo}
                                 />
-                                <ToolbarTool
-                                    icon={<Rotate3d />}
-                                    label="Rotate"
-                                    title="Rotate (E)"
-                                    active={tool === 'rotate'}
-                                    onClick={() => setTool('rotate')}
+                                <ToolbarButton
+                                    icon="redo"
+                                    label="Redo"
+                                    title="Redo (⇧⌘Z)"
+                                    disabled={!store.canRedo}
+                                    onClick={redo}
                                 />
-                            </ToolbarWell>
-                            <ToolbarSeparator />
-                            <ToolbarButton
-                                icon={<Play className="fill-current" />}
-                                label="Play"
-                                title="Play the experience as a visitor gets it, full screen"
-                                className="play"
-                                disabled={!loaded}
-                                onClick={() => setPlaying(true)}
-                            />
+                                <ToolbarSeparator />
+                                <ToolbarWell>
+                                    <ToolbarTool
+                                        icon={<Move />}
+                                        label="Move"
+                                        title="Move (W)"
+                                        active={tool === 'translate'}
+                                        onClick={() => setTool('translate')}
+                                    />
+                                    <ToolbarTool
+                                        icon={<Rotate3d />}
+                                        label="Rotate"
+                                        title="Rotate (E)"
+                                        active={tool === 'rotate'}
+                                        onClick={() => setTool('rotate')}
+                                    />
+                                </ToolbarWell>
+                                <ToolbarSeparator />
+                                <ToolbarButton
+                                    icon={<Play className="fill-current" />}
+                                    label="Play"
+                                    title="Play the experience as a visitor gets it, full screen"
+                                    className="play"
+                                    disabled={!loaded}
+                                    onClick={() => setPlaying(true)}
+                                />
+                            </Toolbar>
+                        )}
+                    </div>
+
+                    {doc && !playing && <aside className="inspector">{inspector()}</aside>}
+                    {doc && !playing && (
+                        <Toolbar vertical tooltipSide="left" label="Panels" className="right-toolbar">
+                            {PANELS.map((p) => (
+                                <ToolbarPanelButton
+                                    key={p.id}
+                                    icon={p.icon}
+                                    label={p.label}
+                                    active={current.kind === 'scene' && tab === p.id}
+                                    onClick={() => {
+                                        setSelection({ kind: 'scene' });
+                                        setTab(p.id);
+                                    }}
+                                />
+                            ))}
                         </Toolbar>
                     )}
-                </div>
+                </main>
 
-                {doc && !playing && <aside className="inspector">{inspector()}</aside>}
-                {doc && !playing && (
-                    <Toolbar vertical label="Panels" className="right-toolbar">
-                        {PANELS.map((p) => (
-                            <ToolbarPanelButton
-                                key={p.id}
-                                icon={p.icon}
-                                label={p.label}
-                                active={current.kind === 'scene' && tab === p.id}
-                                onClick={() => {
-                                    setSelection({ kind: 'scene' });
-                                    setTab(p.id);
-                                }}
-                            />
-                        ))}
-                    </Toolbar>
-                )}
-            </main>
-
-            {opened && doc && !playing && (
-                <StatusBar>
-                    <span
-                        className={error && !awaitingStart ? 'status invalid' : 'status valid'}
-                        title={error ?? undefined}
-                    >
-                        {proxying
-                            ? `${proxying}…`
-                            : awaitingStart
-                              ? 'Loading the splat…'
-                              : error
-                                ? `Invalid, not saved: ${error}`
-                                : !folderHandle
-                                  ? 'Valid v3'
-                                  : dirty
-                                    ? 'Saving…'
-                                    : 'Saved'}
-                    </span>
-                    <StatusSpacer />
-                    {studio && (
-                        <StatusButton
-                            className="build"
-                            active={unbuilt.length > 0}
-                            disabled={!usedSources.length || !!proxying}
-                            title={
-                                unbuilt.length
-                                    ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
-                                    : 'Check the sources, and build any that have changed'
-                            }
-                            onClick={onBuild}
+                {opened && doc && !playing && (
+                    <StatusBar>
+                        <span
+                            className={error && !awaitingStart ? 'status invalid' : 'status valid'}
+                            data-tooltip={error ?? undefined}
+                            data-tooltip-side="top"
                         >
-                            {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
-                        </StatusButton>
-                    )}
-                </StatusBar>
-            )}
-        </div>
+                            {proxying
+                                ? `${proxying}…`
+                                : awaitingStart
+                                  ? 'Loading the splat…'
+                                  : error
+                                    ? `Invalid, not saved: ${error}`
+                                    : !folderHandle
+                                      ? 'Valid v3'
+                                      : dirty
+                                        ? 'Saving…'
+                                        : 'Saved'}
+                        </span>
+                        <StatusSpacer />
+                        {studio && (
+                            <StatusButton
+                                className="build"
+                                active={unbuilt.length > 0}
+                                disabled={!usedSources.length || !!proxying}
+                                title={
+                                    unbuilt.length
+                                        ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
+                                        : 'Check the sources, and build any that have changed'
+                                }
+                                onClick={onBuild}
+                            >
+                                {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
+                            </StatusButton>
+                        )}
+                    </StatusBar>
+                )}
+            </div>
+        </ClipboardBatch.Provider>
     );
 };
 

@@ -20,6 +20,8 @@ type State = {
     // the value the last edit changed, and when, for coalescing
     lastPath: string | null;
     lastTime: number;
+    // edits made between group-start and group-end are one undo step, as a section's paste
+    grouping?: boolean;
 };
 
 type Action =
@@ -28,6 +30,8 @@ type Action =
     | { type: 'edit'; path: Path; value: unknown; time: number }
     | { type: 'apply'; scene: Scene }
     | { type: 'amend'; scene: Scene }
+    | { type: 'group-start' }
+    | { type: 'group-end' }
     | { type: 'undo' }
     | { type: 'redo' };
 
@@ -63,6 +67,7 @@ const reducer = (state: State, action: Action): State => {
         case 'edit': {
             if (!state.scene) return state;
             const scene = { ...state.scene, doc: setIn(state.scene.doc, action.path, action.value) };
+            if (state.grouping) return { ...state, scene };
             const key = JSON.stringify(action.path);
             if (key === state.lastPath && action.time - state.lastTime < COALESCE_MS) {
                 return { ...state, scene, lastTime: action.time };
@@ -71,6 +76,15 @@ const reducer = (state: State, action: Action): State => {
         }
         case 'apply':
             return state.scene ? push(state, action.scene) : state;
+        // the step a group's edits make, taken before them
+        case 'group-start':
+            return state.scene ? { ...push(state, state.scene), grouping: true } : state;
+        case 'group-end': {
+            if (!state.grouping) return state;
+            // a group that changed nothing leaves no step
+            const unchanged = state.past[state.past.length - 1] === state.scene;
+            return { ...state, past: unchanged ? state.past.slice(0, -1) : state.past, grouping: false };
+        }
         // a change that finishes the current step, such as the start camera its first splat gives:
         // undo takes both back together
         case 'amend':
@@ -115,6 +129,11 @@ const useDocumentStore = () => {
     );
     const apply = useCallback((scene: Scene) => dispatch({ type: 'apply', scene }), []);
     const amend = useCallback((scene: Scene) => dispatch({ type: 'amend', scene }), []);
+    const group = useCallback((run: () => void) => {
+        dispatch({ type: 'group-start' });
+        run();
+        dispatch({ type: 'group-end' });
+    }, []);
     const undo = useCallback(() => dispatch({ type: 'undo' }), []);
     const redo = useCallback(() => dispatch({ type: 'redo' }), []);
     return useMemo(
@@ -127,10 +146,11 @@ const useDocumentStore = () => {
             edit,
             apply,
             amend,
+            group,
             undo,
             redo
         }),
-        [state, reset, replace, edit, apply, amend, undo, redo]
+        [state, reset, replace, edit, apply, amend, group, undo, redo]
     );
 };
 
