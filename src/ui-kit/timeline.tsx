@@ -29,10 +29,16 @@ const pixels = (e: WheelEvent, delta: number) =>
 /**
  * Follows a pointer from a press until it's let go, reporting each move and the end. It listens on
  * the window, so the drag carries on past the element; capture, where the browser grants it, keeps
- * the pointer's other events from what's under it.
+ * the pointer's other events from what's under it. Returns a function that drops the drag
+ * without ending it, as Escape does.
  */
 const drag = (e: ReactPointerEvent<HTMLElement>, move: (e: PointerEvent, phase: Phase) => void) => {
     const id = e.pointerId;
+    const stop = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+    };
     try {
         e.currentTarget.setPointerCapture(id);
     } catch {
@@ -43,15 +49,14 @@ const drag = (e: ReactPointerEvent<HTMLElement>, move: (e: PointerEvent, phase: 
     };
     const onEnd = (ev: PointerEvent) => {
         if (ev.pointerId !== id) return;
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onEnd);
-        window.removeEventListener('pointercancel', onEnd);
+        stop();
         move(ev, 'end');
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onEnd);
     move(e.nativeEvent, 'start');
+    return stop;
 };
 
 type TimelineViewProps = {
@@ -373,4 +378,5 @@ const Playhead = ({ time, format, follow }: PlayheadProps) => {
     );
 };
 
-export { Playhead, TimelineView, TimeRuler };
+export { drag, Playhead, TimelineView, TimeRuler };
+export type { Phase };

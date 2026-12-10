@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { GalleryComponents } from './gallery-components';
-import { GalleryTimeline } from './gallery-timeline';
+import { GalleryKeyButtons, GalleryTimeline } from './gallery-timeline';
 import { Icon, iconNames } from './icon';
 
 // Development only, at /ui-kit: the kit's tokens and components in every state, drawn in the kit's
@@ -228,9 +228,14 @@ const Gallery = () => (
                 </h2>
                 <p className="m-0 text-kit-dim">
                     Play, scrub the ruler, drag the orange end, scroll sideways to pan, Ctrl or Cmd with the wheel (or
-                    the wheel over the ruler) to zoom, middle-drag to pan, drag the line beside the list.
+                    the wheel over the ruler) to zoom, middle-drag to pan, drag the line beside the list. Click a key to
+                    select it, Ctrl or Cmd to toggle, drag on an empty lane to box-select; drag keys to move them (Shift
+                    copies, Alt doesn&apos;t snap, Escape cancels); Delete, ⌘C, ⌘X, ⌘V at the playhead, the arrow keys
+                    nudge; double-click a lane to add a key, right-click for a menu. The group rows sum up their
+                    tracks&apos; keys; the rotation repeats every 2 seconds, its repeats locked.
                 </p>
                 <GalleryTimeline />
+                <GalleryKeyButtons />
             </section>
 
             <Section title={`Icons (${iconNames.length}), at their drawn size`}>

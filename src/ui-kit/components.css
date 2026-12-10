@@ -170,6 +170,13 @@
         min-width: 0;
     }
 
+    .kit-property-row-adornment {
+        display: flex;
+        flex: none;
+        align-items: center;
+        margin-right: 2px;
+    }
+
     .kit-property-row.toggle {
         cursor: pointer;
     }
@@ -1327,6 +1334,8 @@
         display: grid;
         grid-column: 1 / -1;
         grid-template-columns: var(--kit-timeline-list) minmax(0, 1fr);
+        /* at least as tall as the timeline, so the space below the rows takes clicks and boxes */
+        grid-auto-rows: minmax(100%, max-content);
         overflow-x: hidden;
         overflow-y: auto;
     }
@@ -1546,5 +1555,293 @@
 
     .kit-transport-time input {
         text-align: center;
+    }
+}
+
+@layer components {
+    /* --- key button: the diamond beside an animatable value --- */
+
+    .kit-key-button {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--kit-radius-small);
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .kit-key-glyph {
+        width: 7px;
+        height: 7px;
+        border: 1.5px solid var(--kit-glyph-disabled);
+        transform: rotate(45deg);
+    }
+
+    .kit-key-button:hover:not(:disabled) .kit-key-glyph {
+        border-color: var(--kit-text-primary);
+    }
+
+    .kit-key-button.animated .kit-key-glyph {
+        border-color: var(--kit-accent-2);
+    }
+
+    .kit-key-button.keyed .kit-key-glyph {
+        border-color: var(--kit-accent-2);
+        background: var(--kit-accent-2);
+    }
+
+    .kit-key-button.changed .kit-key-glyph {
+        border-color: var(--kit-accent);
+        background: var(--kit-accent);
+    }
+
+    .kit-key-button:focus-visible {
+        outline: none;
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-key-button:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    /* --- track list: the scene tree's look in rows as tall as their lanes --- */
+
+    .kit-track-list {
+        outline: none;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .kit-track-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding-right: 4px;
+        box-shadow: inset 0 -1px 0 var(--kit-row-divider);
+        color: var(--kit-text-secondary);
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .kit-track-row:hover {
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-track-row.selected {
+        background: var(--kit-bg-darker);
+        box-shadow:
+            inset 2px 0 0 var(--kit-accent),
+            inset 0 -1px 0 var(--kit-row-divider);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-track-list:focus-visible .kit-track-row.selected {
+        box-shadow:
+            inset 2px 0 0 var(--kit-accent),
+            inset 0 0 0 1px var(--kit-accent-soft);
+    }
+
+    .kit-track-row.dimmed .kit-track-label {
+        opacity: 0.4;
+    }
+
+    .kit-track-row.warning .kit-track-label {
+        color: var(--kit-accent-2);
+    }
+
+    .kit-track-row.error .kit-track-label {
+        color: var(--kit-error-secondary);
+    }
+
+    .kit-track-guide {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--kit-tree-line);
+        pointer-events: none;
+    }
+
+    .kit-track-chevron {
+        position: absolute;
+        top: 50%;
+        display: flex;
+        width: 12px;
+        height: 12px;
+        margin-top: -6px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--kit-glyph-default);
+        cursor: pointer;
+        transition: transform var(--kit-transition-chevron);
+    }
+
+    .kit-track-chevron.open {
+        transform: rotate(90deg);
+    }
+
+    .kit-track-chevron:hover {
+        color: var(--kit-text-primary);
+    }
+
+    .kit-track-icon {
+        display: flex;
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin-right: 2px;
+    }
+
+    .kit-track-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* --- key lanes: a lane per row, keys as diamonds in the key colour --- */
+
+    .kit-lanes {
+        position: relative;
+        min-height: 100%;
+        outline: none;
+        user-select: none;
+        touch-action: none;
+    }
+
+    .kit-lanes:focus-visible {
+        box-shadow: inset 0 0 0 1px var(--kit-accent-soft);
+    }
+
+    .kit-lanes.copying {
+        cursor: copy;
+    }
+
+    .kit-lanes.blocked {
+        cursor: not-allowed;
+    }
+
+    .kit-lane {
+        position: relative;
+        box-shadow: inset 0 -1px 0 var(--kit-row-divider);
+    }
+
+    .kit-lane.active {
+        background: var(--kit-row-hover);
+    }
+
+    .kit-lane-range {
+        position: absolute;
+        top: 4px;
+        bottom: 5px;
+        border-radius: var(--kit-radius-small);
+        background: rgb(255 255 255 / 5%);
+        pointer-events: none;
+    }
+
+    /* a key: a 14px target, the diamond drawn inside it */
+    .kit-key {
+        position: absolute;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        margin: -7px 0 0 -7px;
+        cursor: pointer;
+    }
+
+    .kit-key::before {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 8px;
+        height: 8px;
+        background: var(--kit-accent-2);
+        box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
+        transform: rotate(45deg);
+        content: '';
+    }
+
+    .kit-key:hover::before {
+        background: var(--kit-text-primary);
+    }
+
+    .kit-key.selected::before {
+        background: var(--kit-text-primary);
+        box-shadow: 0 0 0 1.5px var(--kit-accent);
+    }
+
+    .kit-key.muted::before {
+        background: var(--kit-glyph-disabled);
+    }
+
+    .kit-key.summary::before {
+        background: var(--kit-glyph-default);
+    }
+
+    .kit-key.summary.selected::before {
+        background: var(--kit-text-primary);
+    }
+
+    /* the halves of a cut: the key ending a shot on the left, the one starting the next on the right */
+    .kit-key.cut-out,
+    .kit-key.cut-in {
+        width: 7px;
+        overflow: hidden;
+    }
+
+    .kit-key.cut-out {
+        transform: translateX(-1px);
+    }
+
+    .kit-key.cut-in {
+        margin-left: 0;
+        transform: translateX(1px);
+    }
+
+    .kit-key.cut-in::before {
+        left: -4px;
+    }
+
+    .kit-key.locked {
+        opacity: 0.35;
+        pointer-events: none;
+    }
+
+    .kit-key.moving {
+        opacity: 0.35;
+    }
+
+    .kit-key.collides::before {
+        background: var(--kit-error);
+    }
+
+    .kit-key.ghost {
+        pointer-events: none;
+    }
+
+    .kit-key.ghost::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--kit-text-primary);
+    }
+
+    .kit-key.ghost.blocked::before {
+        box-shadow: inset 0 0 0 1.5px var(--kit-error);
+    }
+
+    .kit-lanes-box {
+        position: absolute;
+        border: 1px solid var(--kit-accent);
+        background: var(--kit-accent-faint);
+        pointer-events: none;
     }
 }

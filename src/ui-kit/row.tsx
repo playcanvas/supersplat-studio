@@ -27,6 +27,8 @@ type PropertyRowProps = {
     controlWidth?: number;
     /** Its value, for the right-click menu that copies and pastes it. */
     clipboard?: ClipboardField;
+    /** Beside the control, at the label's end, such as a KeyButton. */
+    adornment?: ReactNode;
     className?: string;
     children?: ReactNode;
 };
@@ -34,10 +36,10 @@ type PropertyRowProps = {
 /**
  * A label and its control.
  *
- * @param props - The label, its tooltip, the control column's width, its clipboard and the control.
+ * @param props - The label, its tooltip, the control column's width, its clipboard, an adornment and the control.
  * @returns The row.
  */
-const PropertyRow = ({ label, title, controlWidth, clipboard, className, children }: PropertyRowProps) => {
+const PropertyRow = ({ label, title, controlWidth, clipboard, adornment, className, children }: PropertyRowProps) => {
     const id = useId();
     const style = controlWidth ? ({ '--kit-row-control-width': `${controlWidth}px` } as CSSProperties) : undefined;
     return (
@@ -52,6 +54,7 @@ const PropertyRow = ({ label, title, controlWidth, clipboard, className, childre
                     >
                         {label}
                     </label>
+                    {adornment && <span className="kit-property-row-adornment">{adornment}</span>}
                     <div className="kit-property-row-control">{children}</div>
                 </div>
             </RowClipboard>
