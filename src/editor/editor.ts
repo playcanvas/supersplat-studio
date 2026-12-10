@@ -310,8 +310,9 @@ class Editor {
      * goes with it.
      *
      * @param preview - The animation's index, the time on its clock, the poses of the cameras it
-     * moves (by camera index, in their node's space) and the transforms of the nodes it moves (by
-     * node index, in their parent's space); or null.
+     * moves (by camera index, in their node's space), the transforms of the nodes it moves (by
+     * node index, in their parent's space) and the camera the view looks through, whose fade the
+     * frame shows (null for none); or null.
      */
     setPreview(
         preview: {
@@ -319,10 +320,11 @@ class Editor {
             time: number;
             poses: ReadonlyMap<number, CameraPose>;
             nodes: ReadonlyMap<number, Required<Transform>>;
+            through: number | null;
         } | null
     ) {
         if (this.destroyed || (!preview && !this.preview)) return;
-        previewAnimation(this.viewer, preview?.animation ?? null, preview?.time ?? 0);
+        previewAnimation(this.viewer, preview?.animation ?? null, preview?.time ?? 0, preview?.through ?? null);
         this.preview = preview?.poses ?? null;
         this.previewNodes = preview?.nodes ?? null;
         // the viewer placed them; a node changed and not keyed is shown at its change

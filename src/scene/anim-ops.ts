@@ -348,14 +348,15 @@ const valueKeyState = (animation: Animation, target: TrackTarget, name: string, 
 
 // Keys a target's values at a time: into each of its tracks, the values it writes, replacing a key
 // there (on a cut, the half among `prefer`, else the second); or, where none writes them, into a
-// new spline track writing them all, as long as the animation
+// new track writing them all, as long as the animation
 const keyValues = (
     scene: Scene,
     index: number,
     target: TrackTarget,
     values: Record<string, number[]>,
     time: number,
-    prefer: ReadonlySet<string>
+    prefer: ReadonlySet<string>,
+    interpolation: Track['interpolation'] = 'spline'
 ): KeyEdit | string => {
     const animation = scene.doc.animations![index];
     const tracks = targetTracks(animation, target, Object.keys(values));
@@ -365,7 +366,7 @@ const keyValues = (
             target,
             duration: animation.duration,
             loopMode: animation.loopMode,
-            interpolation: 'spline',
+            interpolation,
             keyframes: { times: [time], values }
         };
         const key = newId();
@@ -477,16 +478,31 @@ const keyTransform = (
 };
 
 /**
- * Removes a camera's pose keys, or a node's transform keys, at a time.
+ * Keys a camera's fade at a time (0 clear, 1 black), in its fade track or a new linear one, so a
+ * fade ramps evenly. Refused when the time is past the track's end.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param camera - The camera's index.
+ * @param time - Seconds.
+ * @param fade - The fade.
+ * @returns The scene with the key set selected, or why it can't be done.
+ */
+const keyFade = (scene: Scene, index: number, camera: number, time: number, fade: number): KeyEdit | string =>
+    keyValues(scene, index, { camera }, { fade: [fade] }, time, new Set(), 'linear');
+
+/**
+ * Removes a camera's pose keys (or its fade keys), or a node's transform keys, at a time.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
  * @param target - The camera or node.
  * @param time - Seconds.
+ * @param fade - Whether it's a camera's fade keys that go, not its pose keys.
  * @returns The scene.
  */
-const unkey = (scene: Scene, index: number, target: { camera: number } | { node: number }, time: number) =>
-    unkeyValues(scene, index, target, 'camera' in target ? POSE_NAMES : TRANSFORM_NAMES, time);
+const unkey = (scene: Scene, index: number, target: { camera: number } | { node: number }, time: number, fade = false) =>
+    unkeyValues(scene, index, target, fade ? ['fade'] : 'camera' in target ? POSE_NAMES : TRANSFORM_NAMES, time);
 
 // --- animations ---
 
@@ -670,6 +686,7 @@ export type { KeyClip, KeyEdit };
 export {
     addAnimation,
     addSequence,
+    keyFade,
     keyPose,
     keyTransform,
     unkey,

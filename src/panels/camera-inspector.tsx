@@ -59,7 +59,8 @@ const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'l
  * One camera: its pose (which can be taken from the view), whether it is the start camera, and its
  * constraints. While the timeline previews an animation, each pose value has a key diamond, and a
  * pose the animation moves shows (and edits) the animation's pose at the playhead: keyed with
- * auto-key on, otherwise changed until it's keyed or reverted.
+ * auto-key on, otherwise changed until it's keyed or reverted. Its fade is shown then too, keyed as
+ * it changes: it has no value outside an animation.
  */
 const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
@@ -88,6 +89,9 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }:
             />
         );
     };
+
+    const fade = keying.shownFade(index, now);
+    const fadeState = keying.animation ? keying.keyState({ kind: 'camera', index }, 'fade', now) : 'none';
 
     const cp = (...keys: (string | number)[]) => ['elements', 'camera', index, ...keys];
     const constraints: CameraConstraints = camera.constraints ?? {};
@@ -139,6 +143,29 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete }:
                     adornment={diamond('fov')}
                     onChange={(v) => setPose('fov', v)}
                 />
+                {keying.animation && (
+                    <SliderRow
+                        label="Fade"
+                        title="How black the view through this camera is, 0 clear to 1 black: a change keys it at the playhead"
+                        value={fade}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        adornment={
+                            <KeyButton
+                                state={fadeState}
+                                label="Key fade"
+                                title={fadeState === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the fade here'}
+                                onClick={() =>
+                                    fadeState === 'keyed'
+                                        ? keying.unkeyAt({ kind: 'camera', index }, true)
+                                        : keying.keyFade(index, fade)
+                                }
+                            />
+                        }
+                        onChange={(v) => keying.keyFade(index, v)}
+                    />
+                )}
                 {changed && (
                     <ActionRow>
                         <Button icon="key-add" onClick={() => keying.keyCamera(index, pose)}>

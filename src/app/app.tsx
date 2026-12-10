@@ -503,7 +503,8 @@ const App = () => {
         scene,
         open: !!opened && !!scene && !playing && timeline,
         animation: timelineAnimation,
-        apply
+        apply,
+        amend
     });
     const keyingRef = useRef(keying);
     useEffect(() => {

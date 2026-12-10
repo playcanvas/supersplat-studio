@@ -1,10 +1,10 @@
 import type { CameraPose } from '@playcanvas/supersplat-viewer/settings';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { EditorTarget } from '../editor/editor';
-import { DEFAULT_FRAME_RATE, frameRate, keyPose, keyTransform, unkey, valueKeyState } from '../scene/anim-ops';
+import { DEFAULT_FRAME_RATE, frameRate, keyFade, keyPose, keyTransform, unkey, valueKeyState } from '../scene/anim-ops';
 import type { KeyEdit } from '../scene/anim-ops';
-import { cameraPoses, nodeTransforms, timelineIndex } from '../scene/animation';
+import { cameraFade, cameraPoses, nodeTransforms, timelineIndex } from '../scene/animation';
 import type { NodeTransform } from '../scene/animation';
 import type { Scene } from '../scene/ops';
 import { createTimeSignal } from '../ui-kit';
@@ -26,7 +26,12 @@ type KeyingOptions = {
     animation: string | null;
     /** A structural edit, or the reason it was refused. */
     apply: (result: Scene | string) => void;
+    /** A change finishing the last step, as a slider's drag goes on. */
+    amend: (scene: Scene) => void;
 };
+
+// Fade edits to one camera at one time this close together are one undo step: a slider drag
+const FADE_COALESCE_MS = 800;
 
 const targetOf = ({ kind, index }: EditorTarget) => (kind === 'camera' ? { camera: index } : { node: index });
 
@@ -40,9 +45,11 @@ const targetOf = ({ kind, index }: EditorTarget) => (kind === 'camera' ? { camer
  * @param options - The scene, whether the timeline is open, its animation, and where edits go.
  * @returns The keying state and what it does.
  */
-const useKeying = ({ scene, open, animation: animationId, apply }: KeyingOptions) => {
+const useKeying = ({ scene, open, animation: animationId, apply, amend }: KeyingOptions) => {
     const time = useMemo(() => createTimeSignal(0), []);
     const [pending, setPending] = useState<Pending | null>(null);
+    // the last fade keyed, for coalescing a drag; any other edit in between starts a new step
+    const lastFade = useRef<{ scene: Scene; camera: number; time: number; at: number } | null>(null);
     const [autoKey, setAutoKey] = useState(false);
     const index = scene ? timelineIndex(scene, animationId) : -1;
     const animation = open && index >= 0 ? scene?.doc.animations?.[index] : undefined;
@@ -88,6 +95,14 @@ const useKeying = ({ scene, open, animation: animationId, apply }: KeyingOptions
          * @param t - Seconds.
          * @returns The transform, or undefined where the animation doesn't move it.
          */
+        /**
+         * A camera's fade at a time (0 clear, 1 black).
+         *
+         * @param camera - The camera's index.
+         * @param t - Seconds.
+         * @returns The fade, 0 where the animation doesn't fade it.
+         */
+        shownFade: (camera: number, t: number) => (animation ? (cameraFade(animation, camera, t) ?? 0) : 0),
         shownTransform: (node: number, t: number): NodeTransform | undefined => {
             if (!scene || !animation) return undefined;
             if (current?.kind === 'node' && current.index === node) return current.transform;
@@ -103,7 +118,8 @@ const useKeying = ({ scene, open, animation: animationId, apply }: KeyingOptions
          */
         keyState: (target: EditorTarget, name: string, t: number): KeyState => {
             if (!animation) return 'none';
-            if (current?.kind === target.kind && current.index === target.index) return 'changed';
+            // a change not keyed is a pose or transform; a fade is keyed as it changes
+            if (name !== 'fade' && current?.kind === target.kind && current.index === target.index) return 'changed';
             return valueKeyState(animation, targetOf(target), name, t);
         },
         /**
@@ -147,12 +163,35 @@ const useKeying = ({ scene, open, animation: animationId, apply }: KeyingOptions
             if (scene && animation) commit(keyTransform(scene, index, node, at(), transform));
         },
         /**
-         * Removes a camera's or node's keys at the playhead.
+         * Keys a camera's fade at the playhead. Changes to it at one time in quick succession, as
+         * a slider drags, are one undo step.
+         *
+         * @param camera - The camera's index.
+         * @param fade - The fade, 0 clear to 1 black.
+         */
+        keyFade: (camera: number, fade: number) => {
+            if (!scene || !animation) return;
+            const t = at();
+            const result = keyFade(scene, index, camera, t, fade);
+            if (typeof result === 'string') {
+                apply(result);
+                return;
+            }
+            const now = performance.now();
+            const last = lastFade.current;
+            const same = last && last.scene === scene && last.camera === camera && last.time === t;
+            if (same && now - last.at < FADE_COALESCE_MS) amend(result.scene);
+            else apply(result.scene);
+            lastFade.current = { scene: result.scene, camera, time: t, at: now };
+        },
+        /**
+         * Removes a camera's or node's keys at the playhead: a camera's pose keys, or its fade keys.
          *
          * @param target - The camera or node.
+         * @param fade - Whether it's the camera's fade keys.
          */
-        unkeyAt: (target: EditorTarget) => {
-            if (scene && animation) commit(unkey(scene, index, targetOf(target), at()));
+        unkeyAt: (target: EditorTarget, fade = false) => {
+            if (scene && animation) commit(unkey(scene, index, targetOf(target), at(), fade));
         },
         /** Drops the change not keyed. */
         revert: () => setPending(null)

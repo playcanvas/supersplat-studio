@@ -202,7 +202,7 @@ const TimelinePanel = ({
             const nodes = nodeTransforms(doc, animation, t);
             if (changed?.kind === 'camera') poses.set(changed.index, changed.pose);
             if (changed?.kind === 'node') nodes.set(changed.index, changed.transform);
-            editor.setPreview({ animation: index, time: t, poses, nodes });
+            editor.setPreview({ animation: index, time: t, poses, nodes, through: through ? camera : null });
             const pose = camera !== null ? poses.get(camera) : undefined;
             // a camera the animation doesn't move is looked through at its own pose
             if (through && camera !== null) editor.lookThrough(camera, pose);

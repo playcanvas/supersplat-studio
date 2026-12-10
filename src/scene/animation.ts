@@ -102,7 +102,7 @@ const repeats = (track: Track, clock: number): number[] => {
 
 /**
  * The poses of the cameras an animation moves, at a time on its clock: each camera's own pose,
- * with what its tracks write at that time.
+ * with what its tracks write at that time. A camera only faded isn't moved.
  *
  * @param doc - The document.
  * @param animation - The animation.
@@ -113,6 +113,8 @@ const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: numb
     const poses = new Map<number, CameraPose>();
     for (const track of animation.tracks) {
         if (!('camera' in track.target)) continue;
+        const { values: written } = track.keyframes;
+        if (!written.position && !written.lookAt && !written.fov) continue;
         const index = track.target.camera;
         const camera = doc.elements?.camera?.[index];
         if (!camera) continue;
@@ -125,6 +127,21 @@ const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: numb
         });
     }
     return poses;
+};
+
+/**
+ * A camera's fade at a time on an animation's clock (0 clear, 1 black).
+ *
+ * @param animation - The animation.
+ * @param camera - The camera's index.
+ * @param time - Seconds on its clock.
+ * @returns The fade, or undefined where the animation doesn't fade the camera.
+ */
+const cameraFade = (animation: Animation, camera: number, time: number) => {
+    const track = animation.tracks.find(
+        (t) => 'camera' in t.target && t.target.camera === camera && t.keyframes.values.fade
+    );
+    return track ? sampleTrack(track, [time])[0].fade[0] : undefined;
 };
 
 /** A node's transform with every part given, rotation in Euler degrees. */
@@ -189,4 +206,4 @@ const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
 };
 
 export type { NodeTransform, TrackGroup };
-export { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, targetKey, timelineIndex, trackLabel };
+export { cameraFade, cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, targetKey, timelineIndex, trackLabel };
