@@ -6,7 +6,7 @@ import { useCallback, useMemo, useReducer } from 'react';
 
 import { setIn } from './edit';
 import type { Path } from './edit';
-import { makeIds } from './ops';
+import { makeIds, syncAnimationIds } from './ops';
 import type { Scene } from './ops';
 
 // Edits to the same value this close together are one undo step: a slider drag, typing a number
@@ -54,7 +54,10 @@ const reducer = (state: State, action: Action): State => {
             };
         case 'edit': {
             if (!state.scene) return state;
-            const scene = { ...state.scene, doc: setIn(state.scene.doc, action.path, action.value) };
+            const doc = setIn(state.scene.doc, action.path, action.value);
+            // an edit to the animations keeps their ids in step
+            const ids = action.path[0] === 'animations' ? syncAnimationIds(state.scene.ids, doc) : state.scene.ids;
+            const scene = { doc, ids };
             if (state.grouping) return { ...state, scene };
             const key = JSON.stringify(action.path);
             if (key === state.lastPath && action.time - state.lastTime < COALESCE_MS) {

@@ -848,7 +848,7 @@ const App = () => {
                     )}
                 </main>
 
-                {editing && timeline && <TimelinePanel doc={scene.doc} editor={editor} />}
+                {editing && timeline && <TimelinePanel scene={scene} editor={editor} onChange={apply} />}
 
                 {editing && (
                     <ProjectStatus

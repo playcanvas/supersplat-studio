@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { Icon } from './icon';
@@ -202,5 +202,50 @@ const Transport = ({
     );
 };
 
-export { Transport, TransportButton };
+type TimelineShortcuts = {
+    onTogglePlay: () => void;
+    onStep: (direction: -1 | 1, unit: StepUnit) => void;
+    /** The owner's own keys, by name with any modifiers first, as `Shift+Enter`. */
+    commands?: Record<string, () => void>;
+};
+
+// a key a text field or list takes for itself
+const typingIn = (target: EventTarget | null) =>
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'range') ||
+    (target instanceof HTMLElement && target.isContentEditable);
+
+/**
+ * A timeline's keys, from anywhere on the page while it's mounted, after Blender's: Space plays and
+ * pauses, ← → step a frame, ↑ ↓ go to the next or previous key, Home and End to the start and end;
+ * and the owner's commands. Keys a focused control has handled, text fields and Ctrl, Cmd or Alt
+ * combinations are left alone.
+ *
+ * @param shortcuts - What the keys do.
+ */
+const useTimelineShortcuts = (shortcuts: TimelineShortcuts) => {
+    const current = useRef(shortcuts);
+    useEffect(() => {
+        current.current = shortcuts;
+    });
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+            const { onTogglePlay, onStep, commands } = current.current;
+            const name = `${e.shiftKey ? 'Shift+' : ''}${e.key}`;
+            if (commands?.[name]) commands[name]();
+            else if (e.key === ' ') onTogglePlay();
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onStep(e.key === 'ArrowLeft' ? -1 : 1, 'frame');
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onStep(e.key === 'ArrowDown' ? -1 : 1, 'key');
+            else if (e.key === 'Home' || e.key === 'End') onStep(e.key === 'Home' ? -1 : 1, 'end');
+            else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+};
+
+export { Transport, TransportButton, useTimelineShortcuts };
 export type { StepUnit };

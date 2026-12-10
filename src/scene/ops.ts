@@ -4,14 +4,18 @@
 // follows an entry when its index changes. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
-import type { CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
+import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
 import { carryPoint, localTransform, worldMatrix } from './transform';
+
+/** An animation's ids: its own, each track's, and each track's keys', parallel to `times`. */
+type AnimationIds = { id: string; tracks: { id: string; keys: string[] }[] };
 
 /** Internal ids, parallel to the document's tables: never saved. */
 type IdTable = {
     nodes: string[];
     elements: Record<string, string[]>;
+    animations: AnimationIds[];
 };
 
 type Scene = { doc: ExperienceSettingsV3; ids: IdTable };
@@ -25,13 +29,46 @@ const newId = () => `e${++counter}`;
 // the element types with a node, which the outliner shows under it
 const ELEMENT_TYPES = ['splat', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect', 'trigger'] as const;
 
-/** Fresh ids for every node and element of a document. */
+/** Fresh ids for an animation, its tracks and their keys. */
+const makeAnimationIds = (animation: Animation): AnimationIds => ({
+    id: newId(),
+    tracks: animation.tracks.map((track) => ({ id: newId(), keys: track.keyframes.times.map(newId) }))
+});
+
+/** Fresh ids for every node, element, animation, track and key of a document. */
 const makeIds = (doc: ExperienceSettingsV3): IdTable => ({
     nodes: doc.nodes.map(newId),
     elements: Object.fromEntries(
         Object.entries(doc.elements ?? {}).map(([type, list]) => [type, (list as unknown[]).map(newId)])
-    )
+    ),
+    animations: (doc.animations ?? []).map(makeAnimationIds)
 });
+
+/**
+ * The animation ids after an edit that set values in the animations rather than through the key
+ * operations: entries whose shape still matches keep their ids, the rest get fresh ones.
+ *
+ * @param ids - The ids before.
+ * @param doc - The document after.
+ * @returns The ids, the same table when nothing changed shape.
+ */
+const syncAnimationIds = (ids: IdTable, doc: ExperienceSettingsV3): IdTable => {
+    const animations = (doc.animations ?? []).map((animation, a) => {
+        const old = ids.animations[a];
+        if (!old) return makeAnimationIds(animation);
+        const tracks = animation.tracks.map((track, t) => {
+            const kept = old.tracks[t];
+            const n = track.keyframes.times.length;
+            return kept?.keys.length === n ? kept : { id: kept?.id ?? newId(), keys: track.keyframes.times.map(newId) };
+        });
+        return tracks.length === old.tracks.length && tracks.every((t, i) => t === old.tracks[i])
+            ? old
+            : { ...old, tracks };
+    });
+    return animations.length === ids.animations.length && animations.every((a, i) => a === ids.animations[i])
+        ? ids
+        : { ...ids, animations };
+};
 
 /** The index of a node or element id, or -1. */
 const indexOf = (ids: IdTable, selection: Selection) => {
@@ -185,7 +222,7 @@ const deleteNode = ({ doc, ids }: Scene, index: number): Scene | string => {
     });
     return {
         doc: pruneGsplats(next),
-        ids: { nodes: ids.nodes.filter((_, i) => !gone.has(i)), elements: elementIds }
+        ids: { ...ids, nodes: ids.nodes.filter((_, i) => !gone.has(i)), elements: elementIds }
     };
 };
 
@@ -332,6 +369,7 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
                 elements: { ...doc.elements, splat: [...splats, { node, gsplat, weight: 1 }] }
             },
             ids: {
+                ...ids,
                 nodes: [...ids.nodes, nodeId],
                 elements: { ...ids.elements, splat: [...(ids.elements.splat ?? []), newId()] }
             }
@@ -366,9 +404,10 @@ const deleteElement = ({ doc, ids }: Scene, type: string, index: number): Scene 
     return { doc: type === 'splat' ? pruneGsplats(next) : next, ids: { ...ids, elements: elementIds } };
 };
 
-export type { IdTable, Scene, Selection };
+export type { AnimationIds, IdTable, Scene, Selection };
 export {
     ELEMENT_TYPES,
+    newId,
     addCamera,
     addNode,
     addSplat,
@@ -379,5 +418,6 @@ export {
     moveElement,
     moveNode,
     parents,
-    subtree
+    subtree,
+    syncAnimationIds
 };

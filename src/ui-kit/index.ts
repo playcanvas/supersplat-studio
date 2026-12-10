@@ -44,7 +44,7 @@ export type { TickStep, TimeInput, TimeLimits, TimeScale, TimeSignal, TimeView }
 export { Tooltips } from './tooltip';
 export { rowHeight, TRACK_ROW_HEIGHT, TrackList } from './track-list';
 export type { TrackRow } from './track-list';
-export { Transport, TransportButton } from './transport';
+export { Transport, TransportButton, useTimelineShortcuts } from './transport';
 export type { StepUnit } from './transport';
 export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';
 export { TreeView } from './tree';

@@ -3,7 +3,22 @@ import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-v
 import { useEffect, useMemo, useState } from 'react';
 
 import type { Editor } from '../editor/editor';
+import {
+    constrainMove,
+    copyKeys,
+    cutAt,
+    DEFAULT_FRAME_RATE,
+    deleteKeys,
+    duplicateKeys,
+    EPSILON,
+    frameRate,
+    moveKeys,
+    pasteKeys,
+    removeCut
+} from '../scene/anim-ops';
+import type { KeyClip, KeyEdit } from '../scene/anim-ops';
 import { cameraPoses, groupTracks, posedCamera, repeats, trackLabel } from '../scene/animation';
+import type { Scene } from '../scene/ops';
 import {
     createTimeSignal,
     fitView,
@@ -15,19 +30,26 @@ import {
     TimeRuler,
     TrackList,
     Transport,
-    TransportButton
+    TransportButton,
+    useTimelineShortcuts
 } from '../ui-kit';
-import type { LaneRange, StepUnit, TimelineKey, TimeView, TrackRow } from '../ui-kit';
+import type {
+    ContextMenuItem,
+    LanesMenuTarget,
+    LaneRange,
+    StepUnit,
+    TimelineKey,
+    TimeView,
+    TrackRow
+} from '../ui-kit';
 
 import { ELEMENT_LABELS, KIND_ICONS } from './outliner';
 
 // The timeline: one animation at a time, its tracks grouped by what they animate, its keys on
-// lanes under a ruler in frames. Studio's own clock plays it. The viewer shows its values at the
-// playhead (splat weights and sequence frames, the sky, the fog); the cameras it moves follow in
-// the viewport, and the view can look through the one it poses. Read only for now.
-
-/** Frames a second time is shown and snapped in. */
-const FPS = 30;
+// lanes under a ruler in frames at the animation's frame rate. Studio's own clock plays it. The
+// viewer shows its values at the playhead (splat weights and sequence frames, the sky, the fog);
+// the cameras it moves follow in the viewport, and the view can look through the one it poses.
+// Keys move, copy, paste, duplicate and delete, and tracks cut at the playhead (scene/anim-ops).
 
 const SETTINGS: Record<string, { label: string; icon: string }> = {
     'background.skybox': { label: 'Sky', icon: 'sky' },
@@ -35,8 +57,6 @@ const SETTINGS: Record<string, { label: string; icon: string }> = {
 };
 
 const LOOP_WORDS = { none: 'plays once', repeat: 'loops', pingpong: 'ping-pongs' } as const;
-
-const EPSILON = 1e-6;
 
 // what a group of tracks animates, named as the outliner names it
 const groupLabel = (doc: ExperienceSettingsV3, target: TrackTarget) => {
@@ -50,21 +70,21 @@ const groupLabel = (doc: ExperienceSettingsV3, target: TrackTarget) => {
 const groupIcon = (target: TrackTarget) =>
     'setting' in target ? (SETTINGS[target.setting]?.icon ?? 'colors') : KIND_ICONS[Object.keys(target)[0]];
 
-const frames = (t: number) => String(Math.round(t * FPS));
-const snap = (t: number) => Math.round(t * FPS) / FPS;
-
 type TimelinePanelProps = {
-    doc: ExperienceSettingsV3;
+    scene: Scene;
     editor: Editor | null;
+    /** An edit: the new scene, one undo step, or why it can't be done. */
+    onChange: (result: Scene | string) => void;
 };
 
 /**
  * The timeline panel, docked under the workspace.
  *
- * @param props - The document, and the editor that previews it.
+ * @param props - The scene, the editor that previews it, and where its edits go.
  * @returns The panel.
  */
-const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
+const TimelinePanel = ({ scene, editor, onChange }: TimelinePanelProps) => {
+    const { doc } = scene;
     const animations = doc.animations ?? [];
     const [chosen, setChosen] = useState(() => doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0);
     const index = Math.min(chosen, animations.length - 1);
@@ -77,7 +97,11 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
     const [activeRow, setActiveRow] = useState<string | null>(null);
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [through, setThrough] = useState(false);
+    const [clipboard, setClipboard] = useState<KeyClip | null>(null);
     const camera = animation ? posedCamera(animation) : null;
+    const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
+    const frames = (t: number) => String(Math.round(t * fps));
+    const snap = (t: number) => Math.round(t * fps) / fps;
 
     const choose = (next: number) => {
         setChosen(next);
@@ -127,13 +151,17 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
     }, [editor, doc, animation, index, camera, through, time]);
 
     // the rows, keys and ranges: a group per target, its tracks under it while it's open
-    const { rows, keys, ranges, keyTimes } = useMemo(() => {
+    const animationIds = scene.ids.animations[index];
+    const { rows, keys, ranges, keyTimes, rowTracks } = useMemo(() => {
         const rows: TrackRow[] = [];
         const keys: TimelineKey[] = [];
         const ranges: LaneRange[] = [];
         const keyTimes = new Set<number>();
-        if (!animation) return { rows, keys, ranges, keyTimes: [] };
+        // each row's tracks, by index: a group's, or a track's own
+        const rowTracks = new Map<string, number[]>();
+        if (!animation) return { rows, keys, ranges, keyTimes: [], rowTracks };
         for (const group of groupTracks(animation)) {
+            rowTracks.set(group.key, group.tracks);
             const open = !closed.has(group.key);
             rows.push({
                 key: group.key,
@@ -146,12 +174,14 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
             const members = new Map<number, string[]>();
             for (const ti of group.tracks) {
                 const track = animation.tracks[ti];
-                const row = `track:${ti}`;
+                const { id: trackId, keys: keyIds } = animationIds.tracks[ti];
+                const row = `track:${trackId}`;
+                rowTracks.set(row, [ti]);
                 if (open) rows.push({ key: row, depth: 1, label: trackLabel(track) });
                 const { times } = track.keyframes;
                 const shown: number[] = [];
                 times.forEach((t, k) => {
-                    const id = `${row}:${k}`;
+                    const id = keyIds[k];
                     const cutOut = k + 1 < times.length && Math.abs(times[k + 1] - t) < EPSILON;
                     const cutIn = k > 0 && Math.abs(times[k - 1] - t) < EPSILON;
                     keys.push({ id, row, time: t, shape: cutOut ? 'cut-out' : cutIn ? 'cut-in' : undefined });
@@ -172,22 +202,25 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
                 keys.push({ id: `${group.key}@${t}`, row: group.key, time: t, shape: 'summary', members: ids });
             }
         }
-        return { rows, keys, ranges, keyTimes: [...keyTimes].sort((a, b) => a - b) };
-    }, [doc, animation, duration, closed]);
+        return { rows, keys, ranges, keyTimes: [...keyTimes].sort((a, b) => a - b), rowTracks };
+    }, [doc, animation, animationIds, duration, closed]);
 
     const span = useMemo(() => ({ start: 0, end: duration }), [duration]);
     const limits = useMemo(
-        () => ({ min: -1, max: Math.max(duration * 1.5, duration + 2), minSpan: 10 / FPS }),
-        [duration]
+        () => ({ min: -1, max: Math.max(duration * 1.5, duration + 2), minSpan: 10 / fps }),
+        [duration, fps]
     );
-
-    if (!animation) return <div className="timeline-panel timeline-empty">This experience has no animations.</div>;
+    // the selected keys still there, as an undo may have taken some
+    const selected = useMemo(() => {
+        const present = new Set(keys.map((k) => k.id));
+        return new Set([...selection].filter((id) => present.has(id)));
+    }, [keys, selection]);
 
     const step = (direction: -1 | 1, unit: StepUnit) => {
         setPlaying(false);
         const t = time.get();
         if (unit === 'end') time.set(direction < 0 ? 0 : duration);
-        else if (unit === 'frame') time.set(Math.min(duration, Math.max(0, snap(t) + direction / FPS)));
+        else if (unit === 'frame') time.set(Math.min(duration, Math.max(0, snap(t) + direction / fps)));
         else {
             const next =
                 direction > 0
@@ -196,6 +229,70 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
             if (next !== undefined) time.set(next);
         }
     };
+
+    const togglePlay = (play = !playing) => {
+        // a finished animation that plays once starts again
+        if (play && animation?.loopMode === 'none' && time.get() >= duration - EPSILON) time.set(0);
+        setPlaying(play);
+    };
+
+    // an edit that leaves keys selected
+    const commit = (result: KeyEdit | string) => {
+        if (typeof result === 'string') {
+            onChange(result);
+            return;
+        }
+        onChange(result.scene);
+        setSelection(new Set(result.selection));
+    };
+    const remove = (ids: string[]) => {
+        onChange(deleteKeys(scene, index, ids));
+        setSelection(new Set());
+    };
+    const copy = (ids: string[]) => setClipboard(copyKeys(scene, index, ids));
+    const paste = (at = snap(time.get())) => {
+        if (clipboard) commit(pasteKeys(scene, index, clipboard, at));
+    };
+    // cuts the row's tracks, or every track with no row, at a time
+    const cut = (row: string | null, at = snap(time.get())) =>
+        commit(cutAt(scene, index, row ? (rowTracks.get(row) ?? []) : (animation?.tracks ?? []).map((_, t) => t), at));
+
+    useTimelineShortcuts({
+        onTogglePlay: () => togglePlay(),
+        onStep: step,
+        commands: { 'Shift+Enter': () => cut(activeRow) }
+    });
+
+    const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
+        if ('row' in target) {
+            return [
+                { text: 'Paste here', shortcut: '⌘V', disabled: !clipboard, onSelect: () => paste(target.time) },
+                { text: 'Cut here', shortcut: '⇧↵', onSelect: () => cut(target.row, target.time) }
+            ];
+        }
+        const ids = target.keys;
+        const key = ids.length === 1 ? keys.find((k) => k.id === ids[0]) : undefined;
+        const half = key?.shape === 'cut-out' || key?.shape === 'cut-in';
+        return [
+            { text: 'Copy', shortcut: '⌘C', onSelect: () => copy(ids) },
+            {
+                text: 'Cut',
+                shortcut: '⌘X',
+                onSelect: () => {
+                    copy(ids);
+                    remove(ids);
+                }
+            },
+            { text: 'Duplicate', shortcut: '⌘D', onSelect: () => commit(duplicateKeys(scene, index, ids)) },
+            ...(half
+                ? [{ text: 'Remove cut, keep this half', onSelect: () => onChange(removeCut(scene, index, ids[0])) }]
+                : []),
+            null,
+            { text: 'Delete', shortcut: '⌫', destructive: true, onSelect: () => remove(ids) }
+        ];
+    };
+
+    if (!animation) return <div className="timeline-panel timeline-empty">This experience has no animations.</div>;
 
     return (
         <div className="timeline-panel">
@@ -208,16 +305,12 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
                 header={
                     <Transport
                         playing={playing}
-                        onPlayingChange={(play) => {
-                            // a finished animation that plays once starts again
-                            if (play && animation.loopMode === 'none' && time.get() >= duration - EPSILON) time.set(0);
-                            setPlaying(play);
-                        }}
+                        onPlayingChange={togglePlay}
                         onStep={step}
                         time={time}
                         format={frames}
                         parse={(text) =>
-                            /^-?\d+$/.test(text) ? Math.min(duration, Math.max(0, Number(text) / FPS)) : null
+                            /^-?\d+$/.test(text) ? Math.min(duration, Math.max(0, Number(text) / fps)) : null
                         }
                         onTimeChange={(t) => {
                             setPlaying(false);
@@ -255,7 +348,7 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
                 ruler={
                     <TimeRuler
                         format={frames}
-                        steps={(px) => tickSteps(px, { fps: FPS })}
+                        steps={(px) => tickSteps(px, { fps })}
                         snap={snap}
                         onScrub={(t, phase) => {
                             if (phase === 'start') setPlaying(false);
@@ -285,13 +378,24 @@ const TimelinePanel = ({ doc, editor }: TimelinePanelProps) => {
                         rows={rows}
                         keys={keys}
                         ranges={ranges}
-                        selection={selection}
+                        selection={selected}
                         onSelectionChange={(ids) => setSelection(new Set(ids))}
                         activeRow={activeRow}
                         snap={snap}
-                        // read only for now: keys select but don't move
-                        constrainDrag={() => null}
-                        onDrop={() => undefined}
+                        constrainDrag={({ ids, delta, copy: copying }) =>
+                            constrainMove(scene, index, ids, delta, copying)
+                        }
+                        onDrop={({ ids, delta, copy: copying }) => commit(moveKeys(scene, index, ids, delta, copying))}
+                        onDelete={remove}
+                        onCopy={copy}
+                        onCut={(ids) => {
+                            copy(ids);
+                            remove(ids);
+                        }}
+                        onPaste={() => paste()}
+                        onDuplicate={(ids) => commit(duplicateKeys(scene, index, ids))}
+                        nudgeStep={1 / fps}
+                        contextMenu={menu}
                     />
                 }
                 playhead={<Playhead time={time} format={frames} follow={playing} />}

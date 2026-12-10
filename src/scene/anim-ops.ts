@@ -1,0 +1,329 @@
+// Key edits on an animation's tracks. Keys are addressed by their ids in the scene's id table, so a
+// selection follows its keys through sorting and undo. Every function is pure: it returns a new
+// scene sharing what it didn't change, or a reason it can't be done.
+//
+// The rules: a key that lands on another replaces it; two keys at one time are a cut, made only by
+// cutAt; a cut keeps a key either side, so one left at a track's end becomes its inner half; a
+// track left with no keys is removed.
+
+import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
+import type { Animation, Track } from '@playcanvas/supersplat-viewer/settings';
+
+import { newId } from './ops';
+import type { Scene } from './ops';
+
+/** Frames a second an animation is shown and snapped in, when it doesn't say. */
+const DEFAULT_FRAME_RATE = 30;
+
+/** Times closer than this are the same time. */
+const EPSILON = 1e-6;
+
+const same = (a: number, b: number) => Math.abs(a - b) < EPSILON;
+
+/** The frames a second an animation's keys sit on. */
+const frameRate = (animation: Animation) => animation.frameRate ?? DEFAULT_FRAME_RATE;
+
+/** One key of a track: its id, time and values by name. */
+type Key = { id: string; time: number; values: Record<string, number[]> };
+
+/** Keys copied from tracks, by what each track writes, with times from the earliest. */
+type KeyClip = { track: string; offset: number; values: Record<string, number[]> }[];
+
+/** An edit that leaves keys selected: the scene, and the keys to select. */
+type KeyEdit = { scene: Scene; selection: string[] };
+
+// what a track writes: keys copy between tracks that write the same values on the same target
+const signature = (track: Track) =>
+    `${JSON.stringify(track.target)} ${Object.keys(track.keyframes.values).sort().join(',')}`;
+
+// a track's keys with their ids
+const keysOf = (track: Track, ids: readonly string[]): Key[] => {
+    const { times, values } = track.keyframes;
+    return times.map((time, k) => ({
+        id: ids[k],
+        time,
+        values: Object.fromEntries(
+            Object.entries(values).map(([name, list]) => {
+                const size = list.length / times.length;
+                return [name, list.slice(k * size, (k + 1) * size)];
+            })
+        )
+    }));
+};
+
+// Keys back into a track, in time order (a cut's halves keep theirs). Keys within EPSILON share a
+// time; a time keeps at most two, the first and last; and a cut at either end keeps its inner half
+const withKeys = (track: Track, keys: Key[]): { track: Track; ids: string[] } => {
+    const sorted = [...keys].sort((a, b) => a.time - b.time);
+    const groups: Key[][] = [];
+    for (const key of sorted) {
+        const group = groups[groups.length - 1];
+        if (group && same(group[0].time, key.time)) group.push({ ...key, time: group[0].time });
+        else groups.push([key]);
+    }
+    const kept = groups.flatMap((group, g) => {
+        if (group.length === 1) return group;
+        if (g === groups.length - 1) return [group[0]];
+        if (g === 0) return [group[group.length - 1]];
+        return [group[0], group[group.length - 1]];
+    });
+    const names = Object.keys(track.keyframes.values);
+    return {
+        track: {
+            ...track,
+            keyframes: {
+                times: kept.map((k) => k.time),
+                values: Object.fromEntries(names.map((name) => [name, kept.flatMap((k) => k.values[name])]))
+            }
+        },
+        ids: kept.map((k) => k.id)
+    };
+};
+
+// A time within a track, settled onto its frame when float error put it just off one
+const tidy = (time: number, fps: number, duration: number) => {
+    const frame = Math.round(time * fps);
+    const settled = Math.abs(time * fps - frame) < EPSILON ? frame / fps : time;
+    return Math.min(duration, Math.max(0, settled));
+};
+
+// Rewrites an animation's tracks: `change` gives a track's new keys, or null to leave it. A track
+// left with no keys goes
+const editTracks = (
+    { doc, ids }: Scene,
+    index: number,
+    change: (track: Track, keys: Key[]) => Key[] | null
+): Scene => {
+    const animation = doc.animations![index];
+    const animationIds = ids.animations[index];
+    const tracks: Track[] = [];
+    const trackIds: Scene['ids']['animations'][number]['tracks'] = [];
+    let changed = false;
+    animation.tracks.forEach((track, t) => {
+        const next = change(track, keysOf(track, animationIds.tracks[t].keys));
+        if (!next) {
+            tracks.push(track);
+            trackIds.push(animationIds.tracks[t]);
+            return;
+        }
+        changed = true;
+        if (!next.length) return;
+        const built = withKeys(track, next);
+        tracks.push(built.track);
+        trackIds.push({ id: animationIds.tracks[t].id, keys: built.ids });
+    });
+    if (!changed) return { doc, ids };
+    const animations = doc.animations!.slice();
+    animations[index] = { ...animation, tracks };
+    const idList = ids.animations.slice();
+    idList[index] = { ...animationIds, tracks: trackIds };
+    return { doc: { ...doc, animations }, ids: { ...ids, animations: idList } };
+};
+
+// moved keys land: the ones they land on go
+const land = (staying: Key[], landing: Key[]) => [
+    ...staying.filter((k) => !landing.some((l) => same(l.time, k.time))),
+    ...landing
+];
+
+/**
+ * Where keys moved by a delta may go: the delta kept so every key stays within its track, and the
+ * keys they would land on, which the move replaces.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param ids - The keys moved.
+ * @param delta - Seconds.
+ * @param copy - Whether the keys are copied, leaving the originals.
+ * @returns The delta allowed and the keys landed on.
+ */
+const constrainMove = ({ doc, ids }: Scene, index: number, keyIds: readonly string[], delta: number, copy: boolean) => {
+    const moving = new Set(keyIds);
+    const tracks = doc.animations![index].tracks.map((track, t) => ({
+        track,
+        keys: keysOf(track, ids.animations[index].tracks[t].keys)
+    }));
+    let d = delta;
+    for (const { track, keys } of tracks) {
+        const times = keys.filter((k) => moving.has(k.id)).map((k) => k.time);
+        if (!times.length) continue;
+        d = Math.max(d, -Math.min(...times));
+        d = Math.min(d, track.duration - Math.max(...times));
+    }
+    const collisions = tracks.flatMap(({ keys }) => {
+        const landing = keys.filter((k) => moving.has(k.id)).map((k) => k.time + d);
+        return keys
+            .filter((k) => (copy || !moving.has(k.id)) && landing.some((t) => same(t, k.time)))
+            .map((k) => k.id);
+    });
+    return { delta: d, collisions };
+};
+
+/**
+ * Moves or copies keys by a delta, kept within their tracks; the keys they land on go.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param ids - The keys.
+ * @param delta - Seconds.
+ * @param copy - Whether to copy them, leaving the originals.
+ * @returns The scene, with the moved keys or the copies selected.
+ */
+const moveKeys = (scene: Scene, index: number, keyIds: readonly string[], delta: number, copy: boolean): KeyEdit => {
+    const fps = frameRate(scene.doc.animations![index]);
+    const d = constrainMove(scene, index, keyIds, delta, copy).delta;
+    const moving = new Set(keyIds);
+    const selection: string[] = [];
+    const next = editTracks(scene, index, (track, keys) => {
+        const moved = keys.filter((k) => moving.has(k.id));
+        if (!moved.length) return null;
+        const landing = moved.map((k) => ({
+            ...k,
+            id: copy ? newId() : k.id,
+            time: tidy(k.time + d, fps, track.duration)
+        }));
+        selection.push(...landing.map((k) => k.id));
+        return land(copy ? keys : keys.filter((k) => !moving.has(k.id)), landing);
+    });
+    return { scene: next, selection };
+};
+
+/**
+ * Deletes keys. A track left with none goes.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param ids - The keys.
+ * @returns The scene.
+ */
+const deleteKeys = (scene: Scene, index: number, keyIds: readonly string[]): Scene => {
+    const gone = new Set(keyIds);
+    return editTracks(scene, index, (_, keys) => (keys.some((k) => gone.has(k.id)) ? keys.filter((k) => !gone.has(k.id)) : null));
+};
+
+/**
+ * Copies keys, for pasting into tracks that write the same values on the same target, in this
+ * animation or another.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param ids - The keys.
+ * @returns The copied keys, or null when none were given.
+ */
+const copyKeys = ({ doc, ids }: Scene, index: number, keyIds: readonly string[]): KeyClip | null => {
+    const chosen = new Set(keyIds);
+    const picked = doc.animations![index].tracks.flatMap((track, t) =>
+        keysOf(track, ids.animations[index].tracks[t].keys)
+            .filter((k) => chosen.has(k.id))
+            .map((k) => ({ track: signature(track), time: k.time, values: k.values }))
+    );
+    if (!picked.length) return null;
+    const first = Math.min(...picked.map((k) => k.time));
+    return picked.map(({ track, time, values }) => ({ track, offset: time - first, values }));
+};
+
+/**
+ * Pastes copied keys from a time, each into the track that writes what its track wrote. Keys past
+ * a track's end are left out; the keys they land on go.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param clip - The copied keys.
+ * @param time - Where the earliest goes, seconds.
+ * @returns The scene with the pasted keys selected, or why nothing could be pasted.
+ */
+const pasteKeys = (scene: Scene, index: number, clip: KeyClip, time: number): KeyEdit | string => {
+    const fps = frameRate(scene.doc.animations![index]);
+    const selection: string[] = [];
+    const next = editTracks(scene, index, (track, keys) => {
+        const into = signature(track);
+        const landing = clip
+            .filter((c) => c.track === into && time + c.offset <= track.duration + EPSILON)
+            .map((c) => ({ id: newId(), time: tidy(time + c.offset, fps, track.duration), values: c.values }));
+        if (!landing.length) return null;
+        selection.push(...landing.map((k) => k.id));
+        return land(keys, landing);
+    });
+    return selection.length ? { scene: next, selection } : 'No track here takes these keys';
+};
+
+/**
+ * Duplicates keys just after themselves: the copies start a frame after the last.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param ids - The keys.
+ * @returns The scene with the copies selected, or why it can't be done.
+ */
+const duplicateKeys = (scene: Scene, index: number, keyIds: readonly string[]): KeyEdit | string => {
+    const clip = copyKeys(scene, index, keyIds);
+    if (!clip) return 'No keys are selected';
+    const chosen = new Set(keyIds);
+    const times = scene.doc.animations![index].tracks.flatMap((track, t) =>
+        keysOf(track, scene.ids.animations[index].tracks[t].keys)
+            .filter((k) => chosen.has(k.id))
+            .map((k) => k.time)
+    );
+    const fps = frameRate(scene.doc.animations![index]);
+    const result = pasteKeys(scene, index, clip, Math.max(...times) + 1 / fps);
+    return typeof result === 'string' ? 'There’s no room after these keys' : result;
+};
+
+/**
+ * Cuts tracks at a time: a key there splits into two with its values, or where there is none, two
+ * keys hold the curve's value. A track needs keys before and after the time; one already cut
+ * there is left.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param tracks - The tracks' indices.
+ * @param time - Seconds.
+ * @returns The scene with each cut's second half selected, or why nothing was cut.
+ */
+const cutAt = (scene: Scene, index: number, tracks: readonly number[], time: number): KeyEdit | string => {
+    const chosen = new Set(tracks.map((t) => scene.doc.animations![index].tracks[t]));
+    const selection: string[] = [];
+    const next = editTracks(scene, index, (track, keys) => {
+        if (!chosen.has(track) || time > track.duration) return null;
+        const at = keys.filter((k) => same(k.time, time));
+        const before = keys.some((k) => k.time < time - EPSILON);
+        const after = keys.some((k) => k.time > time + EPSILON);
+        if (at.length > 1 || !before || !after) return null;
+        const t = at[0]?.time ?? time;
+        const values = at[0]?.values ?? sampleTrack(track, [t])[0];
+        const second = { id: newId(), time: t, values };
+        selection.push(second.id);
+        return at.length ? [...keys, second] : [...keys, { id: newId(), time: t, values }, second];
+    });
+    return selection.length ? { scene: next, selection } : 'A cut needs keys before and after it';
+};
+
+/**
+ * Removes a cut, keeping one half: the other goes.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param keep - The half kept.
+ * @returns The scene.
+ */
+const removeCut = (scene: Scene, index: number, keep: string): Scene =>
+    editTracks(scene, index, (_, keys) => {
+        const kept = keys.find((k) => k.id === keep);
+        const other = kept && keys.find((k) => k.id !== keep && k.time === kept.time);
+        return other ? keys.filter((k) => k !== other) : null;
+    });
+
+export type { KeyClip, KeyEdit };
+export {
+    constrainMove,
+    copyKeys,
+    cutAt,
+    DEFAULT_FRAME_RATE,
+    deleteKeys,
+    duplicateKeys,
+    EPSILON,
+    frameRate,
+    moveKeys,
+    pasteKeys,
+    removeCut
+};
