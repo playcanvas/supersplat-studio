@@ -38,6 +38,7 @@ import {
     trackClips
 } from '../scene/clips';
 import type { Clip, Sequence } from '../scene/clips';
+import { whenLabel, whensOf } from '../scene/events';
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
@@ -118,6 +119,8 @@ type TimelinePanelProps = {
     sequences: readonly (SplatSequence | null)[];
     /** A splat sequence being dragged from the Scene Manager, which drops in as a clip. */
     incoming: { splat: number; sequence: Sequence; label: string } | null;
+    /** Selects something, as the animation for its events in the inspector. */
+    onSelect: (selection: Selection) => void;
 };
 
 /**
@@ -134,7 +137,8 @@ const TimelinePanel = ({
     keying,
     keyTarget,
     sequences,
-    incoming
+    incoming,
+    onSelect
 }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
@@ -394,8 +398,13 @@ const TimelinePanel = ({
     });
 
     // an animation with keys that nothing starts: no start, and no action plays it
-    const started =
-        !!doc.start?.animations?.includes(index) || JSON.stringify(doc).includes(`"playAnimation","animation":${index}}`);
+    // what plays it: the scene starting, and the sources whose events do
+    const onStart = !!doc.start?.animations?.includes(index);
+    const plays = whensOf(doc, (a) => a.action === 'playAnimation' && a.animation === index).map((w) =>
+        whenLabel(doc, w)
+    );
+    const playedBy = [...(onStart ? ['the scene starts'] : []), ...plays];
+    const started = playedBy.length > 0;
 
     const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
         if ('clip' in target) {
@@ -514,6 +523,17 @@ const TimelinePanel = ({
                                         }
                                     >
                                         Play on start
+                                    </Button>
+                                )}
+                                {started && (
+                                    <Button
+                                        className="timeline-when"
+                                        title={`Plays when ${playedBy.join(', or ')}. Its events are in the inspector`}
+                                        onClick={() =>
+                                            onSelect({ kind: 'animation', id: scene.ids.animations[index].id })
+                                        }
+                                    >
+                                        {`Plays when ${playedBy[0]}${playedBy.length > 1 ? ` +${playedBy.length - 1}` : ''}`}
                                     </Button>
                                 )}
                                 <span className="timeline-facts">

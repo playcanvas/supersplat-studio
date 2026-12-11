@@ -6,6 +6,7 @@ import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
 import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
+import { ValueSliderRow } from './value-events';
 import { WhenRows } from './when-rows';
 
 type Edit = (path: Path, value: unknown) => void;
@@ -63,9 +64,9 @@ const ElementInspector = ({
     onDelete,
     onChange
 }: ElementInspectorProps) => {
-    const element = (doc.elements as Record<string, { name?: string; node?: number; gsplat?: number }[]>)[type]?.[
-        index
-    ];
+    const element = (
+        doc.elements as Record<string, { name?: string; node?: number; gsplat?: number; opacity?: number }[]>
+    )[type]?.[index];
     if (!element) return null;
     const ep = (...keys: (string | number)[]) => ['elements', type, index, ...keys];
     const title = element.name ?? `${TITLES[type] ?? type} ${index}`;
@@ -80,6 +81,19 @@ const ElementInspector = ({
                     placeholder={`${TITLES[type] ?? type} ${index}`}
                     onChange={(v) => edit(ep('name'), v || undefined)}
                 />
+                {type === 'splat' && (
+                    <ValueSliderRow
+                        label="Opacity"
+                        title="How opaque its gaussians are, 0 hidden to 1 as made. For now the viewer shows it above 0 and hides it at 0."
+                        value={element.opacity ?? 1}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        target={{ splat: index }}
+                        name="opacity"
+                        onChange={(v) => edit(ep('opacity'), v)}
+                    />
+                )}
                 {source && (
                     <>
                         <PropertyRow label="Source">

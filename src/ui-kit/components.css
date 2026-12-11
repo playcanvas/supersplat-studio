@@ -1122,6 +1122,20 @@
         color: var(--kit-text-primary);
     }
 
+    .kit-when-row:has(.kit-when-detail) {
+        flex-wrap: wrap;
+        padding-bottom: 4px;
+    }
+
+    .kit-when-detail {
+        display: flex;
+        flex-basis: 100%;
+        align-items: center;
+        gap: 6px;
+        padding-left: 20px;
+        color: var(--kit-text-secondary);
+    }
+
     .kit-when-empty {
         padding: 2px 0;
         color: var(--kit-text-dark);

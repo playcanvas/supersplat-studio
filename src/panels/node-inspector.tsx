@@ -15,6 +15,8 @@ import {
     VectorRow
 } from '../ui-kit';
 
+import { keyMenu } from './value-events';
+
 type Edit = (path: Path, value: unknown) => void;
 
 type NodeInspectorProps = {
@@ -82,6 +84,16 @@ const NodeInspector = ({
         );
     };
 
+    // a transform value's right-click menu: key it, or remove its key, as its diamond does
+    const keyItems = (name: keyof NodeTransform) =>
+        keying.animation
+            ? keyMenu(
+                  keying.keyState({ kind: 'node', index }, name, now) === 'keyed',
+                  () => keying.keyNode(index, transform),
+                  () => keying.unkeyAt({ kind: 'node', index })
+              )
+            : undefined;
+
     return (
         <>
             <PanelSection title={node.name ?? `Node ${index}`} icon="group">
@@ -98,6 +110,7 @@ const NodeInspector = ({
                     label="Position"
                     value={position}
                     adornment={diamond('position')}
+                    menu={keyItems('position')}
                     onChange={(v) => setValue('position', v)}
                 />
                 <VectorRow
@@ -105,9 +118,10 @@ const NodeInspector = ({
                     value={rotation}
                     step={1}
                     adornment={diamond('rotation')}
+                    menu={keyItems('rotation')}
                     onChange={(v) => setValue('rotation', v)}
                 />
-                <PropertyRow label="Scale" adornment={diamond('scale')}>
+                <PropertyRow label="Scale" adornment={diamond('scale')} menu={keyItems('scale')}>
                     <NumericInput
                         label="Scale"
                         value={scale}

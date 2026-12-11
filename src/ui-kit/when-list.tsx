@@ -98,6 +98,8 @@ type WhenRow = {
     icon?: string;
     /** Something to know about the row, shown beside it and on hover. */
     warning?: string;
+    /** The row's own settings, under its label, such as a value and how long it takes. */
+    detail?: ReactNode;
 };
 
 type WhenListProps = {
@@ -140,6 +142,7 @@ const WhenList = ({ title, rows, onRemove, picker, empty = 'Nothing yet' }: When
                     >
                         <Icon name="close" size={12} />
                     </button>
+                    {row.detail && <div className="kit-when-detail">{row.detail}</div>}
                 </div>
             ))
         ) : (

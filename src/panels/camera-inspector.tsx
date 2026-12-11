@@ -19,6 +19,7 @@ import {
     VectorRow
 } from '../ui-kit';
 
+import { keyMenu, ValueSliderRow } from './value-events';
 import { WhenRows } from './when-rows';
 
 type Edit = (path: Path, value: unknown) => void;
@@ -94,6 +95,16 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete, o
         );
     };
 
+    // a pose value's right-click menu: key it, or remove its key, as its diamond does
+    const keyItems = (name: PoseName) =>
+        keying.animation
+            ? keyMenu(
+                  keying.keyState({ kind: 'camera', index }, name, now) === 'keyed',
+                  () => keying.keyCamera(index, pose),
+                  () => keying.unkeyAt({ kind: 'camera', index })
+              )
+            : undefined;
+
     const fade = keying.shownFade(index, now);
     const fadeState = keying.animation ? keying.keyState({ kind: 'camera', index }, 'fade', now) : 'none';
 
@@ -130,12 +141,14 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete, o
                     label="Position"
                     value={pose.position}
                     adornment={diamond('position')}
+                    menu={keyItems('position')}
                     onChange={(v) => setPose('position', v)}
                 />
                 <VectorRow
                     label="Look at"
                     value={pose.lookAt}
                     adornment={diamond('lookAt')}
+                    menu={keyItems('lookAt')}
                     onChange={(v) => setPose('lookAt', v)}
                 />
                 <SliderRow
@@ -145,10 +158,18 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete, o
                     max={120}
                     step={1}
                     adornment={diamond('fov')}
+                    menu={keyItems('fov')}
                     onChange={(v) => setPose('fov', v)}
                 />
                 {keying.animation && (
-                    <SliderRow
+                    <ValueSliderRow
+                        target={{ camera: index }}
+                        name="fade"
+                        menu={keyMenu(
+                            fadeState === 'keyed',
+                            () => keying.keyFade(index, fade),
+                            () => keying.unkeyAt({ kind: 'camera', index }, true)
+                        )}
                         label="Fade"
                         title="How black the view through this camera is, 0 clear to 1 black: a change keys it at the playhead"
                         value={fade}

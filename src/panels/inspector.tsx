@@ -8,6 +8,7 @@ import type { Path } from '../scene/edit';
 import { addCamera, addNode, deleteElement, deleteNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import type { Compression, StudioFile } from '../scene/project';
+import { selectionOf } from '../scene/select';
 import { PanelHeader } from '../ui-kit';
 
 import { AnimationInspector } from './animation-inspector';
@@ -16,6 +17,7 @@ import { CameraInspector } from './camera-inspector';
 import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
+import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
 type SceneTab = 'look' | 'background';
@@ -61,7 +63,14 @@ type InspectorProps = {
  * @param props - The scene, the selection, and what edits do.
  * @returns The inspector.
  */
-const Inspector = ({
+const Inspector = (props: InspectorProps) => (
+    <ValueEventsProvider scene={props.scene} apply={(next) => props.apply(next)}>
+        <InspectorBody {...props} />
+    </ValueEventsProvider>
+);
+
+// The inspector's content, for the selection
+const InspectorBody = ({
     scene,
     selection,
     index,
@@ -151,16 +160,8 @@ const Inspector = ({
                     placing={placing === index}
                     onPlace={editor && loaded ? () => editor.place(placing === index ? null : index) : undefined}
                     onSelect={(target) => {
-                        const id =
-                            target.kind === 'animation'
-                                ? scene.ids.animations[target.index]?.id
-                                : scene.ids.elements[target.kind]?.[target.index];
-                        if (!id) return;
-                        onSelect(
-                            target.kind === 'animation'
-                                ? { kind: 'animation', id }
-                                : { kind: 'element', type: target.kind, id }
-                        );
+                        const found = selectionOf(scene, target);
+                        if (found) onSelect(found);
                     }}
                     onDelete={() => apply(deleteElement(scene, 'volume', index), { kind: 'scene' })}
                 />

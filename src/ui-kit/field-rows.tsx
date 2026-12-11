@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 
 import { booleanField, choiceField, colorField, numberField, RowClipboard, textField, vectorField } from './clipboard';
+import type { ContextMenuItem } from './context-menu';
 import { ColorInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput } from './inputs';
 import type { Vec3 } from './inputs';
 import { PropertyRow, RowContext } from './row';
@@ -18,6 +19,8 @@ type RowProps<T> = {
     disabled?: boolean;
     /** Beside the control, such as a KeyButton. */
     adornment?: ReactNode;
+    /** More rows for its right-click menu, after Copy and Paste. */
+    menu?: (ContextMenuItem | null)[];
 };
 
 /**
@@ -47,11 +50,12 @@ type SliderRowProps = RowProps<number> & { min: number; max: number; step?: numb
  * @param props - The label, tooltip, value, change handler, range and step.
  * @returns The row.
  */
-const SliderRow = ({ label, title, value, onChange, disabled, adornment, min, max, step }: SliderRowProps) => (
+const SliderRow = ({ label, title, value, onChange, disabled, adornment, menu, min, max, step }: SliderRowProps) => (
     <PropertyRow
         label={label}
         title={title}
         adornment={adornment}
+        menu={menu}
         clipboard={numberField(value, onChange, min, max)}
     >
         <SliderInput value={value} min={min} max={max} step={step} disabled={disabled} onChange={onChange} />
@@ -64,8 +68,17 @@ const SliderRow = ({ label, title, value, onChange, disabled, adornment, min, ma
  * @param props - The label, tooltip, value, change handler and step.
  * @returns The row.
  */
-const VectorRow = ({ label, title, value, onChange, disabled, adornment, step }: RowProps<Vec3> & { step?: number }) => (
-    <PropertyRow label={label} title={title} adornment={adornment} clipboard={vectorField(value, onChange)}>
+const VectorRow = ({
+    label,
+    title,
+    value,
+    onChange,
+    disabled,
+    adornment,
+    menu,
+    step
+}: RowProps<Vec3> & { step?: number }) => (
+    <PropertyRow label={label} title={title} adornment={adornment} menu={menu} clipboard={vectorField(value, onChange)}>
         <VectorInput value={value} step={step} disabled={disabled} onChange={onChange} />
     </PropertyRow>
 );

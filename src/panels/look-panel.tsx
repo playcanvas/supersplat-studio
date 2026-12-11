@@ -3,6 +3,8 @@ import type { ExperienceSettingsV3, Rendering } from '@playcanvas/supersplat-vie
 import type { Path } from '../scene/edit';
 import { ColorRow, PanelSection, SelectRow, SliderRow, ToggleRow } from '../ui-kit';
 
+import { ValueSliderRow } from './value-events';
+
 type Edit = (path: Path, value: unknown) => void;
 
 const TONEMAPPING: { value: Rendering['tonemapping']; label: string }[] = [
@@ -53,7 +55,9 @@ const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => 
                             value={rendering.fog.color}
                             onChange={(v) => edit(p('fog', 'color'), v)}
                         />
-                        <SliderRow
+                        <ValueSliderRow
+                            target={{ setting: 'rendering.fog' }}
+                            name="distance"
                             label="Distance"
                             value={rendering.fog.distance}
                             min={1}

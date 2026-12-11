@@ -1,11 +1,16 @@
 import type { DynamicSkybox, ExperienceSettingsV3, Skybox } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
-import { ColorRow, PanelSection, SelectRow, SliderRow } from '../ui-kit';
+import { ColorRow, PanelSection, SelectRow } from '../ui-kit';
+
+import { ValueSliderRow } from './value-events';
 
 type Edit = (path: Path, value: unknown) => void;
 
 type SkyChoice = 'none' | 'image' | 'dynamic';
+
+// what a set changes on the sky
+const SKY = { setting: 'background.skybox' };
 
 const CLOUDS: { value: NonNullable<DynamicSkybox['clouds']>; label: string }[] = [
     { value: 'none', label: 'None' },
@@ -63,7 +68,9 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
                     )}
                     {skybox.type === 'dynamic' && (
                         <>
-                            <SliderRow
+                            <ValueSliderRow
+                                target={SKY}
+                                name="timeOfDay"
                                 label="Time of day"
                                 value={skybox.timeOfDay ?? 12}
                                 min={0}
@@ -77,7 +84,9 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
                                 options={CLOUDS}
                                 onChange={(v) => edit(sp('clouds'), v)}
                             />
-                            <SliderRow
+                            <ValueSliderRow
+                                target={SKY}
+                                name="cloudCoverage"
                                 label="Cloud coverage"
                                 value={skybox.cloudCoverage ?? 0.45}
                                 min={0}
@@ -86,7 +95,9 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
                             />
                         </>
                     )}
-                    <SliderRow
+                    <ValueSliderRow
+                        target={SKY}
+                        name="rotation"
                         label="Rotation"
                         value={skybox.rotation ?? 0}
                         min={-180}
@@ -94,14 +105,18 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
                         step={1}
                         onChange={(v) => edit(sp('rotation'), v)}
                     />
-                    <SliderRow
+                    <ValueSliderRow
+                        target={SKY}
+                        name="brightness"
                         label="Brightness"
                         value={skybox.brightness ?? 1}
                         min={0}
                         max={4}
                         onChange={(v) => edit(sp('brightness'), v)}
                     />
-                    <SliderRow
+                    <ValueSliderRow
+                        target={SKY}
+                        name="contrast"
                         label="Contrast"
                         value={skybox.contrast ?? 1}
                         min={0.25}

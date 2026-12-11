@@ -106,6 +106,71 @@
         font-size: var(--kit-font-size);
     }
 
+    /* beside a value events change: opens its Change when… rows */
+    .value-events-marker {
+        @apply flex cursor-pointer border-0 bg-transparent p-0.5 text-kit-accent outline-none hover:text-kit-text;
+    }
+
+    .change-when .kit-dialog-content {
+        @apply p-0;
+    }
+
+    .change-when-value,
+    .change-when-duration {
+        flex: 0 0 72px;
+    }
+
+    /* the timeline's summary of what plays its animation */
+    .timeline-when {
+        @apply max-w-[260px] truncate;
+    }
+
+    /* every event and what it does, in the dock beside the timeline */
+    .events-panel {
+        @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
+        font-family: var(--kit-font-ui);
+        font-size: var(--kit-font-size);
+    }
+
+    .events-list {
+        @apply flex flex-1 flex-col gap-2 overflow-y-auto p-3;
+    }
+
+    .events-empty {
+        @apply m-0 max-w-xl text-kit-dim;
+    }
+
+    .events-when {
+        @apply m-0 flex items-center gap-1.5 py-1 text-kit-text;
+        font-size: var(--kit-font-size);
+    }
+
+    .events-action {
+        @apply flex min-h-[26px] items-center gap-2 rounded-kit-control bg-kit-dark py-0.5 pr-1 pl-6;
+    }
+
+    .events-action .kit-input {
+        @apply w-40;
+    }
+
+    .events-link {
+        @apply cursor-pointer border-0 bg-transparent p-0 text-left text-kit-secondary outline-none hover:text-kit-text focus-visible:text-kit-text;
+        font: inherit;
+    }
+
+    .events-action-tools {
+        @apply ml-auto flex items-center gap-1;
+    }
+
+    .events-tool {
+        @apply flex cursor-pointer border-0 bg-transparent p-0.5 text-kit-secondary outline-none hover:text-kit-text;
+        font: inherit;
+    }
+
+    .events-add {
+        @apply flex shrink-0 gap-2 border-t border-kit-darker px-3 py-2;
+    }
+
     /* a volume's "Used by" lines, each selecting what it names */
     .used-by {
         @apply m-0 flex list-none flex-col gap-1 px-3 py-1 text-kit-secondary;

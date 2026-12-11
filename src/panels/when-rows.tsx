@@ -22,6 +22,29 @@ const GROUP_LABELS: Record<string, string> = { volume: 'Volumes', annotation: 'A
 // the row standing for the scene starting, which the `start` fields hold
 const START = 'scene:start';
 
+/**
+ * Every source, grouped by kind, with the events not already among a target's rows, for a picker.
+ *
+ * @param doc - The document.
+ * @param whens - The target's rows.
+ * @returns The picker's groups.
+ */
+const pickerGroups = (doc: ExperienceSettingsV3, whens: When[]) =>
+    allSources(doc).map(({ kind, sources }) => ({
+        label: GROUP_LABELS[kind],
+        sources: sources
+            .map((source) => ({
+                key: sourceKey(source),
+                label: sourceName(doc, source),
+                icon: KIND_ICONS[kind],
+                events: SOURCE_EVENTS[kind]
+                    .filter(({ event }) => !whens.some((w) => whenKey(w) === whenKey({ source, event })))
+                    .map(({ event, pick }) => ({ key: event, label: pick }))
+            }))
+            // a source whose every event is a row already isn't offered
+            .filter((source) => source.events.length)
+    }));
+
 type WhenRowsProps = {
     doc: ExperienceSettingsV3;
     /** The document with the rows changed, as one edit. */
@@ -75,20 +98,7 @@ const WhenRows = ({ doc, onChange, title, matches, action, warning, start, empty
                   }
               ]
             : []),
-        ...allSources(doc).map(({ kind, sources }) => ({
-            label: GROUP_LABELS[kind],
-            sources: sources
-                .map((source) => ({
-                    key: sourceKey(source),
-                    label: sourceName(doc, source),
-                    icon: KIND_ICONS[kind],
-                    events: SOURCE_EVENTS[kind]
-                        .filter(({ event }) => !whens.some((w) => whenKey(w) === whenKey({ source, event })))
-                        .map(({ event, pick }) => ({ key: event, label: pick }))
-                }))
-                // a source whose every event is a row already isn't offered
-                .filter((source) => source.events.length)
-        }))
+        ...pickerGroups(doc, whens)
     ];
     return (
         <WhenList
@@ -114,4 +124,4 @@ const WhenRows = ({ doc, onChange, title, matches, action, warning, start, empty
     );
 };
 
-export { WhenRows };
+export { KIND_ICONS, pickerGroups, WhenRows };

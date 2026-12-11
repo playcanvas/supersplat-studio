@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactElement, RefObject } from 'react';
 
 import { ContextMenu } from './context-menu';
+import type { ContextMenuItem } from './context-menu';
 
 // The editor's clipboard menu (clipboard-menu.ts): a right-click on a row copies or pastes its
 // value, and on a section's header all its rows' values, as JSON on the system clipboard. A row
@@ -140,9 +141,11 @@ type MenuProps = {
     copy: () => unknown;
     /** Applies a pasted value; false when it doesn't fit. */
     paste: (value: unknown) => boolean;
+    /** More rows after Copy and Paste, such as a value's Key and Change when…. */
+    extra?: (ContextMenuItem | null)[];
 };
 
-const ClipboardMenu = ({ children, copy, paste }: MenuProps) => {
+const ClipboardMenu = ({ children, copy, paste, extra }: MenuProps) => {
     const target = useRef<Element | null>(null);
     return (
         <ContextMenu
@@ -171,7 +174,8 @@ const ClipboardMenu = ({ children, copy, paste }: MenuProps) => {
                             () => flash(el)
                         );
                     }
-                }
+                },
+                ...(extra?.length ? [null, ...extra] : [])
             ]}
             className="kit-clipboard-menu"
         >
@@ -185,6 +189,8 @@ type RowClipboardProps = {
     label: string;
     /** The row's value, or undefined for a row with none. */
     field: ClipboardField | undefined;
+    /** More rows for its menu, after Copy and Paste. */
+    extra?: (ContextMenuItem | null)[];
     children: ReactElement;
 };
 
@@ -194,7 +200,7 @@ type RowClipboardProps = {
  * @param props - The row's label and value, and the row.
  * @returns The row, in its menu.
  */
-const RowClipboard = ({ label, field, children }: RowClipboardProps) => {
+const RowClipboard = ({ label, field, extra, children }: RowClipboardProps) => {
     const section = useContext(SectionFields);
     const ref = useRef<ClipboardField | null>(field ?? null);
     useEffect(() => {
@@ -209,9 +215,18 @@ const RowClipboard = ({ label, field, children }: RowClipboardProps) => {
             if (section.get(label) === entry) section.delete(label);
         };
     }, [section, label, has]);
-    if (!field) return children;
+    if (!field) {
+        return extra?.length ? (
+            <ContextMenu items={extra} className="kit-clipboard-menu">
+                {children}
+            </ContextMenu>
+        ) : (
+            children
+        );
+    }
     return (
         <ClipboardMenu
+            extra={extra}
             copy={() => ref.current?.get()}
             paste={(value) => {
                 const own = ref.current;

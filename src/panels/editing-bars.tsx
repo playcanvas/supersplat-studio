@@ -101,10 +101,14 @@ type ProjectStatusProps = {
     /** Whether the timeline is open, and what opens and closes it. */
     timeline: boolean;
     onTimeline: () => void;
+    /** Whether the events are open in its place, and what opens and closes them. */
+    events: boolean;
+    onEvents: () => void;
 };
 
 /**
- * The status bar under an open project: the timeline's button, whether it's saved, and Build.
+ * The status bar under an open project: the timeline's and the events' buttons (one shows at a
+ * time, in the dock under the viewport), whether it's saved, and Build.
  *
  * @param props - The project's state, the timeline, and Build.
  * @returns The status bar.
@@ -118,11 +122,21 @@ const ProjectStatus = ({
     unbuilt,
     onBuild,
     timeline,
-    onTimeline
+    onTimeline,
+    events,
+    onEvents
 }: ProjectStatusProps) => (
     <StatusBar>
         <StatusButton active={timeline} title="Show or hide the timeline (T)" onClick={onTimeline}>
             Timeline
+        </StatusButton>
+        <StatusButton
+            className="events-tab"
+            active={events}
+            title="Every event in the experience and what it does"
+            onClick={onEvents}
+        >
+            Events
         </StatusButton>
         <span
             className={error && !awaitingStart ? 'status invalid' : 'status valid'}

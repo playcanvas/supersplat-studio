@@ -7,6 +7,7 @@ import type { SavedJob } from '../convert/streamed-sog/job-persistence';
 import type { Editor, EditorTarget, Tool, ViewportEdit } from '../editor/editor';
 import { ConvertScreen } from '../panels/convert-screen';
 import { EditToolbar, ProjectStatus } from '../panels/editing-bars';
+import { EventsPanel } from '../panels/events-panel';
 import { Inspector, SCENE_PANELS } from '../panels/inspector';
 import type { SceneTab } from '../panels/inspector';
 import { Outliner } from '../panels/outliner';
@@ -64,7 +65,9 @@ const App = () => {
     // on once the viewport has it
     const justAdded = useRef<string | null>(null);
     const placeNext = useRef<string | null>(null);
-    const [timeline, setTimeline] = useState(false);
+    // the bottom dock's tab: the timeline, the events, or closed
+    const [dock, setDock] = useState<'timeline' | 'events' | null>(null);
+    const timeline = dock === 'timeline';
     // splat sequences just added (by element id), waiting to load to get their animation
     const awaitingSequences = useRef(new Set<string>());
     // counts splats landing, so what's read from them is read again
@@ -73,7 +76,8 @@ const App = () => {
     const [draggingRow, setDraggingRow] = useState<Selection | null>(null);
     // the animation the timeline shows, by id; null for the one the experience shows first
     const [timelineAnimation, setTimelineAnimation] = useState<string | null>(null);
-    const toggleTimeline = useCallback(() => setTimeline((open) => !open), []);
+    const toggleTimeline = useCallback(() => setDock((open) => (open === 'timeline' ? null : 'timeline')), []);
+    const toggleEvents = useCallback(() => setDock((open) => (open === 'events' ? null : 'events')), []);
     const [message, setMessage] = useState<string | null>(null);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
     // asking before closing a project with changes that can't be written, and where to go after
@@ -1030,9 +1034,14 @@ const App = () => {
                     )}
                 </main>
 
+                {editing && dock === 'events' && (
+                    <EventsPanel scene={scene} onChange={apply} edit={edit} onSelect={choose} />
+                )}
+
                 {editing && timeline && (
                     <TimelinePanel
                         scene={scene}
+                        onSelect={choose}
                         editor={editor}
                         onChange={apply}
                         keying={keying}
@@ -1058,6 +1067,8 @@ const App = () => {
                         onBuild={() => void onBuild()}
                         timeline={timeline}
                         onTimeline={toggleTimeline}
+                        events={dock === 'events'}
+                        onEvents={toggleEvents}
                     />
                 )}
             </div>

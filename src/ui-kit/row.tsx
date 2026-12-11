@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 import { RowClipboard } from './clipboard';
 import type { ClipboardField } from './clipboard';
+import type { ContextMenuItem } from './context-menu';
 
 // The editor's property rows (property-row.ts): a label that flexes, then a control column of a
 // fixed width per panel, so every control in a panel starts at the same x. A row's control learns
@@ -29,6 +30,8 @@ type PropertyRowProps = {
     clipboard?: ClipboardField;
     /** Beside the control, at the label's end, such as a KeyButton. */
     adornment?: ReactNode;
+    /** More rows for its right-click menu, after Copy and Paste: a value's Key, Remove key, Change when…. */
+    menu?: (ContextMenuItem | null)[];
     className?: string;
     children?: ReactNode;
 };
@@ -39,12 +42,21 @@ type PropertyRowProps = {
  * @param props - The label, its tooltip, the control column's width, its clipboard, an adornment and the control.
  * @returns The row.
  */
-const PropertyRow = ({ label, title, controlWidth, clipboard, adornment, className, children }: PropertyRowProps) => {
+const PropertyRow = ({
+    label,
+    title,
+    controlWidth,
+    clipboard,
+    adornment,
+    menu,
+    className,
+    children
+}: PropertyRowProps) => {
     const id = useId();
     const style = controlWidth ? ({ '--kit-row-control-width': `${controlWidth}px` } as CSSProperties) : undefined;
     return (
         <RowContext.Provider value={{ id, label }}>
-            <RowClipboard label={label} field={clipboard}>
+            <RowClipboard label={label} field={clipboard} extra={menu}>
                 <div className={className ? `kit-property-row ${className}` : 'kit-property-row'} style={style}>
                     <label
                         className="kit-property-row-label"

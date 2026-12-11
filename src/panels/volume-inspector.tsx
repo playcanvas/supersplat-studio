@@ -1,6 +1,8 @@
-import type { Action, ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
+import { describeAction } from '../scene/events';
+import type { ActionTarget } from '../scene/events';
 import { changeShape, VOLUME_SHAPES } from '../scene/volume';
 import type { VolumeShape } from '../scene/volume';
 import { ActionRow, Button, NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
@@ -8,7 +10,7 @@ import { ActionRow, Button, NumericInput, PanelSection, PropertyRow, SelectRow, 
 type Edit = (path: Path, value: unknown) => void;
 
 /** Something a volume's "Used by" line names, for the inspector to select. */
-type UsedTarget = { kind: 'animation' | 'camera' | 'annotation' | 'effect'; index: number };
+type UsedTarget = ActionTarget;
 
 type VolumeInspectorProps = {
     doc: ExperienceSettingsV3;
@@ -28,60 +30,6 @@ const EVENT_LABELS: Record<string, string> = {
     enter: 'Camera enters',
     exit: 'Camera leaves',
     click: 'Clicked'
-};
-
-// A table entry's name, or its kind and index
-const nameOf = (list: readonly { name?: string; title?: string }[] | undefined, index: number, kind: string) => {
-    const entry = list?.[index];
-    return entry?.name ?? entry?.title ?? `${kind} ${index}`;
-};
-
-// What a set action's target is, in words
-const targetName = (doc: ExperienceSettingsV3, target: TrackTarget) => {
-    if ('splat' in target) return nameOf(doc.elements?.splat, target.splat, 'Splat');
-    if ('camera' in target) return nameOf(doc.elements?.camera, target.camera, 'Camera');
-    if ('node' in target) return nameOf(doc.nodes, target.node, 'Node');
-    if ('sound' in target) return nameOf(doc.elements?.sound, target.sound, 'Sound');
-    if ('effect' in target) return nameOf(doc.elements?.effect, target.effect, 'Effect');
-    return target.setting;
-};
-
-// An action in words, and what it names to select
-const describe = (doc: ExperienceSettingsV3, action: Action): { text: string; target?: UsedTarget } => {
-    switch (action.action) {
-        case 'playAnimation':
-        case 'stopAnimation':
-            return {
-                text: `${action.action === 'playAnimation' ? 'plays' : 'stops'} ${nameOf(doc.animations, action.animation, 'Animation')}`,
-                target: { kind: 'animation', index: action.animation }
-            };
-        case 'setCamera':
-            return {
-                text: `makes ${nameOf(doc.elements?.camera, action.camera, 'Camera')} current`,
-                target: { kind: 'camera', index: action.camera }
-            };
-        case 'selectAnnotation':
-            return {
-                text: `opens ${nameOf(doc.elements?.annotation, action.annotation, 'Annotation')}`,
-                target: { kind: 'annotation', index: action.annotation }
-            };
-        case 'set': {
-            const values = Object.keys(action.values).join(', ');
-            const over = action.duration ? ` over ${action.duration} s` : '';
-            return { text: `sets ${targetName(doc, action.target)} ${values}${over}` };
-        }
-        case 'playSound':
-        case 'stopSound':
-            return {
-                text: `${action.action === 'playSound' ? 'plays' : 'stops'} ${nameOf(doc.elements?.sound, action.sound, 'Sound')}`
-            };
-        case 'openScene':
-            return { text: `opens scene ${action.scene}` };
-        case 'custom':
-            return { text: `notifies the page: ${action.name}` };
-        default:
-            return { text: (action as { action: string }).action };
-    }
 };
 
 /**
@@ -112,7 +60,7 @@ const VolumeInspector = ({ doc, index, edit, placing, onPlace, onSelect, onDelet
     const used = [
         ...Object.entries(volume.on ?? {}).flatMap(([event, actions]) =>
             (actions ?? []).map((action) => {
-                const { text, target } = describe(doc, action);
+                const { text, target } = describeAction(doc, action);
                 return { text: `${EVENT_LABELS[event] ?? event}: ${text}`, target };
             })
         ),
@@ -120,7 +68,7 @@ const VolumeInspector = ({ doc, index, edit, placing, onPlace, onSelect, onDelet
             effect.volume === index
                 ? [
                       {
-                          text: `Drives ${nameOf(doc.elements?.effect, i, 'Effect')}`,
+                          text: `Drives ${effect.name ?? `Effect ${i}`}`,
                           target: { kind: 'effect' as const, index: i }
                       }
                   ]
