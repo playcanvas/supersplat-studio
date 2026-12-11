@@ -46,7 +46,7 @@ const VALUE_NAMES: Record<string, string> = {
     lookAt: 'look at',
     fov: 'field of view',
     fade: 'fade',
-    weight: 'weight',
+    opacity: 'opacity',
     time: 'sequence time',
     gain: 'gain',
     strength: 'strength',

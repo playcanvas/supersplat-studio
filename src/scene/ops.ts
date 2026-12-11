@@ -32,7 +32,7 @@ let counter = 0;
 const newId = () => `e${++counter}`;
 
 // the element types with a node, which the outliner shows under it
-const ELEMENT_TYPES = ['splat', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect', 'trigger'] as const;
+const ELEMENT_TYPES = ['splat', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect'] as const;
 
 /** Fresh ids for an animation, its tracks and their keys. */
 const makeAnimationIds = (animation: Animation): AnimationIds => ({
@@ -108,8 +108,8 @@ type Maps = { nodes?: number[]; elements?: Record<string, number[]>; animations?
 const orphaned = (value: unknown) => !!value && typeof value === 'object' && (value as { animation?: number }).animation === -1;
 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
-// into its element table (`camera` in `start` and in track targets, `volume` in effects and
-// triggers, and so on), `animation` into animations (an action playing or stopping one, which goes
+// into its element table (`camera` in `start` and in track targets, `volume` in effects, and so
+// on), `animation` into animations (an action playing or stopping one, which goes
 // with its animation). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is
 // `start.animations`, which the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
@@ -412,7 +412,7 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
                 ...doc,
                 assets: found >= 0 ? doc.assets : { ...doc.assets, gsplat: [...assets, asset] },
                 nodes: [...doc.nodes, { name: asset.name ?? `Node ${node}` }],
-                elements: { ...doc.elements, splat: [...splats, { node, gsplat, weight: 1 }] }
+                elements: { ...doc.elements, splat: [...splats, { node, gsplat, opacity: 1 }] }
             },
             ids: {
                 ...ids,

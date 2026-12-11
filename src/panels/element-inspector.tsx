@@ -42,8 +42,7 @@ const TITLES: Record<string, string> = {
     sound: 'Sound',
     collision: 'Collision',
     volume: 'Volume',
-    effect: 'Effect',
-    trigger: 'Trigger'
+    effect: 'Effect'
 };
 
 /**
