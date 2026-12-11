@@ -247,7 +247,8 @@ class EditorCamera {
     private wheel(e: WheelEvent) {
         e.preventDefault();
         this.glide = null;
-        const min = this.sceneRadius * 0.01;
+        // near enough for a small thing in a large scene, which framing it comes closer than 1%
+        const min = this.sceneRadius * 1e-4;
         this.distance = Math.max(min, this.distance * Math.exp(e.deltaY * 0.001));
         this.onChange();
     }

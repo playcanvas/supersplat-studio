@@ -469,11 +469,15 @@ const App = () => {
         setDiscarding(null);
         restoring.current();
     }, []);
+    // a splat selected in the outliner, which F frames (the viewport has no gizmo on it)
+    const selectedSplat =
+        scene && selection.kind === 'element' && selection.type === 'splat' ? indexOf(scene.ids, selection) : -1;
     useShortcuts({
         dialog: !!closing || !!discarding,
         onCancelDialog: cancelDialog,
         editing: !playing,
         editor,
+        splat: selectedSplat >= 0 ? selectedSplat : null,
         undo,
         redo,
         setTool,

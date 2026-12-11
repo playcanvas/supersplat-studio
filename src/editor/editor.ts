@@ -41,6 +41,7 @@ import {
 } from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
+import { subtree } from '../scene/ops';
 import { scaleVolume, volumeRadius, withSize } from '../scene/volume';
 import type { VolumeShape, VolumeSize } from '../scene/volume';
 
@@ -335,6 +336,10 @@ class Editor {
             gizmo.on('render:update', () => {
                 app.renderNextFrame = true;
             });
+            // a handle gizmo redraws what a drag changed without asking for a frame
+            gizmo.on('handle:move', () => {
+                app.renderNextFrame = true;
+            });
         }
 
         this.handles.push(
@@ -489,12 +494,20 @@ class Editor {
         return getViewPose(this.viewer, node);
     }
 
-    /** Frames the selection, or the whole scene. */
-    focus() {
+    /**
+     * Frames the selection, by what it holds where it holds something, or the whole scene.
+     *
+     * @param splat - A splat element to frame instead, by its bounds: the viewport doesn't select
+     * those, the outliner does.
+     */
+    focus(splat?: number) {
         const bounds = this.viewer.sceneBounds;
         const radius = bounds ? Math.hypot(...bounds.halfExtents) : 1;
         const selected = this.selectedEntity();
-        if (selected) {
+        const held = splat !== undefined ? this.splatBoxes()[splat] : this.selectionBounds();
+        if (held) {
+            this.camera.frame(held.center, held.halfExtents.length());
+        } else if (selected) {
             this.camera.frame(selected.getPosition(), radius * 0.25);
         } else if (bounds) {
             this.camera.frame(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), radius);
@@ -589,6 +602,41 @@ class Editor {
             box.setFromTransformedAabb(aabb, entity.getWorldTransform());
             return box;
         });
+    }
+
+    // What the selection holds, in world space: a volume's shape; for a node, everything on it and
+    // below it (its splats, volumes' shapes and cameras' eyes). Null for a camera, or a node
+    // holding none of them
+    private selectionBounds(): BoundingBox | null {
+        const s = this.selection;
+        const doc = this.doc;
+        if (!s || !doc || s.kind === 'camera') return null;
+        const volumes = doc.elements?.volume ?? [];
+        const shape = (i: number) =>
+            volumeLines(volumes[i], this.scene.nodeEntity(volumes[i].node).getWorldTransform());
+        let points: Vec3[];
+        if (s.kind === 'volume') {
+            points = volumes[s.index] ? shape(s.index) : [];
+        } else {
+            const nodes = new Set(subtree(doc, s.index));
+            const on = (list: readonly { node: number }[] | undefined) =>
+                (list ?? []).flatMap((e, i) => (nodes.has(e.node) ? [i] : []));
+            points = [
+                ...on(doc.elements?.splat).flatMap((i) => {
+                    const box = this.splatBoxes()[i];
+                    return box ? [box.getMin(), box.getMax()] : [];
+                }),
+                ...on(volumes).flatMap(shape),
+                ...on(doc.elements?.camera).flatMap((i) => (this.proxies[i] ? [this.proxies[i].getPosition()] : []))
+            ];
+        }
+        if (!points.length) return null;
+        const box = new BoundingBox();
+        box.setMinMax(
+            points.reduce((m, p) => m.min(p), points[0].clone()),
+            points.reduce((m, p) => m.max(p), points[0].clone())
+        );
+        return box;
     }
 
     // The widgets follow the scene's bounds as splats load, go and move

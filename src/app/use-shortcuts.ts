@@ -9,6 +9,8 @@ type Shortcuts = {
     /** Editing (not playing): the editing keys work. */
     editing: boolean;
     editor: Editor | null;
+    /** The splat element selected, which F frames, or null. */
+    splat: number | null;
     undo: () => void;
     redo: () => void;
     setTool: (tool: Tool) => void;
@@ -27,7 +29,17 @@ const typingIn = (target: EventTarget | null) =>
  *
  * @param shortcuts - Whether a dialog is up or editing, and what the keys do.
  */
-const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, setTool, toggleTimeline }: Shortcuts) => {
+const useShortcuts = ({
+    dialog,
+    onCancelDialog,
+    editing,
+    editor,
+    splat,
+    undo,
+    redo,
+    setTool,
+    toggleTimeline
+}: Shortcuts) => {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (dialog) {
@@ -47,7 +59,7 @@ const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, set
             } else if (key === 'e') {
                 setTool('rotate');
             } else if (key === 'f') {
-                editor?.focus();
+                editor?.focus(splat ?? undefined);
             } else if (key === 't') {
                 toggleTimeline();
             } else {
@@ -57,7 +69,7 @@ const useShortcuts = ({ dialog, onCancelDialog, editing, editor, undo, redo, set
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [dialog, onCancelDialog, editing, editor, undo, redo, setTool, toggleTimeline]);
+    }, [dialog, onCancelDialog, editing, editor, splat, undo, redo, setTool, toggleTimeline]);
 };
 
 export { useShortcuts };
