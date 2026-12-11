@@ -1,8 +1,10 @@
 // The edit viewport's widgets, drawn by the viewer's own engine over the scene: a frustum for each
-// camera, each animated camera's path, each splat's bounds, a ground grid, and move and rotate
-// gizmos on the selection. Studio's editor camera places the view. A click selects what's under the
-// pointer (a camera's frustum, else the node of the splat there), and a double-click focuses on it. None of it
-// shows while the experience plays.
+// camera, each animated camera's path, each splat's bounds, each volume's outline, a ground grid,
+// move and rotate gizmos on the selection, and the engine's shape gizmo on a selected volume to
+// size it. Studio's editor camera places the view. A click selects what's under the pointer (a
+// camera's frustum, else a volume's outline, else the node of the splat there), and a double-click
+// focuses on it. Place puts a volume where the user clicks and sizes it by dragging out. None of
+// it shows while the experience plays.
 
 import {
     getEditorScene,
@@ -13,15 +15,41 @@ import {
     setEditView
 } from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
-import type { CameraPose, ExperienceSettingsV3, SceneBounds, Transform } from '@playcanvas/supersplat-viewer/settings';
+import type {
+    CameraPose,
+    ExperienceSettingsV3,
+    SceneBounds,
+    Transform,
+    Volume
+} from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
-import { BoundingBox, CameraGizmo, Color, Entity, Gizmo, Mat4, RotateGizmo, TranslateGizmo, Vec3 } from 'playcanvas';
+import {
+    BoundingBox,
+    BoxGizmo,
+    CameraGizmo,
+    CapsuleGizmo,
+    Color,
+    ConeGizmo,
+    CylinderGizmo,
+    Entity,
+    Gizmo,
+    Mat4,
+    RotateGizmo,
+    SphereGizmo,
+    TranslateGizmo,
+    Vec3
+} from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
-import { EditorCamera } from './editor-camera';
+import { scaleVolume, volumeRadius, withSize } from '../scene/volume';
+import type { VolumeShape, VolumeSize } from '../scene/volume';
 
-/** What the editor can select and move: a node, or a camera element. */
-type EditorTarget = { kind: 'node'; index: number } | { kind: 'camera'; index: number };
+import { EditorCamera } from './editor-camera';
+import { volumeLines } from './volume-lines';
+
+/** What the editor can select and move: a node, a camera element, or a volume (on its node). */
+type EditorTarget =
+    { kind: 'node'; index: number } | { kind: 'camera'; index: number } | { kind: 'volume'; index: number };
 
 type Tool = 'translate' | 'rotate';
 
@@ -35,12 +63,38 @@ type ViewportEdit =
           previewed?: boolean;
       }
     /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
-    | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean };
+    | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean }
+    /**
+     * A volume sized by its handles, or placed (`placed`): the volume, and where its node went, in
+     * its parent's space, when it moved.
+     */
+    | { kind: 'volume'; index: number; volume: Volume; position?: [number, number, number]; placed?: boolean };
 
 type EditorCallbacks = {
     /** A click in the viewport chose this, or nothing. */
     select: (target: EditorTarget | null) => void;
     commit: (edit: ViewportEdit) => void;
+    /** Place was armed on a volume, or ended (null). */
+    placing?: (index: number | null) => void;
+};
+
+type ShapeGizmo = BoxGizmo | SphereGizmo | CapsuleGizmo | CylinderGizmo | ConeGizmo;
+
+// A placement under way: the volume, its size as dragged out, and the drag
+type Placing = {
+    index: number;
+    volume: Volume;
+    drag: {
+        id: number;
+        x: number;
+        y: number;
+        last: { x: number; y: number };
+        // the centre in world space once the pick lands, and its depth in the view
+        centre: Vec3 | null;
+        depth: number;
+        moved: boolean;
+        ended: boolean;
+    } | null;
 };
 
 // samples along an animated camera's path
@@ -77,8 +131,11 @@ const COLORS = {
     pathSelected: new Color(1, 0.6, 0.1, 1),
     key: new Color(1, 1, 1, 0.9),
     camera: new Color(0.8, 0.85, 0.9, 1),
-    start: new Color(0.35, 0.9, 0.55, 1)
+    start: new Color(0.35, 0.9, 0.55, 1),
+    volume: new Color(0.35, 0.8, 1, 0.45)
 };
+
+const worldScale = new Vec3();
 
 const round = (value: number, places = 4) => {
     const f = 10 ** places;
@@ -140,6 +197,17 @@ class Editor {
     private translate: TranslateGizmo;
 
     private rotate: RotateGizmo;
+
+    // the engine's shape gizmos, one shows on a selected volume
+    private shapes: Record<VolumeShape, ShapeGizmo>;
+
+    // a shape handle being dragged
+    private sizing = false;
+
+    // whether the volumes' outlines show
+    private showVolumes = true;
+
+    private placing: Placing | null = null;
 
     // lines drawn every frame, as pairs of points
     private lines: { points: Vec3[]; color: Color }[] = [];
@@ -235,13 +303,35 @@ class Editor {
                 this.camera.release();
                 this.dragging = true;
             });
-            gizmo.on('transform:move', () => this.buildLines());
+            gizmo.on('transform:move', () => {
+                this.buildLines();
+                this.syncShape();
+            });
             gizmo.on('transform:end', () => {
                 this.dragging = false;
                 this.commitSelection();
             });
         }
-        for (const gizmo of [this.frustums, this.startFrustum, this.translate, this.rotate] as Gizmo[]) {
+        this.shapes = {
+            box: new BoxGizmo(cameraComponent, this.layer),
+            sphere: new SphereGizmo(cameraComponent, this.layer),
+            capsule: new CapsuleGizmo(cameraComponent, this.layer),
+            cylinder: new CylinderGizmo(cameraComponent, this.layer),
+            cone: new ConeGizmo(cameraComponent, this.layer)
+        };
+        for (const gizmo of Object.values(this.shapes)) {
+            gizmo.enabled = false;
+            gizmo.on('handle:start', () => {
+                this.widgetPress = { at: performance.now(), kind: 'handle' };
+                this.camera.release();
+                this.sizing = true;
+            });
+            gizmo.on('handle:end', () => {
+                this.sizing = false;
+                this.commitShape();
+            });
+        }
+        for (const gizmo of this.gizmos()) {
             gizmo.on('render:update', () => {
                 app.renderNextFrame = true;
             });
@@ -265,6 +355,7 @@ class Editor {
     setDocument(doc: ExperienceSettingsV3) {
         if (doc === this.doc || this.dragging) return;
         this.doc = doc;
+        if (this.placing && !doc.elements?.volume?.[this.placing.index]) this.endPlace(false);
         this.syncProxies();
         this.attachGizmo();
         this.buildLines();
@@ -276,6 +367,10 @@ class Editor {
         const same = selection?.kind === this.selection?.kind && selection?.index === this.selection?.index;
         if (same) return;
         this.selection = selection;
+        // placing ends when its volume isn't the selection any more
+        if (this.placing && !(selection?.kind === 'volume' && selection.index === this.placing.index)) {
+            this.endPlace(true);
+        }
         this.attachGizmo();
         this.buildLines();
     }
@@ -297,9 +392,41 @@ class Editor {
             this.placeView();
         } else {
             this.camera.detach();
+            this.endPlace(true);
         }
         this.attachGizmo();
         this.app.renderNextFrame = true;
+    }
+
+    /** Shows or hides the volumes' outlines; a selected volume always shows its gizmo. */
+    setShowVolumes(show: boolean) {
+        this.showVolumes = show;
+        this.app.renderNextFrame = true;
+    }
+
+    /** The volume Place is armed on, or null. */
+    get placingVolume() {
+        return this.placing?.index ?? null;
+    }
+
+    /**
+     * Arms Place on a volume: a click in the view puts its centre on the splats under the pointer
+     * (or, over none, as far away as the view's focus), and dragging out from there sizes it,
+     * keeping its proportions; letting go commits it. Escape, or null, leaves it as it was.
+     *
+     * @param index - The volume, or null to disarm.
+     */
+    place(index: number | null) {
+        this.endPlace(true);
+        const volume = index === null ? undefined : this.doc?.elements?.volume?.[index];
+        if (index === null || !volume || !this.editing) return;
+        this.placing = { index, volume, drag: null };
+        window.addEventListener('pointerdown', this.onPlaceDown, true);
+        window.addEventListener('pointermove', this.onPlaceMove, true);
+        window.addEventListener('pointerup', this.onPlaceUp, true);
+        window.addEventListener('keydown', this.onPlaceKey, true);
+        this.canvas.style.cursor = 'crosshair';
+        this.callbacks.placing?.(index);
     }
 
     /**
@@ -380,10 +507,9 @@ class Editor {
         this.canvas.removeEventListener('dblclick', this.onDoubleClick);
         this.canvas.removeEventListener('pointerdown', this.onPointerDown);
         this.canvas.removeEventListener('pointerup', this.onPointerUp);
+        this.endPlace(true);
         this.camera.detach();
-        for (const gizmo of [this.frustums, this.startFrustum, this.translate, this.rotate] as Gizmo[]) {
-            gizmo.destroy();
-        }
+        for (const gizmo of this.gizmos()) gizmo.destroy();
         this.proxyRoot.destroy();
         this.app.scene.layers.remove(this.layer);
     }
@@ -395,6 +521,11 @@ class Editor {
         const camera = this.cameraAt(e);
         if (camera >= 0) {
             this.callbacks.select({ kind: 'camera', index: camera });
+            return;
+        }
+        const volume = this.volumeAt(e);
+        if (volume >= 0) {
+            this.callbacks.select({ kind: 'volume', index: volume });
             return;
         }
         const point = await this.pickAt(e);
@@ -506,6 +637,216 @@ class Editor {
         return best;
     }
 
+    // The volume whose outline passes nearest the pointer, within a few pixels, or -1. A hidden
+    // outline can't be clicked, the selected volume's always can
+    private volumeAt(e: MouseEvent) {
+        const view = this.scene.camera.camera!;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        let best = -1;
+        let bestDistance = LINE_HIT_PX;
+        this.volumeOutlines().forEach(({ index, points }) => {
+            const screen = points.map((p) => view.worldToScreen(p, new Vec3()));
+            for (let i = 0; i < screen.length; i += 2) {
+                const a = screen[i];
+                const b = screen[i + 1];
+                if (a.z <= 0 || b.z <= 0) continue;
+                const distance = segmentDistance(x, y, a, b);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            }
+        });
+        return best;
+    }
+
+    // The outlines shown: every volume's while they show, but the selected one's, whose gizmo
+    // draws it
+    private volumeOutlines() {
+        const selected = this.selection?.kind === 'volume' ? this.selection.index : -1;
+        return (this.doc?.elements?.volume ?? []).flatMap((volume, index) =>
+            this.showVolumes && index !== selected
+                ? [{ index, points: volumeLines(volume, this.scene.nodeEntity(volume.node).getWorldTransform()) }]
+                : []
+        );
+    }
+
+    // The engine's shape gizmo on the selected volume, at its node's place and its size (as Place
+    // drags it out); none for another selection, or playing
+    private syncShape() {
+        const index = this.selection?.kind === 'volume' ? this.selection.index : -1;
+        const volume =
+            this.placing?.index === index ? this.placing.volume : (this.doc?.elements?.volume?.[index] ?? null);
+        const shown = this.editing && volume ? volume.shape : null;
+        for (const [shape, gizmo] of Object.entries(this.shapes)) gizmo.enabled = shape === shown;
+        if (!volume || !shown || this.sizing) return;
+        const entity = this.scene.nodeEntity(volume.node);
+        const s = entity.getWorldTransform().getScale(worldScale).x;
+        const gizmo = this.shapes[volume.shape];
+        gizmo.position.copy(entity.getPosition());
+        gizmo.rotation.copy(entity.getRotation());
+        if (volume.shape === 'box') {
+            const box = gizmo as BoxGizmo;
+            box.halfExtents.set(volume.halfExtents[0], volume.halfExtents[1], volume.halfExtents[2]).mulScalar(s);
+            // a face moves the node so the opposite face stays put, unless the node places more
+            box.centered = this.nodeShared(volume.node, index);
+        } else if (volume.shape === 'sphere') {
+            (gizmo as SphereGizmo).radius = volume.radius * s;
+        } else {
+            const shaped = gizmo as CapsuleGizmo | CylinderGizmo | ConeGizmo;
+            shaped.radius = volume.radius * s;
+            shaped.height = volume.height * s;
+        }
+        this.app.renderNextFrame = true;
+    }
+
+    // Whether a volume's node places anything else: another element, or a node below it
+    private nodeShared(node: number, volume: number) {
+        const doc = this.doc;
+        if (!doc) return false;
+        if (doc.nodes[node]?.children?.length) return true;
+        return Object.entries(doc.elements ?? {}).some(([type, list]) =>
+            (list as { node?: number }[]).some((e, i) => e.node === node && !(type === 'volume' && i === volume))
+        );
+    }
+
+    // A shape handle let go: the volume's new size, back in its node's space, and its node's new
+    // place when a box face moved it, as one edit
+    private commitShape() {
+        const index = this.selection?.kind === 'volume' ? this.selection.index : -1;
+        const volume = this.doc?.elements?.volume?.[index];
+        if (!volume) return;
+        const gizmo = this.shapes[volume.shape];
+        const entity = this.scene.nodeEntity(volume.node);
+        const s = entity.getWorldTransform().getScale(worldScale).x || 1;
+        let size: VolumeSize;
+        if (volume.shape === 'box') {
+            size = { shape: 'box', halfExtents: array((gizmo as BoxGizmo).halfExtents.clone().mulScalar(1 / s)) };
+        } else if (volume.shape === 'sphere') {
+            size = { shape: 'sphere', radius: round((gizmo as SphereGizmo).radius / s) };
+        } else {
+            const shaped = gizmo as CapsuleGizmo | CylinderGizmo | ConeGizmo;
+            size = { shape: volume.shape, radius: round(shaped.radius / s), height: round(shaped.height / s) };
+        }
+        const moved = !gizmo.position.equalsApprox(entity.getPosition(), 1e-6);
+        let position: [number, number, number] | undefined;
+        if (moved) {
+            const toParent = new Mat4().copy(entity.parent!.getWorldTransform()).invert();
+            position = array(toParent.transformPoint(gizmo.position, new Vec3()));
+        }
+        const next = withSize(volume, size);
+        if (!moved && JSON.stringify(next) === JSON.stringify(volume)) return;
+        this.callbacks.commit({ kind: 'volume', index, volume: next, position });
+    }
+
+    // Place: a press on the canvas, taken before the editor camera and the gizmos see it
+    private onPlaceDown = (e: PointerEvent) => {
+        const placing = this.placing;
+        if (!placing || placing.drag || e.target !== this.canvas || e.button !== 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const drag = { id: e.pointerId, x, y, last: { x, y }, centre: null, depth: 0, moved: false, ended: false };
+        placing.drag = drag;
+        void pick(this.viewer, x / rect.width, y / rect.height).then((hit) => {
+            if (this.placing !== placing || placing.drag !== drag) return;
+            const eye = this.camera.position;
+            const forward = this.camera.target.clone().sub(eye).normalize();
+            // the surface under the pointer, or as far away as the view's focus
+            const centre = hit
+                ? new Vec3(hit.x, hit.y, hit.z)
+                : this.scene.camera.camera!.screenToWorld(x, y, this.camera.distance, new Vec3());
+            Object.assign(drag, { centre, depth: forward.dot(centre.clone().sub(eye)) });
+            this.applyPlace();
+            if (drag.ended) this.finishPlace();
+        });
+    };
+
+    private onPlaceMove = (e: PointerEvent) => {
+        const drag = this.placing?.drag;
+        if (!drag || e.pointerId !== drag.id) return;
+        e.stopImmediatePropagation();
+        const rect = this.canvas.getBoundingClientRect();
+        drag.last = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (Math.hypot(drag.last.x - drag.x, drag.last.y - drag.y) > CLICK_SLOP) drag.moved = true;
+        this.applyPlace();
+    };
+
+    private onPlaceUp = (e: PointerEvent) => {
+        const drag = this.placing?.drag;
+        if (!drag || e.pointerId !== drag.id) return;
+        e.stopImmediatePropagation();
+        drag.ended = true;
+        // a pick still on its way finishes when it lands
+        if (drag.centre) this.finishPlace();
+    };
+
+    private onPlaceKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.endPlace(true);
+    };
+
+    // The volume's node at the centre, and its size from how far the pointer has been dragged
+    // out, at the centre's depth
+    private applyPlace() {
+        const placing = this.placing;
+        const volume = this.doc?.elements?.volume?.[placing?.index ?? -1];
+        const drag = placing?.drag;
+        if (!placing || !volume || !drag?.centre) return;
+        const entity = this.scene.nodeEntity(volume.node);
+        entity.setPosition(drag.centre);
+        placing.volume = volume;
+        if (drag.moved) {
+            const cursor = this.scene.camera.camera!.screenToWorld(drag.last.x, drag.last.y, drag.depth, new Vec3());
+            const radius = cursor.distance(drag.centre) / (entity.getWorldTransform().getScale(worldScale).x || 1);
+            const reference = volumeRadius(volume);
+            if (radius > 0 && reference > 0) placing.volume = scaleVolume(volume, radius / reference);
+        }
+        this.syncShape();
+        this.app.renderNextFrame = true;
+    }
+
+    // The placement, as one edit
+    private finishPlace() {
+        const placing = this.placing;
+        const volume = this.doc?.elements?.volume?.[placing?.index ?? -1];
+        if (!placing || !volume) return;
+        const position = array(this.scene.nodeEntity(volume.node).getLocalPosition());
+        this.callbacks.commit({ kind: 'volume', index: placing.index, volume: placing.volume, position, placed: true });
+        this.endPlace(false);
+    }
+
+    // Place disarmed; `revert` puts the volume's node back where the document has it
+    private endPlace(revert: boolean) {
+        const placing = this.placing;
+        if (!placing) return;
+        this.placing = null;
+        window.removeEventListener('pointerdown', this.onPlaceDown, true);
+        window.removeEventListener('pointermove', this.onPlaceMove, true);
+        window.removeEventListener('pointerup', this.onPlaceUp, true);
+        window.removeEventListener('keydown', this.onPlaceKey, true);
+        this.canvas.style.cursor = '';
+        const node = this.doc?.elements?.volume?.[placing.index]?.node;
+        if (revert && node !== undefined && placing.drag?.centre) {
+            const { position = [0, 0, 0] } = this.previewNodes?.get(node) ?? this.doc?.nodes[node]?.transform ?? {};
+            this.scene.nodeEntity(node).setLocalPosition(position[0], position[1], position[2]);
+        }
+        this.callbacks.placing?.(null);
+        this.syncShape();
+        this.app.renderNextFrame = true;
+    }
+
+    // every gizmo the editor made
+    private gizmos(): Gizmo[] {
+        return [this.frustums, this.startFrustum, this.translate, this.rotate, ...Object.values(this.shapes)];
+    }
+
     // The view goes to the viewer, with the clipping planes reaching every widget
     private placeView() {
         const { camera } = this;
@@ -570,7 +911,9 @@ class Editor {
         const s = this.selection;
         if (!s || !this.doc) return null;
         if (s.kind === 'camera') return this.proxies[s.index] ?? null;
-        return s.index < this.doc.nodes.length ? this.scene.nodeEntity(s.index) : null;
+        // a volume moves and turns with its node
+        const node = s.kind === 'volume' ? this.doc.elements?.volume?.[s.index]?.node : s.index;
+        return node !== undefined && node < this.doc.nodes.length ? this.scene.nodeEntity(node) : null;
     }
 
     private attachGizmo() {
@@ -580,6 +923,7 @@ class Editor {
         idle.detach();
         if (entity) active.attach([entity]);
         else active.detach();
+        this.syncShape();
         this.app.renderNextFrame = true;
     }
 
@@ -588,17 +932,18 @@ class Editor {
         const s = this.selection;
         const entity = this.selectedEntity();
         if (!s || !entity || !this.doc) return;
-        if (s.kind === 'node') {
+        if (s.kind === 'node' || s.kind === 'volume') {
             const scale = entity.getLocalScale().x;
+            const node = s.kind === 'volume' ? this.doc.elements!.volume![s.index].node : s.index;
             this.callbacks.commit({
                 kind: 'node',
-                index: s.index,
+                index: node,
                 transform: {
                     position: array(entity.getLocalPosition()),
                     rotation: array(entity.getLocalEulerAngles(), 3),
                     scale: round(scale)
                 },
-                previewed: this.previewNodes?.has(s.index)
+                previewed: this.previewNodes?.has(node)
             });
         } else {
             this.commitCamera(entity, 'pose');
@@ -735,6 +1080,8 @@ class Editor {
         for (const { points, color } of this.lines) {
             if (points.length) this.app.drawLines(points, color, false, this.layer);
         }
+        // the volumes' outlines each frame, as their nodes move, are animated or are placed
+        for (const { points } of this.volumeOutlines()) this.app.drawLines(points, COLORS.volume, false, this.layer);
     }
 }
 

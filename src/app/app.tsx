@@ -14,8 +14,9 @@ import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dial
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
-import { addCamera, addNode, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
+import { addCamera, addNode, addVolume, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { createProject, isProject, openProject } from '../scene/project';
 import type { OpenScene } from '../scene/project';
@@ -56,6 +57,13 @@ const App = () => {
     // playing the experience, rather than editing it
     const [playing, setPlaying] = useState(false);
     const [tool, setTool] = useState<Tool>('translate');
+    // whether the volumes' outlines show, and the volume Place is armed on
+    const [showVolumes, setShowVolumes] = useState(true);
+    const [placing, setPlacing] = useState<number | null>(null);
+    // a volume just added (by id), whose Place joins the step that added it, and one to arm Place
+    // on once the viewport has it
+    const justAdded = useRef<string | null>(null);
+    const placeNext = useRef<string | null>(null);
     const [timeline, setTimeline] = useState(false);
     // splat sequences just added (by element id), waiting to load to get their animation
     const awaitingSequences = useRef(new Set<string>());
@@ -597,21 +605,25 @@ const App = () => {
         [draggedSplat, draggedSequence, draggedName]
     );
 
-    // what the viewport's gizmos are on: a node or a camera
+    // what the viewport's gizmos are on: a node, a camera or a volume
     const targetKind =
-        current.kind === 'node' ? 'node' : current.kind === 'element' && current.type === 'camera' ? 'camera' : null;
+        current.kind === 'node'
+            ? 'node'
+            : current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
+              ? current.type
+              : null;
     const target = useMemo<EditorTarget | null>(
         () => (targetKind ? { kind: targetKind, index } : null),
         [targetKind, index]
     );
 
-    // what Add Key keys: a camera, or a node, as a splat's
+    // what Add Key keys: a camera, or a node, as a splat's or a volume's
     const keyNode =
         current.kind === 'element' && current.type !== 'camera'
             ? (doc?.elements as Record<string, { node?: number }[]> | undefined)?.[current.type]?.[index]?.node
             : undefined;
     const keyTarget: EditorTarget | null =
-        target ?? (keyNode !== undefined ? { kind: 'node', index: keyNode } : null);
+        target?.kind !== 'volume' && target ? target : keyNode !== undefined ? { kind: 'node', index: keyNode } : null;
 
     // a camera or node clicked in the viewport, or nothing (the scene)
     const onViewportSelect = useCallback(
@@ -621,9 +633,11 @@ const App = () => {
                 return;
             }
             const id =
-                picked.kind === 'camera' ? scene?.ids.elements.camera?.[picked.index] : scene?.ids.nodes[picked.index];
+                picked.kind === 'node'
+                    ? scene?.ids.nodes[picked.index]
+                    : scene?.ids.elements[picked.kind]?.[picked.index];
             if (!id) return;
-            setSelection(picked.kind === 'camera' ? { kind: 'element', type: 'camera', id } : { kind: 'node', id });
+            setSelection(picked.kind === 'node' ? { kind: 'node', id } : { kind: 'element', type: picked.kind, id });
         },
         [scene]
     );
@@ -632,7 +646,19 @@ const App = () => {
     const onViewportCommit = useCallback(
         (change: ViewportEdit) => {
             if (!doc) return;
-            if (change.kind === 'node' && change.previewed) {
+            if (change.kind === 'volume') {
+                const volume = doc.elements?.volume?.[change.index];
+                if (!scene || !volume) return;
+                // its size, and its node's place when that moved
+                let next = setIn(scene.doc, ['elements', 'volume', change.index], change.volume);
+                if (change.position) {
+                    next = setIn(next, ['nodes', volume.node, 'transform', 'position'], change.position);
+                }
+                // placing a volume just added joins the step that added it
+                const added = change.placed && justAdded.current === scene.ids.elements.volume?.[change.index];
+                if (added) amend({ ...scene, doc: next });
+                else store.apply({ ...scene, doc: next });
+            } else if (change.kind === 'node' && change.previewed) {
                 // a node shown at the animation's transform changes the animation
                 keyingRef.current.editTransform(change.index, change.transform);
             } else if (change.kind === 'node') {
@@ -645,8 +671,23 @@ const App = () => {
                 if (camera) edit(['elements', 'camera', change.index], { ...camera, ...change.pose });
             }
         },
-        [doc, edit]
+        [doc, scene, edit, amend, store]
     );
+
+    // Place armed or ended: once it ends, a later Place is a step of its own
+    const onPlacing = useCallback((placed: number | null) => {
+        setPlacing(placed);
+        if (placed === null) justAdded.current = null;
+    }, []);
+
+    // A volume added arms Place as soon as the viewport has it and its selection
+    useEffect(() => {
+        const id = placeNext.current;
+        const i = id ? (scene?.ids.elements.volume?.indexOf(id) ?? -1) : -1;
+        if (!editor || i < 0) return;
+        placeNext.current = null;
+        editor.place(i);
+    }, [scene, editor]);
 
     const onViewer = useCallback((next: ViewerHandle | null, nextEditor: Editor | null) => {
         setViewer(next);
@@ -837,6 +878,21 @@ const App = () => {
                                 apply(added.scene, { kind: 'node', id: added.id });
                             }}
                             onAddSplat={() => void project.pickAndAdd()}
+                            onAddVolume={
+                                loaded && editor
+                                    ? () => {
+                                          // at the view's focus, a size for how far away that is
+                                          const { target: focus, distance } = editor.camera;
+                                          const at: [number, number, number] = [focus.x, focus.y, focus.z].map(
+                                              (v) => Math.round(v * 1e4) / 1e4
+                                          ) as [number, number, number];
+                                          const added = addVolume(scene, 'box', at, Math.max(distance * 0.15, 0.01));
+                                          justAdded.current = added.id;
+                                          placeNext.current = added.id;
+                                          apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
+                                      }
+                                    : undefined
+                            }
                             onAddCamera={
                                 loaded && viewer
                                     ? (node) => {
@@ -887,6 +943,8 @@ const App = () => {
                                 tool={tool}
                                 onSelect={onViewportSelect}
                                 onCommit={onViewportCommit}
+                                onPlacing={onPlacing}
+                                showVolumes={showVolumes}
                                 onViewer={onViewer}
                             />
                         ) : reopenTarget ? (
@@ -926,6 +984,8 @@ const App = () => {
                                 onTool={setTool}
                                 canPlay={loaded}
                                 onPlay={() => setPlaying(true)}
+                                showVolumes={showVolumes}
+                                onShowVolumes={setShowVolumes}
                             />
                         )}
                     </div>
@@ -947,6 +1007,8 @@ const App = () => {
                                 studio={project.studio}
                                 checks={project.checks}
                                 onCompression={(id, compression) => project.updateRecord(id, { compression })}
+                                onSelect={choose}
+                                placing={placing}
                             />
                         </aside>
                     )}

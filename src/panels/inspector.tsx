@@ -16,6 +16,7 @@ import { CameraInspector } from './camera-inspector';
 import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
+import { VolumeInspector } from './volume-inspector';
 
 type SceneTab = 'look' | 'background';
 
@@ -48,6 +49,10 @@ type InspectorProps = {
     /** What each source was found to be when last checked, by record id. */
     checks: Record<string, 'ok' | 'missing' | 'unchecked'>;
     onCompression: (record: string, compression: Compression) => void;
+    /** Selects something the inspector names. */
+    onSelect: (selection: Selection) => void;
+    /** The volume Place is armed on, or null. */
+    placing: number | null;
 };
 
 /**
@@ -70,7 +75,9 @@ const Inspector = ({
     loaded,
     studio,
     checks,
-    onCompression
+    onCompression,
+    onSelect,
+    placing
 }: InspectorProps) => {
     const doc = scene.doc;
 
@@ -128,6 +135,33 @@ const Inspector = ({
                     viewer={viewer}
                     onGoTo={() => editor?.lookThrough(index)}
                     onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    if (selection.kind === 'element' && selection.type === 'volume') {
+        return (
+            <div className="panel">
+                <VolumeInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    placing={placing === index}
+                    onPlace={editor && loaded ? () => editor.place(placing === index ? null : index) : undefined}
+                    onSelect={(target) => {
+                        const id =
+                            target.kind === 'animation'
+                                ? scene.ids.animations[target.index]?.id
+                                : scene.ids.elements[target.kind]?.[target.index];
+                        if (!id) return;
+                        onSelect(
+                            target.kind === 'animation'
+                                ? { kind: 'animation', id }
+                                : { kind: 'element', type: target.kind, id }
+                        );
+                    }}
+                    onDelete={() => apply(deleteElement(scene, 'volume', index), { kind: 'scene' })}
                 />
             </div>
         );

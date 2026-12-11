@@ -22,6 +22,10 @@ type ViewerViewProps = {
     tool: Tool;
     onSelect: (target: EditorTarget | null) => void;
     onCommit: (edit: ViewportEdit) => void;
+    /** Place was armed on a volume, or ended (null). */
+    onPlacing?: (index: number | null) => void;
+    /** Whether the volumes' outlines show. */
+    showVolumes: boolean;
     onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
 };
 
@@ -40,6 +44,8 @@ const ViewerView = ({
     tool,
     onSelect,
     onCommit,
+    onPlacing,
+    showVolumes,
     onViewer
 }: ViewerViewProps) => {
     const container = useRef<HTMLDivElement>(null);
@@ -51,10 +57,10 @@ const ViewerView = ({
     // the editor in use: the render that replaces a viewer still holds the one destroyed with it
     const live = useRef<Editor | null>(null);
     // the latest callbacks, for the editor made once per viewer
-    const callbacks = useRef({ onSelect, onCommit });
+    const callbacks = useRef({ onSelect, onCommit, onPlacing });
     useEffect(() => {
-        callbacks.current = { onSelect, onCommit };
-    }, [onSelect, onCommit]);
+        callbacks.current = { onSelect, onCommit, onPlacing };
+    }, [onSelect, onCommit, onPlacing]);
 
     // one viewer per open scene. It reads the document's relative asset urls through the scene's
     // base: a folder's are served by Studio's service worker
@@ -81,7 +87,8 @@ const ViewerView = ({
                 setMode(created, 'edit');
                 made = new Editor(created, {
                     select: (t) => callbacks.current.onSelect(t),
-                    commit: (e) => callbacks.current.onCommit(e)
+                    commit: (e) => callbacks.current.onCommit(e),
+                    placing: (i) => callbacks.current.onPlacing?.(i)
                 });
                 live.current = made;
                 setViewer(created);
@@ -120,6 +127,9 @@ const ViewerView = ({
     useEffect(() => {
         if (editor === live.current) editor?.setTool(tool);
     }, [editor, tool]);
+    useEffect(() => {
+        if (editor === live.current) editor?.setShowVolumes(showVolumes);
+    }, [editor, showVolumes]);
 
     // play starts the experience over; stop comes back to editing where it was left
     useEffect(() => {

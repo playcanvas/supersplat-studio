@@ -8,6 +8,8 @@
 import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
 import { carryPoint, localTransform, worldMatrix } from './transform';
+import { makeVolumeSize } from './volume';
+import type { VolumeShape } from './volume';
 
 /** An animation's ids: its own, each track's, and each track's keys', parallel to `times`. */
 type AnimationIds = { id: string; tracks: { id: string; keys: string[] }[] };
@@ -95,6 +97,10 @@ const subtree = (doc: ExperienceSettingsV3, index: number): number[] => [
     index,
     ...(doc.nodes[index]?.children ?? []).flatMap((c) => subtree(doc, c))
 ];
+
+// The effects acting in volumes being removed, which go with them
+const effectsIn = (doc: ExperienceSettingsV3, volumes: Set<number>) =>
+    new Set((doc.elements?.effect ?? []).flatMap((effect, i) => (volumes.has(effect.volume) ? [i] : [])));
 
 // Old index to new index, -1 for a removed entry, for a table that drops `removed` entries
 const dropMap = (length: number, removed: Set<number>) => {
@@ -218,6 +224,13 @@ const deleteNode = (scene: Scene, index: number): Scene | string => {
         for (const i of removedByType[type]) {
             if (isStartCamera(scene.doc, type, i)) return `Its camera ${i} is the start camera`;
         }
+    }
+    // a volume's effects go with it
+    if (removedByType.volume?.size) {
+        removedByType.effect = new Set([
+            ...(removedByType.effect ?? []),
+            ...effectsIn(scene.doc, removedByType.volume)
+        ]);
     }
     const { doc, ids } = dropTracks(scene, removedByType);
     const elementMaps: Record<string, number[]> = {};
@@ -425,7 +438,38 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
 };
 
 /**
- * Deletes an element and the tracks animating it. Refused for the start camera.
+ * Adds a volume on a new top-level node at a position, the size of a sphere of a radius.
+ *
+ * @param scene - The document and its ids.
+ * @param shape - Its shape.
+ * @param position - Where its node goes, in world space.
+ * @param radius - How big it is.
+ * @returns The scene and the new volume's id.
+ */
+const addVolume = ({ doc, ids }: Scene, shape: VolumeShape, position: [number, number, number], radius: number) => {
+    const node = doc.nodes.length;
+    const volumes = doc.elements?.volume ?? [];
+    const id = newId();
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                nodes: [...doc.nodes, { name: `Volume ${volumes.length}`, transform: { position } }],
+                elements: { ...doc.elements, volume: [...volumes, { node, ...makeVolumeSize(shape, radius) }] }
+            },
+            ids: {
+                ...ids,
+                nodes: [...ids.nodes, newId()],
+                elements: { ...ids.elements, volume: [...(ids.elements.volume ?? []), id] }
+            }
+        },
+        id
+    };
+};
+
+/**
+ * Deletes an element and the tracks animating it; a volume takes its effects. Refused for the
+ * start camera.
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
@@ -434,6 +478,11 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
  */
 const deleteElement = (scene: Scene, type: string, index: number): Scene | string => {
     if (isStartCamera(scene.doc, type, index)) return 'It is the start camera';
+    if (type === 'volume') {
+        // its effects first, from the last, so the indices left stay right
+        const effects = [...effectsIn(scene.doc, new Set([index]))].sort((a, b) => b - a);
+        for (const effect of effects) scene = deleteElement(scene, 'effect', effect) as Scene;
+    }
     const { doc, ids } = dropTracks(scene, { [type]: new Set([index]) });
     const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
     const kept = list.filter((_, i) => i !== index);
@@ -459,6 +508,7 @@ export {
     addCamera,
     addNode,
     addSplat,
+    addVolume,
     deleteElement,
     deleteNode,
     indexOf,

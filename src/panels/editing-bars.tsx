@@ -20,16 +20,30 @@ type EditToolbarProps = {
     onTool: (tool: Tool) => void;
     canPlay: boolean;
     onPlay: () => void;
+    /** Whether the volumes' outlines show, and what shows or hides them. */
+    showVolumes: boolean;
+    onShowVolumes: (show: boolean) => void;
 };
 
 /**
  * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
- * move and rotate, and play.
+ * move and rotate, the volumes' outlines, and play.
  *
  * @param props - What can be done, the tool chosen, and what each does.
  * @returns The toolbar.
  */
-const EditToolbar = ({ canUndo, canRedo, onUndo, onRedo, tool, onTool, canPlay, onPlay }: EditToolbarProps) => (
+const EditToolbar = ({
+    canUndo,
+    canRedo,
+    onUndo,
+    onRedo,
+    tool,
+    onTool,
+    canPlay,
+    onPlay,
+    showVolumes,
+    onShowVolumes
+}: EditToolbarProps) => (
     <Toolbar label="Tools" tooltipSide="top" className="bottom-toolbar">
         <ToolbarButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo} />
         <ToolbarButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={onRedo} />
@@ -50,6 +64,15 @@ const EditToolbar = ({ canUndo, canRedo, onUndo, onRedo, tool, onTool, canPlay, 
                 onClick={() => onTool('rotate')}
             />
         </ToolbarWell>
+        <ToolbarSeparator />
+        <ToolbarTool
+            icon="node-box"
+            label="Volumes"
+            title={showVolumes ? 'Hide the volumes’ outlines' : 'Show the volumes’ outlines'}
+            className="show-volumes"
+            active={showVolumes}
+            onClick={() => onShowVolumes(!showVolumes)}
+        />
         <ToolbarSeparator />
         <ToolbarButton
             icon="play"

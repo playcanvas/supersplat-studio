@@ -17,6 +17,8 @@ type OutlinerProps = {
     onAddSplat?: () => void;
     /** Adds a camera on a node at the current view; absent until the viewer has loaded. */
     onAddCamera?: (node: number) => void;
+    /** Adds a volume on a node of its own, to place in the view; absent until the viewer has loaded. */
+    onAddVolume?: () => void;
     /** Names a node, element or animation; undefined clears the name. */
     onRename: (target: Selection, name: string | undefined) => void;
     onDelete: (target: Selection) => void;
@@ -99,6 +101,7 @@ const Outliner = ({
     onAddNode,
     onAddSplat,
     onAddCamera,
+    onAddVolume,
     onRename,
     onDelete,
     onDuplicateAnimation,
@@ -299,6 +302,17 @@ const Outliner = ({
                     }
                     disabled={!onAddSplat}
                     onClick={onAddSplat}
+                />
+                <PanelHeaderButton
+                    icon="node-box"
+                    label="Add volume"
+                    title={
+                        onAddVolume
+                            ? 'Add a volume on a node of its own, and place it where you click in the view'
+                            : 'Volumes can be added once the scene has loaded'
+                    }
+                    disabled={!onAddVolume}
+                    onClick={onAddVolume}
                 />
                 <PanelHeaderButton
                     icon="plus"
