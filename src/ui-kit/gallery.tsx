@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { GalleryComponents } from './gallery-components';
 import { GalleryKeyButtons, GalleryTimeline } from './gallery-timeline';
+import { GalleryWhen } from './gallery-when';
 import { Icon, iconNames } from './icon';
 
 // Development only, at /ui-kit: the kit's tokens and components in every state, drawn in the kit's
@@ -236,6 +237,17 @@ const Gallery = () => (
                 </p>
                 <GalleryTimeline />
                 <GalleryKeyButtons />
+            </section>
+
+            <section className="flex flex-col gap-2" data-gallery="events">
+                <h2 className="m-0 text-kit-text" style={{ fontSize: 'var(--kit-font-size-m)', fontWeight: 600 }}>
+                    When rows
+                </h2>
+                <p className="m-0 text-kit-dim">
+                    What makes a thing happen, edited on the thing: remove a row with its cross, add one from the
+                    picker, a source then its event. A row can carry a warning.
+                </p>
+                <GalleryWhen />
             </section>
 
             <Section title={`Icons (${iconNames.length}), at their drawn size`}>

@@ -49,4 +49,6 @@ export { Transport, TransportButton, useTimelineShortcuts } from './transport';
 export type { StepUnit } from './transport';
 export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';
 export { TreeView } from './tree';
+export { SourcePicker, WhenList } from './when-list';
+export type { PickerEvent, PickerGroup, PickerSource, WhenRow } from './when-list';
 export type { TreeItem, Where } from './tree';

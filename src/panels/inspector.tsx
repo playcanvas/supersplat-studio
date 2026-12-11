@@ -135,6 +135,7 @@ const Inspector = ({
                     viewer={viewer}
                     onGoTo={() => editor?.lookThrough(index)}
                     onDelete={() => apply(deleteElement(scene, 'camera', index), { kind: 'scene' })}
+                    onChange={(next) => apply({ ...scene, doc: next })}
                 />
             </div>
         );
@@ -182,6 +183,7 @@ const Inspector = ({
                     source={record ? { record, check: checks[record.id] ?? null } : null}
                     onCompression={onCompression}
                     onDelete={() => apply(deleteElement(scene, selection.type, index), { kind: 'scene' })}
+                    onChange={(next) => apply({ ...scene, doc: next })}
                 />
             </div>
         );

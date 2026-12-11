@@ -110,13 +110,17 @@ const dropMap = (length: number, removed: Set<number>) => {
 
 type Maps = { nodes?: number[]; elements?: Record<string, number[]>; animations?: number[] };
 
-// an action whose animation was removed
-const orphaned = (value: unknown) => !!value && typeof value === 'object' && (value as { animation?: number }).animation === -1;
+// an action naming something removed: an animation, camera, annotation or sound, or a set's target
+const orphaned = (value: unknown) => {
+    if (!value || typeof value !== 'object' || !('action' in value)) return false;
+    const { animation, camera, annotation, sound, target } = value as Record<string, unknown>;
+    return [animation, camera, annotation, sound, ...Object.values(target ?? {})].includes(-1);
+};
 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
 // into its element table (`camera` in `start` and in track targets, `volume` in effects, and so
-// on), `animation` into animations (an action playing or stopping one, which goes
-// with its animation). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is
+// on), `animation` into animations. An action naming something removed goes with it. Asset keys
+// (`gsplat`, `image`, `audio`, ...) are untouched, as is
 // `start.animations`, which the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {

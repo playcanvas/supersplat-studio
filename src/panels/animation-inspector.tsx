@@ -3,6 +3,7 @@ import type { Animation, ExperienceSettingsV3, Track } from '@playcanvas/supersp
 import { frameRate, setDuration, setTrackDuration } from '../scene/anim-ops';
 import { trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
+import { takesCamera } from '../scene/events';
 import type { Scene } from '../scene/ops';
 import {
     ActionRow,
@@ -17,6 +18,7 @@ import {
 } from '../ui-kit';
 
 import { groupLabel } from './timeline-panel';
+import { WhenRows } from './when-rows';
 
 type AnimationInspectorProps = {
     scene: Scene;
@@ -46,9 +48,10 @@ const INTERPOLATIONS: { value: Track['interpolation']; label: string }[] = [
 const FRAME_RATES = [24, 25, 30, 48, 50, 60];
 
 /**
- * One animation: its name, length, frame rate and loop, whether the timeline lists it, plays it on
- * start or shows it first; and each track's interpolation, loop and length, which follows the
- * animation's while they match. Lengths are in frames at the animation's rate.
+ * One animation: its name, length, frame rate and loop, whether the timeline lists it or shows it
+ * first; what plays and stops it ("When…" rows, the scene starting among them); and each track's
+ * interpolation, loop and length, which follows the animation's while they match. Lengths are in
+ * frames at the animation's rate.
  *
  * @param props - The scene, the animation, and what edits do.
  * @returns The inspector.
@@ -122,7 +125,6 @@ const AnimationInspector = ({ scene, index, edit, apply, group, onDuplicate, onD
                     value={animation.controllable}
                     onChange={toggleControllable}
                 />
-                <ToggleRow label="Plays on start" value={started.includes(index)} onChange={toggleStarted} />
                 <ToggleRow
                     label="Shown first"
                     title="The animation the viewer's timeline shows when the experience starts"
@@ -138,6 +140,30 @@ const AnimationInspector = ({ scene, index, edit, apply, group, onDuplicate, onD
                         Delete animation
                     </Button>
                 </ActionRow>
+            </PanelSection>
+            <PanelSection title="Events" icon="trigger">
+                <WhenRows
+                    doc={doc}
+                    onChange={(next) => apply({ ...scene, doc: next })}
+                    title="Plays when"
+                    matches={(a) => a.action === 'playAnimation' && a.animation === index}
+                    action={{ action: 'playAnimation', animation: index }}
+                    warning={(when) =>
+                        takesCamera(doc, when, index)
+                            ? 'It moves the camera, so this takes the camera from the visitor'
+                            : undefined
+                    }
+                    start={{ on: started.includes(index), set: toggleStarted }}
+                    empty="Only when the visitor plays it"
+                />
+                <WhenRows
+                    doc={doc}
+                    onChange={(next) => apply({ ...scene, doc: next })}
+                    title="Stops when"
+                    matches={(a) => a.action === 'stopAnimation' && a.animation === index}
+                    action={{ action: 'stopAnimation', animation: index }}
+                    empty="When it ends, or the visitor stops it"
+                />
             </PanelSection>
             {animation.tracks.map((track, t) => {
                 const tp = (...keys: (string | number)[]) => ap('tracks', t, ...keys);

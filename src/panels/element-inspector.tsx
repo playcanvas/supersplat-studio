@@ -6,6 +6,8 @@ import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
 import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
+import { WhenRows } from './when-rows';
+
 type Edit = (path: Path, value: unknown) => void;
 
 type ElementInspectorProps = {
@@ -17,6 +19,8 @@ type ElementInspectorProps = {
     source?: { record: SourceRecord; check: 'ok' | 'missing' | 'unchecked' | null } | null;
     onCompression?: (id: string, compression: Compression) => void;
     onDelete: () => void;
+    /** The document with an annotation's "When…" rows changed, as one edit. */
+    onChange: (doc: ExperienceSettingsV3) => void;
 };
 
 const COMPRESSION: { value: Compression['format']; label: string }[] = [
@@ -49,7 +53,16 @@ const TITLES: Record<string, string> = {
  * An element Studio has no editor for yet: its name. The splat also shows the file it draws, or
  * in a project the source it is built from and how it is compressed. Its node is set in the tree.
  */
-const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDelete }: ElementInspectorProps) => {
+const ElementInspector = ({
+    doc,
+    type,
+    index,
+    edit,
+    source,
+    onCompression,
+    onDelete,
+    onChange
+}: ElementInspectorProps) => {
     const element = (doc.elements as Record<string, { name?: string; node?: number; gsplat?: number }[]>)[type]?.[
         index
     ];
@@ -59,44 +72,63 @@ const ElementInspector = ({ doc, type, index, edit, source, onCompression, onDel
     const asset = type === 'splat' && element.gsplat !== undefined ? doc.assets.gsplat?.[element.gsplat] : undefined;
 
     return (
-        <PanelSection title={title}>
-            <TextRow
-                label="Name"
-                value={element.name ?? ''}
-                placeholder={`${TITLES[type] ?? type} ${index}`}
-                onChange={(v) => edit(ep('name'), v || undefined)}
-            />
-            {source && (
-                <>
-                    <PropertyRow label="Source">
-                        <span className="truncate text-kit-secondary" data-tooltip={source.record.name}>
-                            {source.record.name} ({formatCount(source.record.count)} gaussians)
+        <>
+            <PanelSection title={title}>
+                <TextRow
+                    label="Name"
+                    value={element.name ?? ''}
+                    placeholder={`${TITLES[type] ?? type} ${index}`}
+                    onChange={(v) => edit(ep('name'), v || undefined)}
+                />
+                {source && (
+                    <>
+                        <PropertyRow label="Source">
+                            <span className="truncate text-kit-secondary" data-tooltip={source.record.name}>
+                                {source.record.name} ({formatCount(source.record.count)} gaussians)
+                            </span>
+                        </PropertyRow>
+                        <SelectRow
+                            label="Compression"
+                            value={source.record.compression.format}
+                            options={COMPRESSION}
+                            onChange={(format) => onCompression?.(source.record.id, { format })}
+                        />
+                        <p className="source-state text-kit-secondary">{stateOf(source)}</p>
+                    </>
+                )}
+                {asset && !source && (
+                    <PropertyRow label="File">
+                        <span className="truncate text-kit-secondary">
+                            {asset.url} ({asset.format})
                         </span>
                     </PropertyRow>
-                    <SelectRow
-                        label="Compression"
-                        value={source.record.compression.format}
-                        options={COMPRESSION}
-                        onChange={(format) => onCompression?.(source.record.id, { format })}
+                )}
+                {type !== 'splat' && (
+                    <p className="text-kit-secondary">
+                        Studio can&apos;t edit {type} elements yet
+                        {type === 'annotation' ? ', other than what opens them' : ''}.
+                    </p>
+                )}
+                {/* the tracks animating it go with it */}
+                <ActionRow>
+                    <Button icon="delete" variant="destructive" onClick={onDelete}>
+                        Delete
+                    </Button>
+                </ActionRow>
+            </PanelSection>
+            {type === 'annotation' && (
+                <PanelSection title="Events" icon="trigger">
+                    <WhenRows
+                        doc={doc}
+                        onChange={onChange}
+                        title="Opens when"
+                        matches={(a) => a.action === 'selectAnnotation' && a.annotation === index}
+                        action={{ action: 'selectAnnotation', annotation: index }}
+                        empty="When the visitor opens it"
                     />
-                    <p className="source-state text-kit-secondary">{stateOf(source)}</p>
-                </>
+                </PanelSection>
             )}
-            {asset && !source && (
-                <PropertyRow label="File">
-                    <span className="truncate text-kit-secondary">
-                        {asset.url} ({asset.format})
-                    </span>
-                </PropertyRow>
-            )}
-            {type !== 'splat' && <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>}
-            {/* the tracks animating it go with it */}
-            <ActionRow>
-                <Button icon="delete" variant="destructive" onClick={onDelete}>
-                    Delete
-                </Button>
-            </ActionRow>
-        </PanelSection>
+        </>
     );
 };
 

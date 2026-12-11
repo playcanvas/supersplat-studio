@@ -1048,6 +1048,90 @@
         background: var(--kit-bg-light);
     }
 
+    .kit-menu-label {
+        padding: 6px 8px 2px;
+        color: var(--kit-text-dark);
+        font-size: var(--kit-font-size-s);
+        text-transform: uppercase;
+    }
+
+    /* --- when rows: what makes a thing happen, with a picker of sources --- */
+
+    .kit-when-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 8px 8px;
+    }
+
+    .kit-when-title {
+        padding: 2px 0;
+        color: var(--kit-text-secondary);
+    }
+
+    .kit-when-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: var(--kit-row-height);
+        padding: 0 4px;
+        border-radius: var(--kit-radius-control);
+        background: var(--kit-bg-dark);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-when-icon {
+        display: flex;
+        width: 14px;
+        justify-content: center;
+        color: var(--kit-glyph-default);
+    }
+
+    .kit-when-label {
+        flex-grow: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .kit-when-warning {
+        display: flex;
+        width: 16px;
+        height: 16px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: var(--kit-accent-2);
+        color: var(--kit-bg-darkest);
+        font-weight: var(--kit-font-weight-bold);
+    }
+
+    .kit-when-remove {
+        display: flex;
+        padding: 2px;
+        border: 0;
+        background: transparent;
+        color: var(--kit-glyph-default);
+        cursor: pointer;
+        outline: none;
+    }
+
+    .kit-when-remove:hover,
+    .kit-when-remove:focus-visible {
+        color: var(--kit-text-primary);
+    }
+
+    .kit-when-empty {
+        padding: 2px 0;
+        color: var(--kit-text-dark);
+    }
+
+    .kit-when-add {
+        display: flex;
+        padding-top: 4px;
+    }
+
     /* --- status bar: the editor's status-bar.scss --- */
 
     .kit-status-bar {
