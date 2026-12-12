@@ -84,7 +84,7 @@ const ElementInspector = ({
                 {type === 'splat' && (
                     <ValueSliderRow
                         label="Opacity"
-                        title="How opaque its gaussians are, 0 hidden to 1 as made. For now the viewer shows it above 0 and hides it at 0."
+                        title="How opaque its gaussians are, 0 hidden to 1 as made. Events can fade it over a time."
                         value={element.opacity ?? 1}
                         min={0}
                         max={1}

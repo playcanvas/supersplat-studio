@@ -1,11 +1,23 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
+import { EFFECT_TYPES } from '../scene/effect';
+import type { EffectType } from '../scene/effect';
 import { describeAction } from '../scene/events';
 import type { ActionTarget } from '../scene/events';
 import { changeShape, VOLUME_SHAPES } from '../scene/volume';
 import type { VolumeShape } from '../scene/volume';
-import { ActionRow, Button, NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
+import {
+    ActionRow,
+    Button,
+    MenuButton,
+    NumericInput,
+    PanelSection,
+    PropertyRow,
+    SelectRow,
+    SliderRow,
+    TextRow
+} from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -21,8 +33,10 @@ type VolumeInspectorProps = {
     placing: boolean;
     /** Arms Place, or disarms it; absent until the scene has loaded. */
     onPlace?: () => void;
-    /** Selects what a "Used by" line names. */
+    /** Selects what a "Used by" line or an effect's line names. */
     onSelect: (target: UsedTarget) => void;
+    /** Adds an effect of a type acting in it, and selects it. */
+    onAddEffect: (type: EffectType) => void;
     onDelete: () => void;
 };
 
@@ -33,12 +47,21 @@ const EVENT_LABELS: Record<string, string> = {
 };
 
 /**
- * One volume: its name, shape and size, how far its effects fade beyond it, Place, and what it is
- * used for: what its events do, and the effects acting in it, each line selecting what it names.
+ * One volume: its name, shape and size, how far its effects fade beyond it, Place, the effects
+ * acting in it with Add effect, and what its events do, each line selecting what it names.
  * Changing the shape converts the size, as the SuperSplat editor does. Its position and rotation
  * are its node's, moved in the viewport.
  */
-const VolumeInspector = ({ doc, index, edit, placing, onPlace, onSelect, onDelete }: VolumeInspectorProps) => {
+const VolumeInspector = ({
+    doc,
+    index,
+    edit,
+    placing,
+    onPlace,
+    onSelect,
+    onAddEffect,
+    onDelete
+}: VolumeInspectorProps) => {
     const volume = doc.elements?.volume?.[index];
     if (!volume) return null;
     const vp = (...keys: (string | number)[]) => ['elements', 'volume', index, ...keys];
@@ -56,25 +79,17 @@ const VolumeInspector = ({ doc, index, edit, placing, onPlace, onSelect, onDelet
         </PropertyRow>
     );
 
-    // what uses it: its events' actions, and the effects acting in it
-    const used = [
-        ...Object.entries(volume.on ?? {}).flatMap(([event, actions]) =>
-            (actions ?? []).map((action) => {
-                const { text, target } = describeAction(doc, action);
-                return { text: `${EVENT_LABELS[event] ?? event}: ${text}`, target };
-            })
-        ),
-        ...(doc.elements?.effect ?? []).flatMap((effect, i) =>
-            effect.volume === index
-                ? [
-                      {
-                          text: `Drives ${effect.name ?? `Effect ${i}`}`,
-                          target: { kind: 'effect' as const, index: i }
-                      }
-                  ]
-                : []
-        )
-    ];
+    // what its events do
+    const used = Object.entries(volume.on ?? {}).flatMap(([event, actions]) =>
+        (actions ?? []).map((action) => {
+            const { text, target } = describeAction(doc, action);
+            return { text: `${EVENT_LABELS[event] ?? event}: ${text}`, target };
+        })
+    );
+    // the effects acting in it
+    const effects = (doc.elements?.effect ?? []).flatMap((effect, i) =>
+        effect.volume === index ? [{ effect, index: i }] : []
+    );
 
     return (
         <>
@@ -138,6 +153,39 @@ const VolumeInspector = ({ doc, index, edit, placing, onPlace, onSelect, onDelet
                     >
                         {placing ? 'Placing…' : 'Place'}
                     </Button>
+                </ActionRow>
+            </PanelSection>
+
+            <PanelSection title="Effects" icon="effect">
+                {effects.length ? (
+                    <ul className="used-by volume-effects">
+                        {effects.map(({ effect, index: i }) => (
+                            <li key={i}>
+                                <button
+                                    type="button"
+                                    className="used-by-link"
+                                    onClick={() => onSelect({ kind: 'effect', index: i })}
+                                >
+                                    {effect.name ?? `Effect ${i}`}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="used-by">No effects act in it yet.</p>
+                )}
+                <ActionRow>
+                    <MenuButton
+                        label="Add effect"
+                        icon="plus"
+                        title="An effect on the gaussians in this volume"
+                        items={EFFECT_TYPES.map((type) => ({
+                            text: type.label,
+                            icon: type.icon,
+                            title: type.title,
+                            onSelect: () => onAddEffect(type.value)
+                        }))}
+                    />
                 </ActionRow>
             </PanelSection>
 

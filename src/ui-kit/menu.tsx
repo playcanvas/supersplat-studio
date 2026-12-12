@@ -59,6 +59,34 @@ type MenuProps = {
     items: (MenuItem | null)[];
 };
 
+// A menu's panel: its rows, null a separator
+const MenuPanel = ({ items }: { items: (MenuItem | null)[] }) => (
+    <Menubar.Portal>
+        <Menubar.Content className="kit-menu-panel" align="start" sideOffset={2}>
+            {items.map((item, i) =>
+                item ? (
+                    <Menubar.Item
+                        key={item.text}
+                        className="kit-menu-row"
+                        disabled={item.disabled}
+                        data-tooltip={item.title}
+                        data-tooltip-side="right"
+                        onSelect={item.onSelect}
+                    >
+                        <span className="kit-menu-row-icon">
+                            {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
+                        </span>
+                        <span className="kit-menu-row-text">{item.text}</span>
+                        {item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>}
+                    </Menubar.Item>
+                ) : (
+                    <Menubar.Separator key={`separator-${i}`} className="kit-menu-separator" />
+                )
+            )}
+        </Menubar.Content>
+    </Menubar.Portal>
+);
+
 /**
  * A menu in a menu bar.
  *
@@ -68,32 +96,35 @@ type MenuProps = {
 const Menu = ({ label, items }: MenuProps) => (
     <Menubar.Menu>
         <Menubar.Trigger className="kit-menu-option">{label}</Menubar.Trigger>
-        <Menubar.Portal>
-            <Menubar.Content className="kit-menu-panel" align="start" sideOffset={2}>
-                {items.map((item, i) =>
-                    item ? (
-                        <Menubar.Item
-                            key={item.text}
-                            className="kit-menu-row"
-                            disabled={item.disabled}
-                            data-tooltip={item.title}
-                            data-tooltip-side="right"
-                            onSelect={item.onSelect}
-                        >
-                            <span className="kit-menu-row-icon">
-                                {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
-                            </span>
-                            <span className="kit-menu-row-text">{item.text}</span>
-                            {item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>}
-                        </Menubar.Item>
-                    ) : (
-                        <Menubar.Separator key={`separator-${i}`} className="kit-menu-separator" />
-                    )
-                )}
-            </Menubar.Content>
-        </Menubar.Portal>
+        <MenuPanel items={items} />
     </Menubar.Menu>
 );
 
+type MenuButtonProps = MenuProps & {
+    /** The button's icon: a kit icon's name. */
+    icon?: string;
+    /** A longer explanation, shown on hover. */
+    title?: string;
+    disabled?: boolean;
+};
+
+/**
+ * A button opening a menu of rows, such as "Add effect" and its types.
+ *
+ * @param props - Its text, icon and rows.
+ * @returns The button.
+ */
+const MenuButton = ({ label, items, icon, title, disabled }: MenuButtonProps) => (
+    <Menubar.Root className="kit-menu-button" aria-label={label}>
+        <Menubar.Menu>
+            <Menubar.Trigger className="kit-button" disabled={disabled} data-tooltip={title}>
+                {icon && <Icon name={icon} size={14} />}
+                {label}
+            </Menubar.Trigger>
+            <MenuPanel items={items} />
+        </Menubar.Menu>
+    </Menubar.Root>
+);
+
 export type { MenuItem };
-export { Menu, MenuBar };
+export { Menu, MenuBar, MenuButton };

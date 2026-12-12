@@ -22,7 +22,7 @@ export type { ClipDrag, KeyDrag, KeyShape, LaneRange, LanesMenuTarget, TimelineC
 export { ColorRow, SelectRow, SliderRow, TextRow, ToggleRow, VectorRow } from './field-rows';
 export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, Toggle, VectorInput } from './inputs';
 export type { Vec3 } from './inputs';
-export { Menu, MenuBar } from './menu';
+export { Menu, MenuBar, MenuButton } from './menu';
 export type { MenuItem } from './menu';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
 export { ProgressBar } from './progress';

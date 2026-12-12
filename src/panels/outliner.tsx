@@ -111,6 +111,10 @@ const Outliner = ({
 }: OutlinerProps) => {
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
+    const effects = doc.elements?.effect ?? [];
+    // an element's node: an effect's is its volume's
+    const nodeOf = (type: string, index: number) =>
+        type === 'effect' ? doc.elements?.volume?.[effects[index]?.volume]?.node : elements?.[type]?.[index]?.node;
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
     // the row being renamed; the ref for the context menu's closing, which reads it synchronously
     const [renaming, setRenamingState] = useState<string | null>(null);
@@ -127,7 +131,7 @@ const Outliner = ({
         selection.kind === 'node'
             ? ids.nodes.indexOf(selection.id)
             : selection.kind === 'element'
-              ? (elements?.[selection.type]?.[ids.elements[selection.type]?.indexOf(selection.id) ?? -1]?.node ?? -1)
+              ? (nodeOf(selection.type, ids.elements[selection.type]?.indexOf(selection.id) ?? -1) ?? -1)
               : -1;
     for (let i = selection.kind === 'node' ? (parent[selectedNode] ?? -1) : selectedNode; i >= 0; i = parent[i]) {
         open.add(ids.nodes[i]);
@@ -147,24 +151,34 @@ const Outliner = ({
             branch: false
         }
     ];
+    const elementRow = (type: string, i: number, depth: number, owner: number) => {
+        const element = elements![type][i];
+        const id = ids.elements[type]?.[i];
+        if (!id) return;
+        const placeholder = `${ELEMENT_LABELS[type]} ${i}`;
+        rows.push({
+            key: `${type}:${id}`,
+            depth,
+            target: { kind: 'element', type, id },
+            label: element.name ?? placeholder,
+            placeholder,
+            kind: type,
+            badge: type === 'camera' && doc.start?.camera === i ? 'start' : undefined,
+            element: { type, index: i },
+            owner,
+            branch: false
+        });
+    };
+    // the elements on a node; each volume's effects under it, going with it
     const elementRows = (filter: (node: number | undefined) => boolean, depth: number) => {
         for (const type of ELEMENT_TYPES) {
+            if (type === 'effect') continue;
             (elements?.[type] ?? []).forEach((element, i) => {
-                const id = ids.elements[type]?.[i];
-                if (!id || !filter(element.node)) return;
-                const placeholder = `${ELEMENT_LABELS[type]} ${i}`;
-                rows.push({
-                    key: `${type}:${id}`,
-                    depth,
-                    target: { kind: 'element', type, id },
-                    label: element.name ?? placeholder,
-                    placeholder,
-                    kind: type,
-                    badge: type === 'camera' && doc.start?.camera === i ? 'start' : undefined,
-                    element: { type, index: i },
-                    owner: element.node ?? -1,
-                    branch: false
-                });
+                if (!filter(element.node)) return;
+                elementRow(type, i, depth, element.node ?? -1);
+                if (type !== 'volume') return;
+                // owned by no node, so not dragged on their own
+                effects.forEach((effect, e) => effect.volume === i && elementRow('effect', e, depth + 1, -1));
             });
         }
     };

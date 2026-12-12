@@ -5,7 +5,7 @@ import type { Keying } from '../app/use-keying';
 import type { Editor } from '../editor/editor';
 import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
-import { addCamera, addNode, deleteElement, deleteNode } from '../scene/ops';
+import { addCamera, addEffect, addNode, deleteElement, deleteNode } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import type { Compression, StudioFile } from '../scene/project';
 import { selectionOf } from '../scene/select';
@@ -14,6 +14,7 @@ import { PanelHeader } from '../ui-kit';
 import { AnimationInspector } from './animation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
+import { EffectInspector } from './effect-inspector';
 import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
@@ -163,7 +164,28 @@ const InspectorBody = ({
                         const found = selectionOf(scene, target);
                         if (found) onSelect(found);
                     }}
+                    onAddEffect={(type) => {
+                        const added = addEffect(scene, index, type);
+                        apply(added.scene, { kind: 'element', type: 'effect', id: added.id });
+                    }}
                     onDelete={() => apply(deleteElement(scene, 'volume', index), { kind: 'scene' })}
+                />
+            </div>
+        );
+    }
+
+    if (selection.kind === 'element' && selection.type === 'effect') {
+        return (
+            <div className="panel">
+                <EffectInspector
+                    doc={doc}
+                    index={index}
+                    edit={edit}
+                    onSelectVolume={(volume) => {
+                        const id = scene.ids.elements.volume?.[volume];
+                        if (id) onSelect({ kind: 'element', type: 'volume', id });
+                    }}
+                    onDelete={() => apply(deleteElement(scene, 'effect', index), { kind: 'scene' })}
                 />
             </div>
         );

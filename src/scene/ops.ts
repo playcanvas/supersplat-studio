@@ -7,6 +7,8 @@
 
 import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
+import { EFFECT_TYPES } from './effect';
+import type { EffectType } from './effect';
 import { carryPoint, localTransform, worldMatrix } from './transform';
 import { makeVolumeSize } from './volume';
 import type { VolumeShape } from './volume';
@@ -472,6 +474,29 @@ const addVolume = ({ doc, ids }: Scene, shape: VolumeShape, position: [number, n
 };
 
 /**
+ * Adds an effect acting in a volume, named for its type.
+ *
+ * @param scene - The document and its ids.
+ * @param volume - The volume's index.
+ * @param type - The effect's type.
+ * @returns The scene and the new effect's id.
+ */
+const addEffect = ({ doc, ids }: Scene, volume: number, type: EffectType) => {
+    const id = newId();
+    const name = EFFECT_TYPES.find((t) => t.value === type)?.label ?? type;
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                elements: { ...doc.elements, effect: [...(doc.elements?.effect ?? []), { name, volume, type }] }
+            },
+            ids: { ...ids, elements: { ...ids.elements, effect: [...(ids.elements.effect ?? []), id] } }
+        },
+        id
+    };
+};
+
+/**
  * Deletes an element and the tracks animating it; a volume takes its effects. Refused for the
  * start camera.
  *
@@ -510,6 +535,7 @@ export {
     newId,
     rewrite,
     addCamera,
+    addEffect,
     addNode,
     addSplat,
     addVolume,

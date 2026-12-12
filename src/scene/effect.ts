@@ -1,0 +1,14 @@
+// The effect types Studio offers, as the viewer runs them (`effects/registry.ts` there): one per
+// type, in the order menus list them.
+
+import type { Effect } from '@playcanvas/supersplat-viewer/settings';
+
+type EffectType = Effect['type'];
+
+/** The types, with their icons and what each does. */
+const EFFECT_TYPES: { value: EffectType; label: string; icon: string; title: string }[] = [
+    { value: 'hide', label: 'Hide', icon: 'hidden', title: 'Fades out the gaussians in the volume' }
+];
+
+export type { EffectType };
+export { EFFECT_TYPES };
