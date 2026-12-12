@@ -1,18 +1,19 @@
-// A volume's shape and size: the shapes the viewer and the engine's gizmos share, switching
+// A volume shape's kind and size: the shapes the viewer and the engine's gizmos share, switching
 // between them keeping the size as the SuperSplat editor does, and scaling one.
 
-import type { Volume } from '@playcanvas/supersplat-viewer/settings';
+import type { VolumeShape } from '@playcanvas/supersplat-viewer/settings';
 
-type VolumeShape = Volume['shape'];
+/** A shape's kind: box, sphere, capsule, cylinder or cone. */
+type ShapeType = VolumeShape['shape'];
 
-/** A volume without what places it and what it does: its shape and size. */
+/** A volume shape without the node that places it: its kind and size. */
 type VolumeSize =
     | { shape: 'box'; halfExtents: [number, number, number] }
     | { shape: 'sphere'; radius: number }
     | { shape: 'capsule' | 'cylinder' | 'cone'; radius: number; height: number };
 
 /** The shapes, in the order menus list them, with their icons. */
-const VOLUME_SHAPES: { value: VolumeShape; label: string; icon: string }[] = [
+const VOLUME_SHAPES: { value: ShapeType; label: string; icon: string }[] = [
     { value: 'box', label: 'Box', icon: 'node-box' },
     { value: 'sphere', label: 'Sphere', icon: 'node-sphere' },
     { value: 'capsule', label: 'Capsule', icon: 'node-capsule' },
@@ -30,7 +31,7 @@ const extents = (volume: VolumeSize): [number, number, number] => {
 };
 
 // A shape with that size
-const fromExtents = (shape: VolumeShape, [x, y, z]: [number, number, number]): VolumeSize => {
+const fromExtents = (shape: ShapeType, [x, y, z]: [number, number, number]): VolumeSize => {
     if (shape === 'box') return { shape, halfExtents: [round(x), round(y), round(z)] };
     if (shape === 'sphere') return { shape, radius: round(x) };
     return { shape, radius: round(x), height: round(y * 2) };
@@ -45,7 +46,7 @@ const fromExtents = (shape: VolumeShape, [x, y, z]: [number, number, number]): V
  * @param shape - The shape it becomes.
  * @returns Its size in that shape.
  */
-const convertSize = (volume: VolumeSize, shape: VolumeShape): VolumeSize => {
+const convertSize = (volume: VolumeSize, shape: ShapeType): VolumeSize => {
     const [x, y, z] = extents(volume);
     const r = volume.shape === 'box' ? Math.max(x, z) : x;
     if (shape === 'sphere') return fromExtents(shape, [r, r, r]);
@@ -80,7 +81,7 @@ const withSize = <T extends VolumeSize>(volume: T, size: VolumeSize): T => {
  * @param shape - The shape it becomes.
  * @returns The volume.
  */
-const changeShape = <T extends VolumeSize>(volume: T, shape: VolumeShape): T =>
+const changeShape = <T extends VolumeSize>(volume: T, shape: ShapeType): T =>
     volume.shape === shape ? volume : withSize(volume, convertSize(volume, shape));
 
 /**
@@ -108,8 +109,8 @@ const volumeRadius = (volume: VolumeSize) => Math.max(...extents(volume));
  * @param radius - The sphere's radius.
  * @returns Its size.
  */
-const makeVolumeSize = (shape: VolumeShape, radius: number): VolumeSize =>
+const makeVolumeSize = (shape: ShapeType, radius: number): VolumeSize =>
     convertSize({ shape: 'sphere', radius }, shape);
 
-export type { VolumeShape, VolumeSize };
+export type { ShapeType, VolumeSize };
 export { VOLUME_SHAPES, changeShape, convertSize, makeVolumeSize, scaleVolume, volumeRadius, withSize };

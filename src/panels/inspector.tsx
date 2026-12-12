@@ -5,11 +5,11 @@ import type { Keying } from '../app/use-keying';
 import type { Editor } from '../editor/editor';
 import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import type { Path } from '../scene/edit';
-import { addCamera, addEffect, addNode, deleteElement, deleteNode } from '../scene/ops';
+import { addCamera, addEffect, addNode, addShape, deleteElement, deleteNode, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import type { Compression, StudioFile } from '../scene/project';
 import { selectionOf } from '../scene/select';
-import { PanelHeader } from '../ui-kit';
+import { ActionRow, Button, PanelHeader } from '../ui-kit';
 
 import { AnimationInspector } from './animation-inspector';
 import { BackgroundPanel } from './background-panel';
@@ -18,6 +18,7 @@ import { EffectInspector } from './effect-inspector';
 import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
+import { ShapeSection } from './shape-section';
 import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
@@ -92,6 +93,9 @@ const InspectorBody = ({
     const doc = scene.doc;
 
     if (selection.kind === 'node') {
+        // a node placing one of a volume's shapes shows the shape too
+        const placed = shapeOn(doc, index);
+        const shape = placed && doc.elements!.volume![placed.volume].shapes[placed.shape];
         return (
             <div className="panel">
                 <NodeInspector
@@ -111,6 +115,25 @@ const InspectorBody = ({
                     }}
                     onDelete={() => apply(deleteNode(scene, index), { kind: 'scene' })}
                 />
+                {placed && shape && (
+                    <ShapeSection
+                        shape={shape}
+                        path={['elements', 'volume', placed.volume, 'shapes', placed.shape]}
+                        edit={edit}
+                    >
+                        <ActionRow>
+                            <Button
+                                icon="node-box"
+                                onClick={() => {
+                                    const id = scene.ids.elements.volume?.[placed.volume];
+                                    if (id) onSelect({ kind: 'element', type: 'volume', id });
+                                }}
+                            >
+                                Select volume
+                            </Button>
+                        </ActionRow>
+                    </ShapeSection>
+                )}
             </div>
         );
     }
@@ -167,6 +190,15 @@ const InspectorBody = ({
                     onAddEffect={(type) => {
                         const added = addEffect(scene, index, type);
                         apply(added.scene, { kind: 'element', type: 'effect', id: added.id });
+                    }}
+                    onAddShape={(shape) => {
+                        const added = addShape(scene, index, shape);
+                        if (typeof added === 'string') apply(added);
+                        else apply(added.scene, { kind: 'node', id: added.id });
+                    }}
+                    onSelectNode={(node) => {
+                        const id = scene.ids.nodes[node];
+                        if (id) onSelect({ kind: 'node', id });
                     }}
                     onDelete={() => apply(deleteElement(scene, 'volume', index), { kind: 'scene' })}
                 />

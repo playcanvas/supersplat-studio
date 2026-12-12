@@ -5,13 +5,14 @@
 // animate it; moving a camera carries its animated poses with it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
+import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
 import { EFFECT_TYPES } from './effect';
 import type { EffectType } from './effect';
 import { carryPoint, localTransform, worldMatrix } from './transform';
-import { makeVolumeSize } from './volume';
-import type { VolumeShape } from './volume';
+import { makeVolumeSize, VOLUME_SHAPES, volumeRadius } from './volume';
+import type { ShapeType } from './volume';
 
 /** An animation's ids: its own, each track's, and each track's keys', parallel to `times`. */
 type AnimationIds = { id: string; tracks: { id: string; keys: string[] }[] };
@@ -99,6 +100,22 @@ const subtree = (doc: ExperienceSettingsV3, index: number): number[] => [
     index,
     ...(doc.nodes[index]?.children ?? []).flatMap((c) => subtree(doc, c))
 ];
+
+/**
+ * The volume a node places a shape of, and which shape, or null.
+ *
+ * @param doc - The document.
+ * @param node - The node.
+ * @returns The volume's index and the shape's.
+ */
+const shapeOn = (doc: ExperienceSettingsV3, node: number) => {
+    const volumes = doc.elements?.volume ?? [];
+    for (let volume = 0; volume < volumes.length; volume++) {
+        const shape = volumes[volume].shapes.findIndex((s) => s.node === node);
+        if (shape >= 0) return { volume, shape };
+    }
+    return null;
+};
 
 // The effects acting in volumes being removed, which go with them
 const effectsIn = (doc: ExperienceSettingsV3, volumes: Set<number>) =>
@@ -231,12 +248,25 @@ const deleteNode = (scene: Scene, index: number): Scene | string => {
             if (isStartCamera(scene.doc, type, i)) return `Its camera ${i} is the start camera`;
         }
     }
+    // a volume goes with all its shapes' nodes; one that keeps some loses the others
+    const volumes = scene.doc.elements?.volume ?? [];
+    volumes.forEach((volume, i) => {
+        if (volume.shapes.every((shape) => gone.has(shape.node))) removedByType.volume.add(i);
+    });
     // a volume's effects go with it
     if (removedByType.volume?.size) {
         removedByType.effect = new Set([
             ...(removedByType.effect ?? []),
             ...effectsIn(scene.doc, removedByType.volume)
         ]);
+    }
+    if (volumes.some((volume) => volume.shapes.some((shape) => gone.has(shape.node)))) {
+        const volume = volumes.map((v) =>
+            v.shapes.some((shape) => gone.has(shape.node))
+                ? { ...v, shapes: v.shapes.filter((shape) => !gone.has(shape.node)) }
+                : v
+        );
+        scene = { ...scene, doc: { ...scene.doc, elements: { ...scene.doc.elements, volume } } };
     }
     const { doc, ids } = dropTracks(scene, removedByType);
     const elementMaps: Record<string, number[]> = {};
@@ -286,6 +316,7 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
     if (before === index) return { doc, ids };
     const parentOf = parents(doc);
     const old = parentOf[index];
+    if (old !== parent && shapeOn(doc, index)) return 'A volume’s shape stays under its volume’s node';
     const nodes = doc.nodes.slice();
     if (old !== parent) {
         const transform = localTransform(worldMatrix(doc, index, parentOf), worldMatrix(doc, parent, parentOf));
@@ -338,7 +369,8 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
 const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: number): Scene => {
     const list = ((doc.elements as Record<string, { node?: number }[]> | undefined)?.[type] ?? []).slice();
     const element = list[index];
-    if (!element || element.node === undefined || element.node === node) return { doc, ids };
+    // a volume's shapes are on its node's children, so it stays on its node
+    if (!element || element.node === undefined || element.node === node || type === 'volume') return { doc, ids };
     const parentOf = parents(doc);
     const from = worldMatrix(doc, element.node, parentOf);
     const to = worldMatrix(doc, node, parentOf);
@@ -443,16 +475,19 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
     };
 };
 
+const shapeLabel = (type: ShapeType) => VOLUME_SHAPES.find((s) => s.value === type)?.label ?? type;
+
 /**
- * Adds a volume on a new top-level node at a position, the size of a sphere of a radius.
+ * Adds a volume on a new top-level node at a position, with one shape on a child node at its
+ * centre, the size of a sphere of a radius.
  *
  * @param scene - The document and its ids.
- * @param shape - Its shape.
+ * @param shape - Its shape's kind.
  * @param position - Where its node goes, in world space.
  * @param radius - How big it is.
  * @returns The scene and the new volume's id.
  */
-const addVolume = ({ doc, ids }: Scene, shape: VolumeShape, position: [number, number, number], radius: number) => {
+const addVolume = ({ doc, ids }: Scene, shape: ShapeType, position: [number, number, number], radius: number) => {
     const node = doc.nodes.length;
     const volumes = doc.elements?.volume ?? [];
     const id = newId();
@@ -460,14 +495,50 @@ const addVolume = ({ doc, ids }: Scene, shape: VolumeShape, position: [number, n
         scene: {
             doc: {
                 ...doc,
-                nodes: [...doc.nodes, { name: `Volume ${volumes.length}`, transform: { position } }],
-                elements: { ...doc.elements, volume: [...volumes, { node, ...makeVolumeSize(shape, radius) }] }
+                nodes: [
+                    ...doc.nodes,
+                    { name: `Volume ${volumes.length}`, transform: { position }, children: [node + 1] },
+                    { name: shapeLabel(shape) }
+                ],
+                elements: {
+                    ...doc.elements,
+                    volume: [...volumes, { node, shapes: [{ node: node + 1, ...makeVolumeSize(shape, radius) }] }]
+                }
             },
             ids: {
                 ...ids,
-                nodes: [...ids.nodes, newId()],
+                nodes: [...ids.nodes, newId(), newId()],
                 elements: { ...ids.elements, volume: [...(ids.elements.volume ?? []), id] }
             }
+        },
+        id
+    };
+};
+
+/**
+ * Adds a shape to a volume, on a new child of its node at its centre, as big as its first shape.
+ * Refused once it has `MAX_VOLUME_SHAPES`.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The volume.
+ * @param shape - The shape's kind.
+ * @returns The scene and the new shape's node's id, or a reason it can't be done.
+ */
+const addShape = ({ doc, ids }: Scene, index: number, shape: ShapeType) => {
+    const volume = doc.elements?.volume?.[index];
+    if (!volume) return 'No such volume';
+    if (volume.shapes.length >= MAX_VOLUME_SHAPES) return `A volume has at most ${MAX_VOLUME_SHAPES} shapes`;
+    const node = doc.nodes.length;
+    const nodes = [...doc.nodes, { name: shapeLabel(shape) }];
+    nodes[volume.node] = { ...nodes[volume.node], children: [...(nodes[volume.node].children ?? []), node] };
+    const size = makeVolumeSize(shape, volumeRadius(volume.shapes[0]));
+    const volumeList = doc.elements!.volume!.slice();
+    volumeList[index] = { ...volume, shapes: [...volume.shapes, { node, ...size }] };
+    const id = newId();
+    return {
+        scene: {
+            doc: { ...doc, nodes, elements: { ...doc.elements, volume: volumeList } },
+            ids: { ...ids, nodes: [...ids.nodes, id] }
         },
         id
     };
@@ -507,10 +578,20 @@ const addEffect = ({ doc, ids }: Scene, volume: number, type: EffectType) => {
  */
 const deleteElement = (scene: Scene, type: string, index: number): Scene | string => {
     if (isStartCamera(scene.doc, type, index)) return 'It is the start camera';
+    // a volume's shapes' nodes that hold nothing else, which go after it
+    let shapeNodes: string[] = [];
     if (type === 'volume') {
         // its effects first, from the last, so the indices left stay right
         const effects = [...effectsIn(scene.doc, new Set([index]))].sort((a, b) => b - a);
         for (const effect of effects) scene = deleteElement(scene, 'effect', effect) as Scene;
+        const { doc } = scene;
+        const lists = Object.values(doc.elements ?? {}) as { node?: number }[][];
+        shapeNodes = (doc.elements?.volume?.[index]?.shapes ?? [])
+            .filter(
+                ({ node }) =>
+                    !doc.nodes[node].children?.length && lists.flat().every((element) => element.node !== node)
+            )
+            .map(({ node }) => scene.ids.nodes[node]);
     }
     const { doc, ids } = dropTracks(scene, { [type]: new Set([index]) });
     const list = (doc.elements as Record<string, unknown[]>)[type] ?? [];
@@ -525,7 +606,9 @@ const deleteElement = (scene: Scene, type: string, index: number): Scene | strin
         }
     );
     const elementIds = { ...ids.elements, [type]: (ids.elements[type] ?? []).filter((_, i) => i !== index) };
-    return { doc: type === 'splat' ? pruneGsplats(next) : next, ids: { ...ids, elements: elementIds } };
+    let result: Scene = { doc: type === 'splat' ? pruneGsplats(next) : next, ids: { ...ids, elements: elementIds } };
+    for (const id of shapeNodes) result = deleteNode(result, result.ids.nodes.indexOf(id)) as Scene;
+    return result;
 };
 
 export type { AnimationIds, IdTable, Scene, Selection };
@@ -537,6 +620,7 @@ export {
     addCamera,
     addEffect,
     addNode,
+    addShape,
     addSplat,
     addVolume,
     deleteElement,
@@ -547,6 +631,7 @@ export {
     moveElement,
     moveNode,
     parents,
+    shapeOn,
     subtree,
     syncAnimationIds
 };

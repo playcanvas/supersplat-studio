@@ -24,6 +24,7 @@ import type { OpenScene } from '../scene/project';
 import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/recent';
 import type { RecentFolder } from '../scene/recent';
 import { useDocumentStore } from '../scene/store';
+import { withSize } from '../scene/volume';
 import { Button, ClipboardBatch, Icon, Menu, MenuBar, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
 import { ViewerView } from '../viewer-view';
 
@@ -666,6 +667,16 @@ const App = () => {
                 const added = change.placed && justAdded.current === scene.ids.elements.volume?.[change.index];
                 if (added) amend({ ...scene, doc: next });
                 else store.apply({ ...scene, doc: next });
+            } else if (change.kind === 'shape') {
+                const shape = doc.elements?.volume?.[change.volume]?.shapes[change.shape];
+                if (!scene || !shape) return;
+                // its size, and its node's place when a box face moved it
+                const path = ['elements', 'volume', change.volume, 'shapes', change.shape];
+                let next = setIn(scene.doc, path, withSize(shape, change.size));
+                if (change.position) {
+                    next = setIn(next, ['nodes', shape.node, 'transform', 'position'], change.position);
+                }
+                store.apply({ ...scene, doc: next });
             } else if (change.kind === 'node' && change.previewed) {
                 // a node shown at the animation's transform changes the animation
                 keyingRef.current.editTransform(change.index, change.transform);

@@ -20,7 +20,8 @@ import type {
     ExperienceSettingsV3,
     SceneBounds,
     Transform,
-    Volume
+    Volume,
+    VolumeShape
 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import {
@@ -41,9 +42,9 @@ import {
 } from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
-import { subtree } from '../scene/ops';
-import { scaleVolume, volumeRadius, withSize } from '../scene/volume';
-import type { VolumeShape, VolumeSize } from '../scene/volume';
+import { shapeOn, subtree } from '../scene/ops';
+import { scaleVolume, volumeRadius } from '../scene/volume';
+import type { ShapeType, VolumeSize } from '../scene/volume';
 
 import { EditorCamera } from './editor-camera';
 import { volumeLines } from './volume-lines';
@@ -65,11 +66,13 @@ type ViewportEdit =
       }
     /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
     | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean }
+    /** A volume placed: the volume, its shapes sized as dragged out, and where its node went, in its parent's space. */
+    | { kind: 'volume'; index: number; volume: Volume; position: [number, number, number]; placed: true }
     /**
-     * A volume sized by its handles, or placed (`placed`): the volume, and where its node went, in
-     * its parent's space, when it moved.
+     * A volume's shape sized by its handles: its new size, and where its node went, in its
+     * parent's space, when a box face moved it.
      */
-    | { kind: 'volume'; index: number; volume: Volume; position?: [number, number, number]; placed?: boolean };
+    | { kind: 'shape'; volume: number; shape: number; size: VolumeSize; position?: [number, number, number] };
 
 type EditorCallbacks = {
     /** A click in the viewport chose this, or nothing. */
@@ -200,7 +203,7 @@ class Editor {
     private rotate: RotateGizmo;
 
     // the engine's shape gizmos, one shows on a selected volume
-    private shapes: Record<VolumeShape, ShapeGizmo>;
+    private shapes: Record<ShapeType, ShapeGizmo>;
 
     // a shape handle being dragged
     private sizing = false;
@@ -432,6 +435,8 @@ class Editor {
         window.addEventListener('keydown', this.onPlaceKey, true);
         this.canvas.style.cursor = 'crosshair';
         this.callbacks.placing?.(index);
+        // the shape shows its gizmo while it's placed
+        this.syncShape();
     }
 
     /**
@@ -611,12 +616,12 @@ class Editor {
         const s = this.selection;
         const doc = this.doc;
         if (!s || !doc || s.kind === 'camera') return null;
-        const volumes = doc.elements?.volume ?? [];
-        const shape = (i: number) =>
-            volumeLines(volumes[i], this.scene.nodeEntity(volumes[i].node).getWorldTransform());
+        const shapes = (doc.elements?.volume ?? []).map((volume) => volume.shapes);
+        const outline = (shape: VolumeShape) =>
+            volumeLines(shape, this.scene.nodeEntity(shape.node).getWorldTransform());
         let points: Vec3[];
         if (s.kind === 'volume') {
-            points = volumes[s.index] ? shape(s.index) : [];
+            points = (shapes[s.index] ?? []).flatMap(outline);
         } else {
             const nodes = new Set(subtree(doc, s.index));
             const on = (list: readonly { node: number }[] | undefined) =>
@@ -626,7 +631,7 @@ class Editor {
                     const box = this.splatBoxes()[i];
                     return box ? [box.getMin(), box.getMax()] : [];
                 }),
-                ...on(volumes).flatMap(shape),
+                ...shapes.flat().flatMap((shape) => (nodes.has(shape.node) ? outline(shape) : [])),
                 ...on(doc.elements?.camera).flatMap((i) => (this.proxies[i] ? [this.proxies[i].getPosition()] : []))
             ];
         }
@@ -710,73 +715,95 @@ class Editor {
         return best;
     }
 
-    // The outlines shown: every volume's while they show, but the selected one's, whose gizmo
-    // draws it
+    // The shape the sizing gizmo shows on: the shape a selected node places, or the first shape of
+    // a volume being placed; null for anything else
+    private sizedShape() {
+        const s = this.selection;
+        const doc = this.doc;
+        if (!s || !doc) return null;
+        if (s.kind === 'volume') return this.placing?.index === s.index ? { volume: s.index, shape: 0 } : null;
+        return s.kind === 'node' ? shapeOn(doc, s.index) : null;
+    }
+
+    // The outlines shown, each with its volume: every shape's while they show, but the one whose
+    // gizmo draws it
     private volumeOutlines() {
-        const selected = this.selection?.kind === 'volume' ? this.selection.index : -1;
+        const sized = this.sizedShape();
         return (this.doc?.elements?.volume ?? []).flatMap((volume, index) =>
-            this.showVolumes && index !== selected
-                ? [{ index, points: volumeLines(volume, this.scene.nodeEntity(volume.node).getWorldTransform()) }]
+            this.showVolumes
+                ? volume.shapes.flatMap((shape, j) =>
+                      sized?.volume === index && sized.shape === j
+                          ? []
+                          : [
+                                {
+                                    index,
+                                    points: volumeLines(shape, this.scene.nodeEntity(shape.node).getWorldTransform())
+                                }
+                            ]
+                  )
                 : []
         );
     }
 
-    // The engine's shape gizmo on the selected volume, at its node's place and its size (as Place
+    // The engine's shape gizmo on the sized shape, at its node's place and its size (as Place
     // drags it out); none for another selection, or playing
     private syncShape() {
-        const index = this.selection?.kind === 'volume' ? this.selection.index : -1;
+        const sized = this.sizedShape();
         const volume =
-            this.placing?.index === index ? this.placing.volume : (this.doc?.elements?.volume?.[index] ?? null);
-        const shown = this.editing && volume ? volume.shape : null;
-        for (const [shape, gizmo] of Object.entries(this.shapes)) gizmo.enabled = shape === shown;
-        if (!volume || !shown || this.sizing) return;
-        const entity = this.scene.nodeEntity(volume.node);
+            sized && this.placing?.index === sized.volume
+                ? this.placing.volume
+                : (this.doc?.elements?.volume?.[sized?.volume ?? -1] ?? null);
+        const shape = sized && volume ? volume.shapes[sized.shape] : null;
+        const shown = this.editing && shape ? shape.shape : null;
+        for (const [kind, gizmo] of Object.entries(this.shapes)) gizmo.enabled = kind === shown;
+        if (!shape || !shown || this.sizing) return;
+        const entity = this.scene.nodeEntity(shape.node);
         const s = entity.getWorldTransform().getScale(worldScale).x;
-        const gizmo = this.shapes[volume.shape];
+        const gizmo = this.shapes[shape.shape];
         gizmo.position.copy(entity.getPosition());
         gizmo.rotation.copy(entity.getRotation());
-        if (volume.shape === 'box') {
+        if (shape.shape === 'box') {
             const box = gizmo as BoxGizmo;
-            box.halfExtents.set(volume.halfExtents[0], volume.halfExtents[1], volume.halfExtents[2]).mulScalar(s);
+            box.halfExtents.set(shape.halfExtents[0], shape.halfExtents[1], shape.halfExtents[2]).mulScalar(s);
             // a face moves the node so the opposite face stays put, unless the node places more
-            box.centered = this.nodeShared(volume.node, index);
-        } else if (volume.shape === 'sphere') {
-            (gizmo as SphereGizmo).radius = volume.radius * s;
+            box.centered = this.nodeShared(shape.node);
+        } else if (shape.shape === 'sphere') {
+            (gizmo as SphereGizmo).radius = shape.radius * s;
         } else {
             const shaped = gizmo as CapsuleGizmo | CylinderGizmo | ConeGizmo;
-            shaped.radius = volume.radius * s;
-            shaped.height = volume.height * s;
+            shaped.radius = shape.radius * s;
+            shaped.height = shape.height * s;
         }
         this.app.renderNextFrame = true;
     }
 
-    // Whether a volume's node places anything else: another element, or a node below it
-    private nodeShared(node: number, volume: number) {
+    // Whether a shape's node places anything else: an element, or a node below it
+    private nodeShared(node: number) {
         const doc = this.doc;
         if (!doc) return false;
         if (doc.nodes[node]?.children?.length) return true;
-        return Object.entries(doc.elements ?? {}).some(([type, list]) =>
-            (list as { node?: number }[]).some((e, i) => e.node === node && !(type === 'volume' && i === volume))
+        return Object.values(doc.elements ?? {}).some((list) =>
+            (list as { node?: number }[]).some((e) => e.node === node)
         );
     }
 
-    // A shape handle let go: the volume's new size, back in its node's space, and its node's new
+    // A shape handle let go: the shape's new size, back in its node's space, and its node's new
     // place when a box face moved it, as one edit
     private commitShape() {
-        const index = this.selection?.kind === 'volume' ? this.selection.index : -1;
-        const volume = this.doc?.elements?.volume?.[index];
-        if (!volume) return;
-        const gizmo = this.shapes[volume.shape];
-        const entity = this.scene.nodeEntity(volume.node);
+        const sized = this.sizedShape();
+        const shape = this.doc?.elements?.volume?.[sized?.volume ?? -1]?.shapes[sized?.shape ?? -1];
+        if (!sized || !shape) return;
+        const gizmo = this.shapes[shape.shape];
+        const entity = this.scene.nodeEntity(shape.node);
         const s = entity.getWorldTransform().getScale(worldScale).x || 1;
         let size: VolumeSize;
-        if (volume.shape === 'box') {
+        if (shape.shape === 'box') {
             size = { shape: 'box', halfExtents: array((gizmo as BoxGizmo).halfExtents.clone().mulScalar(1 / s)) };
-        } else if (volume.shape === 'sphere') {
+        } else if (shape.shape === 'sphere') {
             size = { shape: 'sphere', radius: round((gizmo as SphereGizmo).radius / s) };
         } else {
             const shaped = gizmo as CapsuleGizmo | CylinderGizmo | ConeGizmo;
-            size = { shape: volume.shape, radius: round(shaped.radius / s), height: round(shaped.height / s) };
+            size = { shape: shape.shape, radius: round(shaped.radius / s), height: round(shaped.height / s) };
         }
         const moved = !gizmo.position.equalsApprox(entity.getPosition(), 1e-6);
         let position: [number, number, number] | undefined;
@@ -784,9 +811,9 @@ class Editor {
             const toParent = new Mat4().copy(entity.parent!.getWorldTransform()).invert();
             position = array(toParent.transformPoint(gizmo.position, new Vec3()));
         }
-        const next = withSize(volume, size);
-        if (!moved && JSON.stringify(next) === JSON.stringify(volume)) return;
-        this.callbacks.commit({ kind: 'volume', index, volume: next, position });
+        const { node: _, ...was } = shape;
+        if (!moved && JSON.stringify(was) === JSON.stringify(size)) return;
+        this.callbacks.commit({ kind: 'shape', volume: sized.volume, shape: sized.shape, size, position });
     }
 
     // Place: a press on the canvas, taken before the editor camera and the gizmos see it
@@ -853,8 +880,14 @@ class Editor {
         if (drag.moved) {
             const cursor = this.scene.camera.camera!.screenToWorld(drag.last.x, drag.last.y, drag.depth, new Vec3());
             const radius = cursor.distance(drag.centre) / (entity.getWorldTransform().getScale(worldScale).x || 1);
-            const reference = volumeRadius(volume);
-            if (radius > 0 && reference > 0) placing.volume = scaleVolume(volume, radius / reference);
+            // the shapes grow together, the first setting the scale
+            const reference = volumeRadius(volume.shapes[0]);
+            if (radius > 0 && reference > 0) {
+                placing.volume = {
+                    ...volume,
+                    shapes: volume.shapes.map((shape) => scaleVolume(shape, radius / reference))
+                };
+            }
         }
         this.syncShape();
         this.app.renderNextFrame = true;

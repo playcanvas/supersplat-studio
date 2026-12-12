@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import { ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
+import { VOLUME_SHAPES } from '../scene/volume';
 import { ContextMenu, PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
 import type { TreeItem, Where } from '../ui-kit';
 
@@ -64,6 +65,8 @@ type Row = {
     label: string;
     placeholder: string;
     kind: string;
+    /** Its icon, when not its kind's: a node placing a volume's shape shows the shape's. */
+    icon?: string;
     badge?: string;
     /** A node row's node. */
     node?: number;
@@ -183,6 +186,12 @@ const Outliner = ({
         }
     };
     const placedOn = new Set(ELEMENT_TYPES.flatMap((type) => (elements?.[type] ?? []).map((e) => e.node)));
+    // the nodes placing volumes' shapes, with each shape's icon
+    const shapeIcons = new Map(
+        (doc.elements?.volume ?? []).flatMap((volume) =>
+            volume.shapes.map((shape) => [shape.node, VOLUME_SHAPES.find((s) => s.value === shape.shape)?.icon])
+        )
+    );
     const nodeRows = (index: number, depth: number) => {
         const node = doc.nodes[index];
         const placeholder = `Node ${index}`;
@@ -193,6 +202,7 @@ const Outliner = ({
             label: node.name ?? placeholder,
             placeholder,
             kind: 'node',
+            icon: shapeIcons.get(index),
             node: index,
             owner: parent[index],
             branch: !!node.children?.length || placedOn.has(index)
@@ -293,12 +303,17 @@ const Outliner = ({
         depth: row.depth,
         label: row.label,
         placeholder: row.placeholder,
-        icon: KIND_ICONS[row.kind],
+        icon: row.icon ?? KIND_ICONS[row.kind],
         kind: row.kind,
         badge: row.badge,
         branch: row.branch,
         open: row.node !== undefined ? isOpen(row.node) : undefined,
-        draggable: row.kind !== 'scene' && row.kind !== 'animation' && !(row.element && row.owner < 0),
+        // a volume stays on its node, its shapes being on that node's children
+        draggable:
+            row.kind !== 'scene' &&
+            row.kind !== 'animation' &&
+            row.kind !== 'volume' &&
+            !(row.element && row.owner < 0),
         renamable: row.kind !== 'scene',
         deletable: row.kind !== 'scene'
     }));

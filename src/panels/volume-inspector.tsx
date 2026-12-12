@@ -1,3 +1,4 @@
+import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
@@ -5,19 +6,9 @@ import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
 import { describeAction } from '../scene/events';
 import type { ActionTarget } from '../scene/events';
-import { changeShape, VOLUME_SHAPES } from '../scene/volume';
-import type { VolumeShape } from '../scene/volume';
-import {
-    ActionRow,
-    Button,
-    MenuButton,
-    NumericInput,
-    PanelSection,
-    PropertyRow,
-    SelectRow,
-    SliderRow,
-    TextRow
-} from '../ui-kit';
+import { VOLUME_SHAPES } from '../scene/volume';
+import type { ShapeType } from '../scene/volume';
+import { ActionRow, Button, MenuButton, NumericInput, PanelSection, PropertyRow, TextRow } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -37,6 +28,10 @@ type VolumeInspectorProps = {
     onSelect: (target: UsedTarget) => void;
     /** Adds an effect of a type acting in it, and selects it. */
     onAddEffect: (type: EffectType) => void;
+    /** Adds a shape of a kind, on a new child of its node, and selects that node. */
+    onAddShape: (shape: ShapeType) => void;
+    /** Selects a shape's node. */
+    onSelectNode: (node: number) => void;
     onDelete: () => void;
 };
 
@@ -47,10 +42,10 @@ const EVENT_LABELS: Record<string, string> = {
 };
 
 /**
- * One volume: its name, shape and size, how far its effects fade beyond it, Place, the effects
- * acting in it with Add effect, and what its events do, each line selecting what it names.
- * Changing the shape converts the size, as the SuperSplat editor does. Its position and rotation
- * are its node's, moved in the viewport.
+ * One volume: its name; its shapes, each line selecting the node that places it (where the shape
+ * is edited), with Add shape; how far its effects fade beyond them; Place; the
+ * effects acting in it with Add effect; and what its events do, each line selecting what it names.
+ * Its position and rotation are its node's, moved in the viewport.
  */
 const VolumeInspector = ({
     doc,
@@ -60,24 +55,15 @@ const VolumeInspector = ({
     onPlace,
     onSelect,
     onAddEffect,
+    onAddShape,
+    onSelectNode,
     onDelete
 }: VolumeInspectorProps) => {
     const volume = doc.elements?.volume?.[index];
     if (!volume) return null;
     const vp = (...keys: (string | number)[]) => ['elements', 'volume', index, ...keys];
     const placeholder = `Volume ${index}`;
-    const size = (key: string, label: string, value: number, onChange: (v: number) => void) => (
-        <PropertyRow key={key} label={label}>
-            <NumericInput
-                label={label}
-                value={value}
-                min={0.001}
-                onChange={(v) => {
-                    if (v > 0) onChange(v);
-                }}
-            />
-        </PropertyRow>
-    );
+    const kind = (shape: ShapeType) => VOLUME_SHAPES.find((s) => s.value === shape);
 
     // what its events do
     const used = Object.entries(volume.on ?? {}).flatMap(([event, actions]) =>
@@ -95,7 +81,7 @@ const VolumeInspector = ({
         <>
             <PanelSection
                 title={volume.name ?? placeholder}
-                icon={VOLUME_SHAPES.find((s) => s.value === volume.shape)?.icon}
+                icon={volume.shapes.length === 1 ? kind(volume.shapes[0].shape)?.icon : 'node-box'}
             >
                 <TextRow
                     label="Name"
@@ -111,35 +97,45 @@ const VolumeInspector = ({
                 </ActionRow>
             </PanelSection>
 
-            <PanelSection title="Shape" icon="node-box">
-                <SelectRow
-                    label="Shape"
-                    value={volume.shape}
-                    options={VOLUME_SHAPES}
-                    onChange={(shape: VolumeShape) => edit(vp(), changeShape(volume, shape))}
-                />
-                {volume.shape === 'box' &&
-                    (['X', 'Y', 'Z'] as const).map((axis, i) =>
-                        size(axis, `Size ${axis}`, volume.halfExtents[i] * 2, (v) => {
-                            const halfExtents: [number, number, number] = [...volume.halfExtents];
-                            halfExtents[i] = v / 2;
-                            edit(vp('halfExtents'), halfExtents);
-                        })
-                    )}
-                {volume.shape !== 'box' && size('radius', 'Radius', volume.radius, (v) => edit(vp('radius'), v))}
-                {volume.shape !== 'box' &&
-                    volume.shape !== 'sphere' &&
-                    size('height', 'Height', volume.height, (v) => edit(vp('height'), v))}
-                <SliderRow
+            <PanelSection title="Shapes" icon="node-box">
+                <ul className="used-by volume-shapes">
+                    {volume.shapes.map((shape, i) => (
+                        <li key={i}>
+                            <button type="button" className="used-by-link" onClick={() => onSelectNode(shape.node)}>
+                                {doc.nodes[shape.node]?.name ?? kind(shape.shape)?.label ?? shape.shape}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+                <PropertyRow
                     label="Falloff"
-                    title="How far beyond the shape its effects fade to nothing, as a share of its size. Events ignore it."
-                    value={volume.falloff ?? 0}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    onChange={(v) => edit(vp('falloff'), v || undefined)}
-                />
+                    title="How far beyond its shapes its effects fade to nothing, in its node's units. Events ignore it."
+                >
+                    <NumericInput
+                        label="Falloff"
+                        value={volume.falloff ?? 0}
+                        min={0}
+                        onChange={(v) => {
+                            if (v >= 0) edit(vp('falloff'), v || undefined);
+                        }}
+                    />
+                </PropertyRow>
                 <ActionRow>
+                    <MenuButton
+                        label="Add shape"
+                        icon="plus"
+                        title={
+                            volume.shapes.length < MAX_VOLUME_SHAPES
+                                ? 'Another shape, on a node of its own under the volume’s; the volume is all its shapes together'
+                                : `A volume has at most ${MAX_VOLUME_SHAPES} shapes`
+                        }
+                        disabled={volume.shapes.length >= MAX_VOLUME_SHAPES}
+                        items={VOLUME_SHAPES.map((shape) => ({
+                            text: shape.label,
+                            icon: shape.icon,
+                            onSelect: () => onAddShape(shape.value)
+                        }))}
+                    />
                     <Button
                         icon="place"
                         variant={placing ? 'primary' : undefined}
