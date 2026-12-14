@@ -8,7 +8,6 @@ import { ValueSliderRow } from './value-events';
 type Edit = (path: Path, value: unknown) => void;
 
 const TONEMAPPING: { value: Rendering['tonemapping']; label: string }[] = [
-    { value: 'none', label: 'None' },
     { value: 'linear', label: 'Linear' },
     { value: 'filmic', label: 'Filmic' },
     { value: 'hejl', label: 'Hejl' },
