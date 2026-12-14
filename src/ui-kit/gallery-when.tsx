@@ -12,7 +12,7 @@ const GROUPS: PickerGroup[] = [
             {
                 key: 'door',
                 label: 'Doorway',
-                icon: 'node-box',
+                icon: 'volume',
                 events: [
                     { key: 'enter', label: 'The camera enters' },
                     { key: 'exit', label: 'The camera leaves' },
@@ -55,7 +55,7 @@ const GalleryWhen = () => {
                 rows={rows.map((key) => ({
                     key,
                     label: LABELS[key],
-                    icon: key.startsWith('door') ? 'node-box' : 'annotation',
+                    icon: key.startsWith('door') ? 'volume' : 'annotation',
                     warning: key === 'cat:select' ? 'It takes the camera from the visitor' : undefined
                 }))}
                 onRemove={(key) => setRows(rows.filter((k) => k !== key))}

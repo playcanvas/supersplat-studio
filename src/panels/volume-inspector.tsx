@@ -83,9 +83,10 @@ const VolumeInspector = ({
 
     return (
         <>
+            {/* headed by what it is; its node's header names it */}
             <PanelSection
-                title={volume.name ?? placeholder}
-                icon={volume.shapes.length === 1 ? kind(volume.shapes[0].shape)?.icon : 'node-box'}
+                title="Volume"
+                icon="volume"
                 actions={actions}
             >
                 <TextRow

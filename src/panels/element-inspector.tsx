@@ -74,12 +74,12 @@ const ElementInspector = ({
     )[type]?.[index];
     if (!element) return null;
     const ep = (...keys: (string | number)[]) => ['elements', type, index, ...keys];
-    const title = element.name ?? `${TITLES[type] ?? type} ${index}`;
     const asset = type === 'splat' && element.gsplat !== undefined ? doc.assets.gsplat?.[element.gsplat] : undefined;
 
     return (
         <>
-            <PanelSection title={title} icon={KIND_ICONS[type]} actions={actions}>
+            {/* headed by what it is; its node's header names it */}
+            <PanelSection title={TITLES[type] ?? type} icon={KIND_ICONS[type]} actions={actions}>
                 <TextRow
                     label="Name"
                     value={element.name ?? ''}

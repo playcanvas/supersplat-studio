@@ -16,7 +16,7 @@ import {
 import type { When } from '../scene/events';
 import { SourcePicker, WhenList } from '../ui-kit';
 
-const KIND_ICONS: Record<string, string> = { volume: 'node-box', annotation: 'annotation', animation: 'play' };
+const KIND_ICONS: Record<string, string> = { volume: 'volume', annotation: 'annotation', animation: 'play' };
 const GROUP_LABELS: Record<string, string> = { volume: 'Volumes', annotation: 'Annotations', animation: 'Animations' };
 
 // the row standing for the scene starting, which the `start` fields hold

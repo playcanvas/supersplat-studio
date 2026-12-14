@@ -61,7 +61,7 @@ const EffectInspector = ({ doc, index, edit, onSelectVolume, onDelete }: EffectI
                     onChange={(v) => edit(ep('volume'), Number(v))}
                 />
                 <ActionRow>
-                    <Button icon="node-box" onClick={() => onSelectVolume(effect.volume)}>
+                    <Button icon="volume" onClick={() => onSelectVolume(effect.volume)}>
                         Select volume
                     </Button>
                     <Button icon="delete" variant="destructive" onClick={onDelete}>

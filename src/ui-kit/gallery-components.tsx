@@ -53,7 +53,7 @@ const TREE: (TreeItem & { parent?: string })[] = [
     { key: 'roof', depth: 1, label: 'roof.ply', icon: 'node-splat', parent: 'house', dimmed: true },
     { key: 'garden', depth: 1, label: 'Garden', icon: 'group', branch: true, parent: 'house' },
     { key: 'tree', depth: 2, label: 'tree.ply', icon: 'node-splat', parent: 'garden' },
-    { key: 'crop', depth: 2, label: 'Crop', icon: 'node-box', parent: 'garden', badge: 'volume' },
+    { key: 'crop', depth: 2, label: 'Crop', icon: 'volume', parent: 'garden', badge: 'volume' },
     { key: 'sky', depth: 0, label: 'sky.ply', icon: 'node-splat' }
 ];
 

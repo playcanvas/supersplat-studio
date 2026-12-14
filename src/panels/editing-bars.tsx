@@ -66,7 +66,7 @@ const EditToolbar = ({
         </ToolbarWell>
         <ToolbarSeparator />
         <ToolbarTool
-            icon="node-box"
+            icon="volume"
             label="Volumes"
             title={showVolumes ? 'Hide the volumes’ outlines' : 'Show the volumes’ outlines'}
             className="show-volumes"

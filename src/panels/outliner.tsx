@@ -54,7 +54,7 @@ const KIND_ICONS: Record<string, string> = {
     annotation: 'annotation',
     sound: 'sound',
     collision: 'collision',
-    volume: 'node-box',
+    volume: 'volume',
     effect: 'effect',
     animation: 'play'
 };
@@ -351,7 +351,7 @@ const Outliner = ({
                     onClick={onAddSplat}
                 />
                 <PanelHeaderButton
-                    icon="node-box"
+                    icon="volume"
                     label="Add volume"
                     title={
                         onAddVolume

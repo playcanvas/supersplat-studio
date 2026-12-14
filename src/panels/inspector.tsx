@@ -246,7 +246,7 @@ const InspectorBody = ({
                         >
                             <ActionRow>
                                 <Button
-                                    icon="node-box"
+                                    icon="volume"
                                     onClick={() => {
                                         const id = scene.ids.elements.volume?.[placed.volume];
                                         if (id) onSelect({ kind: 'element', type: 'volume', id });

@@ -143,7 +143,8 @@ const CameraInspector = ({
 
     return (
         <>
-            <PanelSection title={camera.name ?? `Camera ${index}`} icon="camera-panel" actions={actions}>
+            {/* headed by what it is; its node's header names it */}
+            <PanelSection title="Camera" icon="camera-panel" actions={actions}>
                 <TextRow
                     label="Name"
                     value={camera.name ?? ''}
