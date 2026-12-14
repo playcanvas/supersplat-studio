@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { ACCEPTED, queue } from '../convert/queue';
 import type { SavedJob } from '../convert/streamed-sog/job-persistence';
-import type { Editor, EditorTarget, Tool, ViewportEdit } from '../editor/editor';
+import type { Editor, EditorTarget, PlaceTarget, Tool, ViewportEdit } from '../editor/editor';
+import { componentItems, newItems } from '../panels/add-menus';
+import type { Adders } from '../panels/add-menus';
 import { ConvertScreen } from '../panels/convert-screen';
 import { EditToolbar, ProjectStatus } from '../panels/editing-bars';
 import { EventsPanel } from '../panels/events-panel';
@@ -17,7 +19,19 @@ import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
-import { addCamera, addNode, addVolume, deleteElement, deleteNode, indexOf, moveElement, moveNode } from '../scene/ops';
+import {
+    addCamera,
+    addCameraNode,
+    addNode,
+    addShape,
+    addVolume,
+    deleteElement,
+    deleteNode,
+    indexOf,
+    moveElement,
+    moveNode,
+    shapeOn
+} from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { createProject, isProject, openProject } from '../scene/project';
 import type { OpenScene } from '../scene/project';
@@ -61,11 +75,11 @@ const App = () => {
     const [tool, setTool] = useState<Tool>('translate');
     // whether the volumes' outlines show, and the volume Place is armed on
     const [showVolumes, setShowVolumes] = useState(true);
-    const [placing, setPlacing] = useState<number | null>(null);
-    // a volume just added (by id), whose Place joins the step that added it, and one to arm Place
-    // on once the viewport has it
+    const [placing, setPlacing] = useState<PlaceTarget | null>(null);
+    // a volume, or a shape's node, just added (by id), whose Place joins the step that added it
     const justAdded = useRef<string | null>(null);
-    const placeNext = useRef<string | null>(null);
+    // what Place arms on next, once the viewport has it: a volume or a shape (by its node) just added
+    const placeNext = useRef<{ volume: string } | { shapeNode: string } | null>(null);
     // the bottom dock's tab: the timeline, the events, or closed
     const [dock, setDock] = useState<'timeline' | 'events' | null>(null);
     const timeline = dock === 'timeline';
@@ -677,13 +691,16 @@ const App = () => {
             } else if (change.kind === 'shape') {
                 const shape = doc.elements?.volume?.[change.volume]?.shapes[change.shape];
                 if (!scene || !shape) return;
-                // its size, and its node's place when a box face moved it
+                // its size, and its node's place when a box face or Place moved it
                 const path = ['elements', 'volume', change.volume, 'shapes', change.shape];
                 let next = setIn(scene.doc, path, withSize(shape, change.size));
                 if (change.position) {
                     next = setIn(next, ['nodes', shape.node, 'transform', 'position'], change.position);
                 }
-                store.apply({ ...scene, doc: next });
+                // placing a shape just added joins the step that added it
+                const added = change.placed && justAdded.current === scene.ids.nodes[shape.node];
+                if (added) amend({ ...scene, doc: next });
+                else store.apply({ ...scene, doc: next });
             } else if (change.kind === 'node' && change.previewed) {
                 // a node shown at the animation's transform changes the animation
                 keyingRef.current.editTransform(change.index, change.transform);
@@ -701,18 +718,26 @@ const App = () => {
     );
 
     // Place armed or ended: once it ends, a later Place is a step of its own
-    const onPlacing = useCallback((placed: number | null) => {
+    const onPlacing = useCallback((placed: PlaceTarget | null) => {
         setPlacing(placed);
         if (placed === null) justAdded.current = null;
     }, []);
 
-    // A volume added arms Place as soon as the viewport has it and its selection
+    // A volume or shape added arms Place as soon as the viewport has it and its selection
     useEffect(() => {
-        const id = placeNext.current;
-        const i = id ? (scene?.ids.elements.volume?.indexOf(id) ?? -1) : -1;
-        if (!editor || i < 0) return;
-        placeNext.current = null;
-        editor.place(i);
+        const next = placeNext.current;
+        if (!editor || !scene || !next) return;
+        if ('volume' in next) {
+            const i = scene.ids.elements.volume?.indexOf(next.volume) ?? -1;
+            if (i < 0) return;
+            placeNext.current = null;
+            editor.place(i);
+        } else {
+            const placed = shapeOn(scene.doc, scene.ids.nodes.indexOf(next.shapeNode));
+            if (!placed) return;
+            placeNext.current = null;
+            editor.place(placed.volume, placed.shape);
+        }
     }, [scene, editor]);
 
     const onViewer = useCallback((next: ViewerHandle | null, nextEditor: Editor | null) => {
@@ -726,6 +751,67 @@ const App = () => {
         if (current.kind === 'node') apply(deleteNode(scene, index), { kind: 'scene' });
         else if (current.kind === 'element') apply(deleteElement(scene, current.type, index), { kind: 'scene' });
         else if (current.kind === 'animation') apply(deleteAnimation(scene, index), { kind: 'scene' });
+    };
+
+    // What the add menus do, each selecting what it added: new nodes under a parent, components
+    // on a node. Cameras and volumes wait for the scene to load; a volume shows where the view looks
+    const adders = (scene: Scene): Adders => ({
+        node: (parent) => {
+            const added = addNode(scene, parent);
+            apply(added.scene, { kind: 'node', id: added.id });
+        },
+        camera:
+            loaded && viewer
+                ? (parent) => {
+                      // the new node sits at its parent's origin, so the pose in the parent's space is in its
+                      const pose = getViewPose(viewer, parent >= 0 ? parent : undefined);
+                      const added = addCameraNode(scene, parent, pose);
+                      apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                  }
+                : undefined,
+        volume:
+            loaded && editor
+                ? (parent, shape) => {
+                      const { position, radius } = editor.focusIn(parent);
+                      const added = addVolume(scene, shape, radius, { parent, position });
+                      // placed at once, joining the step that added it
+                      justAdded.current = added.id;
+                      placeNext.current = { volume: added.id };
+                      apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
+                  }
+                : undefined,
+        shape: (volume, shape) => {
+            const added = addShape(scene, volume, shape);
+            if (typeof added === 'string') {
+                apply(added);
+                return;
+            }
+            // placed at once, joining the step that added it
+            justAdded.current = added.id;
+            placeNext.current = { shapeNode: added.id };
+            apply(added.scene, { kind: 'node', id: added.id });
+        },
+        splat: (place) => void project.pickAndAdd(place),
+        cameraOn:
+            loaded && viewer
+                ? (node) => {
+                      const added = addCamera(scene, node, getViewPose(viewer, node));
+                      apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
+                  }
+                : undefined,
+        volumeOn:
+            loaded && editor
+                ? (node, shape) => {
+                      const added = addVolume(scene, shape, editor.focusIn(node).radius, { node });
+                      apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
+                  }
+                : undefined
+    });
+    // the volume a new shape under a node joins: the one on it, or the one it places a shape of
+    const volumeAt = (scene: Scene, node: number) => {
+        if (node < 0) return null;
+        const on = scene.doc.elements?.volume?.findIndex((v) => v.node === node) ?? -1;
+        return on >= 0 ? on : (shapeOn(scene.doc, node)?.volume ?? null);
     };
 
     // the menus: what to do with projects, and with the document
@@ -899,34 +985,8 @@ const App = () => {
                             ids={scene.ids}
                             selection={current}
                             onSelect={choose}
-                            onAddNode={(parent) => {
-                                const added = addNode(scene, parent);
-                                apply(added.scene, { kind: 'node', id: added.id });
-                            }}
-                            onAddSplat={() => void project.pickAndAdd()}
-                            onAddVolume={
-                                loaded && editor
-                                    ? () => {
-                                          // at the view's focus, a size for how far away that is
-                                          const { target: focus, distance } = editor.camera;
-                                          const at: [number, number, number] = [focus.x, focus.y, focus.z].map(
-                                              (v) => Math.round(v * 1e4) / 1e4
-                                          ) as [number, number, number];
-                                          const added = addVolume(scene, 'box', at, Math.max(distance * 0.15, 0.01));
-                                          justAdded.current = added.id;
-                                          placeNext.current = added.id;
-                                          apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
-                                      }
-                                    : undefined
-                            }
-                            onAddCamera={
-                                loaded && viewer
-                                    ? (node) => {
-                                          const added = addCamera(scene, node, getViewPose(viewer, node));
-                                          apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
-                                      }
-                                    : undefined
-                            }
+                            newItems={(parent) => newItems(scene.doc, adders(scene), parent, volumeAt(scene, parent))}
+                            componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
                             onRename={(renamed, name) => {
                                 const i = indexOf(scene.ids, renamed);
                                 if (i < 0) return;
@@ -997,7 +1057,7 @@ const App = () => {
                         )}
                         {emptyScene && !playing && (
                             <div className="empty-hint">
-                                This experience has no splats yet. Add one with Add splat in the Scene Manager, or drop
+                                This experience has no splats yet. Add one from the Scene Manager&apos;s + menu, or drop
                                 a file here.
                             </div>
                         )}
@@ -1037,6 +1097,7 @@ const App = () => {
                                 onSelect={choose}
                                 placing={placing}
                                 onDragComponent={setDraggingRow}
+                                componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
                             />
                         </aside>
                     )}

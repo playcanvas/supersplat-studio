@@ -16,7 +16,10 @@ type MenuItem = {
     /** A longer explanation, shown on hover. */
     title?: string;
     disabled?: boolean;
-    onSelect: () => void;
+    /** What choosing it does; a row with `items` opens them instead. */
+    onSelect?: () => void;
+    /** Rows it opens beside it, a submenu; null is a separator. */
+    items?: (MenuItem | null)[];
 };
 
 type MenuBarProps = {
@@ -59,30 +62,58 @@ type MenuProps = {
     items: (MenuItem | null)[];
 };
 
+// A row's icon and text, and its shortcut or, opening a submenu, an arrow
+const rowContent = (item: MenuItem) => (
+    <>
+        <span className="kit-menu-row-icon">
+            {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
+        </span>
+        <span className="kit-menu-row-text">{item.text}</span>
+        {item.items ? (
+            <span className="kit-menu-row-submenu">
+                <Icon name="arrow" size={12} />
+            </span>
+        ) : (
+            item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>
+        )}
+    </>
+);
+
+// Rows, null a separator; a row with `items` opens them beside it
+const menuRows = (items: (MenuItem | null)[]) =>
+    items.map((item, i) =>
+        !item ? (
+            <Menubar.Separator key={`separator-${i}`} className="kit-menu-separator" />
+        ) : item.items ? (
+            <Menubar.Sub key={item.text}>
+                <Menubar.SubTrigger className="kit-menu-row" disabled={item.disabled}>
+                    {rowContent(item)}
+                </Menubar.SubTrigger>
+                <Menubar.Portal>
+                    <Menubar.SubContent className="kit-menu-panel" alignOffset={-4}>
+                        {menuRows(item.items)}
+                    </Menubar.SubContent>
+                </Menubar.Portal>
+            </Menubar.Sub>
+        ) : (
+            <Menubar.Item
+                key={item.text}
+                className="kit-menu-row"
+                disabled={item.disabled}
+                data-tooltip={item.title}
+                data-tooltip-side="right"
+                onSelect={item.onSelect}
+            >
+                {rowContent(item)}
+            </Menubar.Item>
+        )
+    );
+
 // A menu's panel: its rows, null a separator
 const MenuPanel = ({ items }: { items: (MenuItem | null)[] }) => (
     <Menubar.Portal>
         <Menubar.Content className="kit-menu-panel" align="start" sideOffset={2}>
-            {items.map((item, i) =>
-                item ? (
-                    <Menubar.Item
-                        key={item.text}
-                        className="kit-menu-row"
-                        disabled={item.disabled}
-                        data-tooltip={item.title}
-                        data-tooltip-side="right"
-                        onSelect={item.onSelect}
-                    >
-                        <span className="kit-menu-row-icon">
-                            {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
-                        </span>
-                        <span className="kit-menu-row-text">{item.text}</span>
-                        {item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>}
-                    </Menubar.Item>
-                ) : (
-                    <Menubar.Separator key={`separator-${i}`} className="kit-menu-separator" />
-                )
-            )}
+            {menuRows(items)}
         </Menubar.Content>
     </Menubar.Portal>
 );
@@ -106,20 +137,30 @@ type MenuButtonProps = MenuProps & {
     /** A longer explanation, shown on hover. */
     title?: string;
     disabled?: boolean;
+    /** `button` (default), `small` for a header bar, or `icon`: a header bar's icon button, named by its label. */
+    look?: 'button' | 'small' | 'icon';
 };
+
+const TRIGGER_CLASSES = { button: 'kit-button', small: 'kit-button small', icon: 'kit-panel-header-button' };
 
 /**
  * A button opening a menu of rows, such as "Add effect" and its types.
  *
- * @param props - Its text, icon and rows.
+ * @param props - Its text, icon, rows and look.
  * @returns The button.
  */
-const MenuButton = ({ label, items, icon, title, disabled }: MenuButtonProps) => (
+const MenuButton = ({ label, items, icon, title, disabled, look = 'button' }: MenuButtonProps) => (
     <Menubar.Root className="kit-menu-button" aria-label={label}>
         <Menubar.Menu>
-            <Menubar.Trigger className="kit-button" disabled={disabled} data-tooltip={title}>
-                {icon && <Icon name={icon} size={14} />}
-                {label}
+            <Menubar.Trigger
+                className={TRIGGER_CLASSES[look]}
+                disabled={disabled}
+                aria-label={look === 'icon' ? label : undefined}
+                data-tooltip={title ?? (look === 'icon' ? label : undefined)}
+                data-tooltip-side={look === 'button' ? undefined : 'top'}
+            >
+                {icon && <Icon name={icon} size={look === 'icon' ? 16 : 14} />}
+                {look !== 'icon' && label}
             </Menubar.Trigger>
             <MenuPanel items={items} />
         </Menubar.Menu>

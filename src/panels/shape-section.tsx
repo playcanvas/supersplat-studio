@@ -1,25 +1,29 @@
 import type { VolumeShape } from '@playcanvas/supersplat-viewer/settings';
-import type { ReactNode } from 'react';
 
 import type { Path } from '../scene/edit';
 import { changeShape, VOLUME_SHAPES } from '../scene/volume';
 import type { ShapeType } from '../scene/volume';
 import { NumericInput, PanelSection, PropertyRow, SelectRow } from '../ui-kit';
 
+import { PlaceButton } from './place-button';
+
 type ShapeSectionProps = {
     shape: VolumeShape;
     /** Where the shape is in the document. */
     path: Path;
     edit: (path: Path, value: unknown) => void;
-    /** Rows after the size, such as a way to its volume. */
-    children?: ReactNode;
+    /** Whether Place is armed on it. */
+    placing: boolean;
+    /** Arms Place on it, or disarms it; absent until the scene has loaded. */
+    onPlace?: () => void;
 };
 
 /**
  * One of a volume's shapes: its kind and size, in its node's space. Changing the kind converts
- * the size, as the SuperSplat editor does. Its place is its node's, moved in the viewport.
+ * the size, as the SuperSplat editor does. Its place is its node's, moved in the viewport or put
+ * down with Place.
  */
-const ShapeSection = ({ shape, path, edit, children }: ShapeSectionProps) => {
+const ShapeSection = ({ shape, path, edit, placing, onPlace }: ShapeSectionProps) => {
     const size = (key: string, label: string, value: number, onChange: (v: number) => void) => (
         <PropertyRow key={key} label={label}>
             <NumericInput
@@ -52,7 +56,7 @@ const ShapeSection = ({ shape, path, edit, children }: ShapeSectionProps) => {
             {shape.shape !== 'box' &&
                 shape.shape !== 'sphere' &&
                 size('height', 'Height', shape.height, (v) => edit([...path, 'height'], v))}
-            {children}
+            <PlaceButton placing={placing} onPlace={onPlace} />
         </PanelSection>
     );
 };

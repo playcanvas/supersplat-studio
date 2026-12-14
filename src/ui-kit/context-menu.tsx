@@ -15,8 +15,56 @@ type ContextMenuItem = {
     disabled?: boolean;
     /** In the error colour: it removes something. */
     destructive?: boolean;
-    onSelect: () => void;
+    /** What choosing it does; a row with `items` opens them instead. */
+    onSelect?: () => void;
+    /** Rows it opens beside it, a submenu; null is a separator. */
+    items?: (ContextMenuItem | null)[];
 };
+
+// A row's icon and text, and its shortcut or, opening a submenu, an arrow
+const rowContent = (item: ContextMenuItem) => (
+    <>
+        <span className="kit-menu-row-icon">
+            {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
+        </span>
+        <span className="kit-menu-row-text">{item.text}</span>
+        {item.items ? (
+            <span className="kit-menu-row-submenu">
+                <Icon name="arrow" size={12} />
+            </span>
+        ) : (
+            item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>
+        )}
+    </>
+);
+
+// Rows, null a separator; a row with `items` opens them beside it
+const menuRows = (items: (ContextMenuItem | null)[]) =>
+    items.map((item, i) =>
+        !item ? (
+            <Radix.Separator key={`separator-${i}`} className="kit-menu-separator" />
+        ) : item.items ? (
+            <Radix.Sub key={item.text}>
+                <Radix.SubTrigger className="kit-menu-row" disabled={item.disabled}>
+                    {rowContent(item)}
+                </Radix.SubTrigger>
+                <Radix.Portal>
+                    <Radix.SubContent className="kit-menu-panel" alignOffset={-4}>
+                        {menuRows(item.items)}
+                    </Radix.SubContent>
+                </Radix.Portal>
+            </Radix.Sub>
+        ) : (
+            <Radix.Item
+                key={item.text}
+                className={item.destructive ? 'kit-menu-row destructive' : 'kit-menu-row'}
+                disabled={item.disabled}
+                onSelect={item.onSelect}
+            >
+                {rowContent(item)}
+            </Radix.Item>
+        )
+    );
 
 type ContextMenuProps = {
     /** The element the menu opens on, which takes its `data-state`. */
@@ -57,24 +105,7 @@ const ContextMenu = ({
                 className={className ? `kit-menu-panel ${className}` : 'kit-menu-panel'}
                 onCloseAutoFocus={onCloseAutoFocus}
             >
-                {items.map((item, i) =>
-                    item ? (
-                        <Radix.Item
-                            key={item.text}
-                            className={item.destructive ? 'kit-menu-row destructive' : 'kit-menu-row'}
-                            disabled={item.disabled}
-                            onSelect={item.onSelect}
-                        >
-                            <span className="kit-menu-row-icon">
-                                {typeof item.icon === 'string' ? <Icon name={item.icon} size={16} /> : item.icon}
-                            </span>
-                            <span className="kit-menu-row-text">{item.text}</span>
-                            {item.shortcut && <span className="kit-menu-row-postscript">{item.shortcut}</span>}
-                        </Radix.Item>
-                    ) : (
-                        <Radix.Separator key={`separator-${i}`} className="kit-menu-separator" />
-                    )
-                )}
+                {menuRows(items)}
             </Radix.Content>
         </Radix.Portal>
     </Radix.Root>

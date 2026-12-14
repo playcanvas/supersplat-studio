@@ -5,7 +5,7 @@ import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
-import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
+import { PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
 import { KIND_ICONS } from './outliner';
 import { ValueSliderRow } from './value-events';
@@ -21,7 +21,6 @@ type ElementInspectorProps = {
     /** A project splat's source, and what Studio last found it to be (null: not yet checked). */
     source?: { record: SourceRecord; check: 'ok' | 'missing' | 'unchecked' | null } | null;
     onCompression?: (id: string, compression: Compression) => void;
-    onDelete: () => void;
     /** The document with an annotation's "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
     /** Buttons in its header bar. */
@@ -65,7 +64,6 @@ const ElementInspector = ({
     edit,
     source,
     onCompression,
-    onDelete,
     onChange,
     actions
 }: ElementInspectorProps) => {
@@ -128,12 +126,6 @@ const ElementInspector = ({
                         {type === 'annotation' ? ', other than what opens them' : ''}.
                     </p>
                 )}
-                {/* the tracks animating it go with it */}
-                <ActionRow>
-                    <Button icon="delete" variant="destructive" onClick={onDelete}>
-                        Delete
-                    </Button>
-                </ActionRow>
             </PanelSection>
             {type === 'annotation' && (
                 <PanelSection title="Events" icon="trigger">

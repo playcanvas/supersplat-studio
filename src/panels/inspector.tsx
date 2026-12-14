@@ -1,31 +1,22 @@
-import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import type { Editor } from '../editor/editor';
-import { deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import type { Editor, PlaceTarget } from '../editor/editor';
 import type { Path } from '../scene/edit';
-import {
-    addCamera,
-    addEffect,
-    addNode,
-    addShape,
-    COMPONENT_TYPES,
-    deleteElement,
-    deleteNode,
-    shapeOn
-} from '../scene/ops';
+import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import type { Compression, StudioFile } from '../scene/project';
 import { selectionOf } from '../scene/select';
-import { ActionRow, Button, PanelHeader } from '../ui-kit';
+import { PanelHeader } from '../ui-kit';
+import type { MenuItem } from '../ui-kit';
 
 import { AnimationInspector } from './animation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
 import { ComponentGrip } from './component-grip';
+import { ComponentRemove } from './component-remove';
 import { EffectInspector } from './effect-inspector';
 import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
@@ -35,6 +26,13 @@ import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
 type SceneTab = 'look' | 'background';
+
+// what removing a component takes with it, where it takes more
+const REMOVE_TITLES: Record<string, string> = {
+    volume: 'Remove the volume, with the effects acting in it and its shapes’ nodes',
+    splat: 'Remove the splat, with the tracks animating it',
+    camera: 'Remove the camera, with the tracks animating it'
+};
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */
 const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
@@ -67,10 +65,12 @@ type InspectorProps = {
     onCompression: (record: string, compression: Compression) => void;
     /** Selects something the inspector names. */
     onSelect: (selection: Selection) => void;
-    /** The volume Place is armed on, or null. */
-    placing: number | null;
+    /** What Place is armed on, or null. */
+    placing: PlaceTarget | null;
     /** A component's drag from its header started (what it is) or ended (null). */
     onDragComponent: (target: Selection | null) => void;
+    /** The menu of components to add to a node. */
+    componentItems: (node: number) => (MenuItem | null)[];
 };
 
 /**
@@ -105,7 +105,8 @@ const InspectorBody = ({
     onCompression,
     onSelect,
     placing,
-    onDragComponent
+    onDragComponent,
+    componentItems
 }: InspectorProps) => {
     const doc = scene.doc;
     const focused = useRef<HTMLDivElement>(null);
@@ -125,7 +126,7 @@ const InspectorBody = ({
               : undefined;
 
     // a splat's or a node-less sound's own inspector, with its splat's source
-    const elementInspector = (type: string, i: number, onDelete: () => void, actions?: ReactNode) => {
+    const elementInspector = (type: string, i: number, actions: ReactNode) => {
         const gsplat = type === 'splat' ? doc.elements?.splat?.[i]?.gsplat : undefined;
         const url = gsplat === undefined ? undefined : doc.assets.gsplat?.[gsplat]?.url;
         const record = studio?.sources.find((r) => r.url === url);
@@ -137,7 +138,6 @@ const InspectorBody = ({
                 edit={edit}
                 source={record ? { record, check: checks[record.id] ?? null } : null}
                 onCompression={onCompression}
-                onDelete={onDelete}
                 onChange={(next) => apply({ ...scene, doc: next })}
                 actions={actions}
             />
@@ -149,18 +149,27 @@ const InspectorBody = ({
         // a node placing one of a volume's shapes shows the shape
         const placed = shapeOn(doc, node);
         const shape = placed && doc.elements!.volume![placed.volume].shapes[placed.shape];
+        const placingShape = !!placed && placing?.volume === placed.volume && placing.shape === placed.shape;
         // each component on the node, in the outliner's order of types, the selected one marked
         const components = COMPONENT_TYPES.flatMap((type) =>
             (lists?.[type] ?? []).flatMap((element, i) => {
                 if (element.node !== node) return [];
                 const isFocused = selection.kind === 'element' && selection.type === type && i === index;
                 const id = scene.ids.elements[type]?.[i];
-                const onDelete = () => apply(deleteElement(scene, type, i), nodeSelection);
-                // a volume stays on its node, its shapes being on its children
-                const grip =
-                    id && type !== 'volume' ? (
-                        <ComponentGrip target={{ kind: 'element', type, id }} onDragChange={onDragComponent} />
-                    ) : undefined;
+                // in its header: its grip (a volume stays on its node, its shapes being on its
+                // children), and the button taking it off the node
+                const actions = (
+                    <>
+                        {id && type !== 'volume' && (
+                            <ComponentGrip target={{ kind: 'element', type, id }} onDragChange={onDragComponent} />
+                        )}
+                        <ComponentRemove
+                            label={`Remove ${type}`}
+                            title={REMOVE_TITLES[type]}
+                            onRemove={() => apply(deleteElement(scene, type, i), nodeSelection)}
+                        />
+                    </>
+                );
                 let view: ReactNode;
                 if (type === 'camera') {
                     view = (
@@ -171,9 +180,8 @@ const InspectorBody = ({
                             keying={keying}
                             viewer={viewer}
                             onGoTo={() => editor?.lookThrough(i)}
-                            onDelete={onDelete}
                             onChange={(next) => apply({ ...scene, doc: next })}
-                            actions={grip}
+                            actions={actions}
                         />
                     );
                 } else if (type === 'volume') {
@@ -182,8 +190,12 @@ const InspectorBody = ({
                             doc={doc}
                             index={i}
                             edit={edit}
-                            placing={placing === i}
-                            onPlace={editor && loaded ? () => editor.place(placing === i ? null : i) : undefined}
+                            placing={placing?.volume === i && placing.shape === null}
+                            onPlace={
+                                editor && loaded
+                                    ? () => editor.place(placing?.volume === i && placing.shape === null ? null : i)
+                                    : undefined
+                            }
                             onSelect={(target) => {
                                 const found = selectionOf(scene, target);
                                 if (found) onSelect(found);
@@ -192,20 +204,11 @@ const InspectorBody = ({
                                 const added = addEffect(scene, i, type);
                                 apply(added.scene, { kind: 'element', type: 'effect', id: added.id });
                             }}
-                            onAddShape={(shape) => {
-                                const added = addShape(scene, i, shape);
-                                if (typeof added === 'string') apply(added);
-                                else apply(added.scene, { kind: 'node', id: added.id });
-                            }}
-                            onSelectNode={(n) => {
-                                const nodeId = scene.ids.nodes[n];
-                                if (nodeId) onSelect({ kind: 'node', id: nodeId });
-                            }}
-                            onDelete={onDelete}
+                            actions={actions}
                         />
                     );
                 } else {
-                    view = elementInspector(type, i, onDelete, grip);
+                    view = elementInspector(type, i, actions);
                 }
                 return [
                     <div
@@ -221,41 +224,19 @@ const InspectorBody = ({
         );
         return (
             <div className="panel">
-                <NodeInspector
-                    doc={doc}
-                    index={node}
-                    edit={edit}
-                    keying={keying}
-                    canAddCamera={loaded}
-                    onAddChild={() => {
-                        const added = addNode(scene, node);
-                        apply(added.scene, { kind: 'node', id: added.id });
-                    }}
-                    onAddCamera={() => {
-                        if (!viewer) return;
-                        const added = addCamera(scene, node, getViewPose(viewer, node));
-                        apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
-                    }}
-                    onDelete={() => apply(deleteNode(scene, node), { kind: 'scene' })}
-                >
+                <NodeInspector doc={doc} index={node} edit={edit} keying={keying} componentItems={componentItems(node)}>
                     {placed && shape && (
                         <ShapeSection
                             shape={shape}
                             path={['elements', 'volume', placed.volume, 'shapes', placed.shape]}
                             edit={edit}
-                        >
-                            <ActionRow>
-                                <Button
-                                    icon="volume"
-                                    onClick={() => {
-                                        const id = scene.ids.elements.volume?.[placed.volume];
-                                        if (id) onSelect({ kind: 'element', type: 'volume', id });
-                                    }}
-                                >
-                                    Select volume
-                                </Button>
-                            </ActionRow>
-                        </ShapeSection>
+                            placing={placingShape}
+                            onPlace={
+                                editor && loaded
+                                    ? () => editor.place(placingShape ? null : placed.volume, placed.shape)
+                                    : undefined
+                            }
+                        />
                     )}
                     {components}
                 </NodeInspector>
@@ -266,18 +247,7 @@ const InspectorBody = ({
     if (selection.kind === 'animation') {
         return (
             <div className="panel">
-                <AnimationInspector
-                    scene={scene}
-                    index={index}
-                    edit={edit}
-                    apply={apply}
-                    group={group}
-                    onDuplicate={() => {
-                        const copy = duplicateAnimation(scene, index);
-                        apply(copy.scene, { kind: 'animation', id: copy.id });
-                    }}
-                    onDelete={() => apply(deleteAnimation(scene, index), { kind: 'scene' })}
-                />
+                <AnimationInspector scene={scene} index={index} edit={edit} apply={apply} group={group} />
             </div>
         );
     }
@@ -289,11 +259,20 @@ const InspectorBody = ({
                     doc={doc}
                     index={index}
                     edit={edit}
-                    onSelectVolume={(volume) => {
-                        const id = scene.ids.elements.volume?.[volume];
-                        if (id) onSelect({ kind: 'element', type: 'volume', id });
-                    }}
-                    onDelete={() => apply(deleteElement(scene, 'effect', index), { kind: 'scene' })}
+                    actions={
+                        // its volume shown after, where its effects are listed
+                        <ComponentRemove
+                            label="Delete effect"
+                            onRemove={() => {
+                                const volume = doc.elements?.effect?.[index]?.volume;
+                                const id = volume === undefined ? undefined : scene.ids.elements.volume?.[volume];
+                                apply(
+                                    deleteElement(scene, 'effect', index),
+                                    id ? { kind: 'element', type: 'volume', id } : { kind: 'scene' }
+                                );
+                            }}
+                        />
+                    }
                 />
             </div>
         );
@@ -303,8 +282,13 @@ const InspectorBody = ({
         // a component on no node: a non-spatial sound
         return (
             <div className="panel">
-                {elementInspector(selection.type, index, () =>
-                    apply(deleteElement(scene, selection.type, index), { kind: 'scene' })
+                {elementInspector(
+                    selection.type,
+                    index,
+                    <ComponentRemove
+                        label={`Delete ${selection.type}`}
+                        onRemove={() => apply(deleteElement(scene, selection.type, index), { kind: 'scene' })}
+                    />
                 )}
             </div>
         );

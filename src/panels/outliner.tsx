@@ -4,22 +4,18 @@ import { useRef, useState } from 'react';
 import { COMPONENT_TYPES, ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
 import { VOLUME_SHAPES } from '../scene/volume';
-import { ContextMenu, PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
-import type { TreeItem, Where } from '../ui-kit';
+import { ContextMenu, MenuButton, PanelHeader, TreeView } from '../ui-kit';
+import type { MenuItem, TreeItem, Where } from '../ui-kit';
 
 type OutlinerProps = {
     doc: ExperienceSettingsV3;
     ids: IdTable;
     selection: Selection;
     onSelect: (selection: Selection) => void;
-    /** Adds an empty node under a node, or at the top level (-1). */
-    onAddNode: (parent: number) => void;
-    /** Adds a splat from a file, copied into the project's folder; absent when there is none. */
-    onAddSplat?: () => void;
-    /** Adds a camera on a node at the current view; absent until the viewer has loaded. */
-    onAddCamera?: (node: number) => void;
-    /** Adds a volume on a node of its own, to place in the view; absent until the viewer has loaded. */
-    onAddVolume?: () => void;
+    /** The menu of new nodes to add under a node, or at the top level (-1). */
+    newItems: (parent: number) => (MenuItem | null)[];
+    /** The menu of components to add to a node. */
+    componentItems: (node: number) => (MenuItem | null)[];
     /** Names a node, element or animation; undefined clears the name. */
     onRename: (target: Selection, name: string | undefined) => void;
     onDelete: (target: Selection) => void;
@@ -105,10 +101,8 @@ const Outliner = ({
     ids,
     selection,
     onSelect,
-    onAddNode,
-    onAddSplat,
-    onAddCamera,
-    onAddVolume,
+    newItems,
+    componentItems,
     onRename,
     onDelete,
     onDuplicateAnimation,
@@ -339,33 +333,13 @@ const Outliner = ({
     return (
         <aside className="outliner">
             <PanelHeader className="outliner-header" icon="node-splat" title="Scene Manager">
-                <PanelHeaderButton
-                    icon="import"
-                    label="Add splat"
-                    title={
-                        onAddSplat
-                            ? 'Add a splat from a file: a PLY as a source, other formats copied into the project, on a node of its own'
-                            : 'A project opened from a folder can add splats'
-                    }
-                    disabled={!onAddSplat}
-                    onClick={onAddSplat}
-                />
-                <PanelHeaderButton
-                    icon="volume"
-                    label="Add volume"
-                    title={
-                        onAddVolume
-                            ? 'Add a volume on a node of its own, and place it where you click in the view'
-                            : 'Volumes can be added once the scene has loaded'
-                    }
-                    disabled={!onAddVolume}
-                    onClick={onAddVolume}
-                />
-                <PanelHeaderButton
+                {/* new nodes go under the selection's node */}
+                <MenuButton
+                    label="Add"
+                    look="icon"
                     icon="plus"
-                    label="Add node"
-                    title="Add a top-level node"
-                    onClick={() => onAddNode(-1)}
+                    title="Add a node, under the selection"
+                    items={newItems(selectedNode)}
                 />
             </PanelHeader>
             <TreeView
@@ -442,13 +416,8 @@ const Outliner = ({
                             items={[
                                 ...(node !== undefined
                                     ? [
-                                          { text: 'Add child node', icon: 'group', onSelect: () => onAddNode(node) },
-                                          {
-                                              text: 'Add camera from view',
-                                              icon: 'camera-panel',
-                                              disabled: !onAddCamera,
-                                              onSelect: () => onAddCamera?.(node)
-                                          },
+                                          { text: 'New', icon: 'plus', items: newItems(node) },
+                                          { text: 'Add component', icon: 'plus', items: componentItems(node) },
                                           null
                                       ]
                                     : []),

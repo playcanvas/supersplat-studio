@@ -52,7 +52,6 @@ type CameraInspectorProps = {
     viewer: ViewerHandle | null;
     /** Moves the view to look through the camera. */
     onGoTo: () => void;
-    onDelete: () => void;
     /** The document with its "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
     /** Buttons in its header bar. */
@@ -70,17 +69,7 @@ const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'l
  * auto-key on, otherwise changed until it's keyed or reverted. Its fade is shown then too, keyed as
  * it changes: it has no value outside an animation.
  */
-const CameraInspector = ({
-    doc,
-    index,
-    edit,
-    keying,
-    viewer,
-    onGoTo,
-    onDelete,
-    onChange,
-    actions
-}: CameraInspectorProps) => {
+const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, actions }: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
     const camera = doc.elements?.camera?.[index];
     if (!camera) return null;
@@ -242,11 +231,6 @@ const CameraInspector = ({
                         if (on) edit(['start', 'camera'], index);
                     }}
                 />
-                <ActionRow>
-                    <Button icon="delete" variant="destructive" onClick={onDelete}>
-                        Delete camera
-                    </Button>
-                </ActionRow>
             </PanelSection>
 
             <PanelSection title="Events" icon="trigger">

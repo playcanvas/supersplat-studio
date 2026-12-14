@@ -5,17 +5,7 @@ import { trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
 import { takesCamera } from '../scene/events';
 import type { Scene } from '../scene/ops';
-import {
-    ActionRow,
-    Button,
-    NumericInput,
-    PanelSection,
-    PropertyRow,
-    SelectRow,
-    SliderRow,
-    TextRow,
-    ToggleRow
-} from '../ui-kit';
+import { NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { groupLabel } from './timeline-panel';
 import { WhenRows } from './when-rows';
@@ -29,8 +19,6 @@ type AnimationInspectorProps = {
     apply: (result: Scene | string) => void;
     /** Edits made together, as one undo step. */
     group: (run: () => void) => void;
-    onDuplicate: () => void;
-    onDelete: () => void;
 };
 
 const LOOPS: { value: Animation['loopMode']; label: string }[] = [
@@ -56,7 +44,7 @@ const FRAME_RATES = [24, 25, 30, 48, 50, 60];
  * @param props - The scene, the animation, and what edits do.
  * @returns The inspector.
  */
-const AnimationInspector = ({ scene, index, edit, apply, group, onDuplicate, onDelete }: AnimationInspectorProps) => {
+const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspectorProps) => {
     const { doc } = scene;
     const animation = doc.animations?.[index];
     if (!animation) return null;
@@ -132,14 +120,6 @@ const AnimationInspector = ({ scene, index, edit, apply, group, onDuplicate, onD
                     disabled={!animation.controllable}
                     onChange={toggleFirst}
                 />
-                <ActionRow>
-                    <Button icon="copy" onClick={onDuplicate}>
-                        Duplicate
-                    </Button>
-                    <Button icon="delete" variant="destructive" onClick={onDelete}>
-                        Delete animation
-                    </Button>
-                </ActionRow>
             </PanelSection>
             <PanelSection title="Events" icon="trigger">
                 <WhenRows

@@ -447,30 +447,49 @@ const addCamera = ({ doc, ids }: Scene, node: number, pose: CameraPose) => {
 };
 
 /**
- * Adds a splat on a new top-level node named after it. An asset with the same file is shared.
+ * Where something added goes: on a new node under `parent` (-1 for the top level), or on an
+ * existing `node`.
+ */
+type Placement = { parent: number } | { node: number };
+
+// The nodes with a new one under a parent (-1 for the top level)
+const withChild = (nodes: ExperienceSettingsV3['nodes'], parent: number, child: number) => {
+    if (parent < 0) return nodes;
+    const next = nodes.slice();
+    next[parent] = { ...next[parent], children: [...(next[parent].children ?? []), child] };
+    return next;
+};
+
+/**
+ * Adds a splat on a new node named after it, or on an existing node. An asset with the same file
+ * is shared.
  *
  * @param scene - The document and its ids.
  * @param asset - The splat's file.
- * @returns The scene and the new node's id.
+ * @param place - Where it goes; a new top-level node when omitted.
+ * @returns The scene and the id of the node it is on.
  */
-const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
+const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset, place: Placement = { parent: -1 }) => {
     const assets = doc.assets.gsplat ?? [];
     const found = assets.findIndex((a) => a.url === asset.url && a.format === asset.format);
     const gsplat = found >= 0 ? found : assets.length;
-    const node = doc.nodes.length;
+    const onNode = 'node' in place;
+    const node = onNode ? place.node : doc.nodes.length;
     const splats = doc.elements?.splat ?? [];
-    const nodeId = newId();
+    const nodeId = onNode ? ids.nodes[node] : newId();
     return {
         scene: {
             doc: {
                 ...doc,
                 assets: found >= 0 ? doc.assets : { ...doc.assets, gsplat: [...assets, asset] },
-                nodes: [...doc.nodes, { name: asset.name ?? `Node ${node}` }],
+                nodes: onNode
+                    ? doc.nodes
+                    : withChild([...doc.nodes, { name: asset.name ?? `Node ${node}` }], place.parent, node),
                 elements: { ...doc.elements, splat: [...splats, { node, gsplat, opacity: 1 }] }
             },
             ids: {
                 ...ids,
-                nodes: [...ids.nodes, nodeId],
+                nodes: onNode ? ids.nodes : [...ids.nodes, nodeId],
                 elements: { ...ids.elements, splat: [...(ids.elements.splat ?? []), newId()] }
             }
         },
@@ -478,39 +497,72 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset) => {
     };
 };
 
+/**
+ * Adds a camera on a new node of its own under a parent, named for it.
+ *
+ * @param scene - The document and its ids.
+ * @param parent - Its node's parent, or -1 for the top level.
+ * @param pose - Its pose, in the parent's space (the new node's too, which doesn't move it).
+ * @returns The scene and the new camera's id.
+ */
+const addCameraNode = (scene: Scene, parent: number, pose: CameraPose) => {
+    const { doc, ids } = scene;
+    const node = doc.nodes.length;
+    const name = `Camera ${doc.elements?.camera?.length ?? 0}`;
+    return addCamera(
+        {
+            doc: { ...doc, nodes: withChild([...doc.nodes, { name }], parent, node) },
+            ids: { ...ids, nodes: [...ids.nodes, newId()] }
+        },
+        node,
+        pose
+    );
+};
+
 const shapeLabel = (type: ShapeType) => VOLUME_SHAPES.find((s) => s.value === type)?.label ?? type;
 
 /**
- * Adds a volume on a new top-level node at a position, with one shape on a child node at its
- * centre, the size of a sphere of a radius.
+ * Adds a volume, with one shape on a child node at its centre the size of a sphere of a radius: on
+ * a new node under a parent, at a position in the parent's space, or on an existing node.
  *
  * @param scene - The document and its ids.
  * @param shape - Its shape's kind.
- * @param position - Where its node goes, in world space.
- * @param radius - How big it is.
+ * @param radius - How big it is, in its node's space.
+ * @param place - Where it goes: under a parent at a position, or on a node.
  * @returns The scene and the new volume's id.
  */
-const addVolume = ({ doc, ids }: Scene, shape: ShapeType, position: [number, number, number], radius: number) => {
-    const node = doc.nodes.length;
+const addVolume = (
+    { doc, ids }: Scene,
+    shape: ShapeType,
+    radius: number,
+    place: { parent: number; position: [number, number, number] } | { node: number }
+) => {
     const volumes = doc.elements?.volume ?? [];
+    const onNode = 'node' in place;
+    const node = onNode ? place.node : doc.nodes.length;
+    const shapeNode = onNode ? doc.nodes.length : node + 1;
+    let nodes = onNode
+        ? doc.nodes
+        : withChild(
+              [...doc.nodes, { name: `Volume ${volumes.length}`, transform: { position: place.position } }],
+              place.parent,
+              node
+          );
+    nodes = withChild([...nodes, { name: shapeLabel(shape) }], node, shapeNode);
     const id = newId();
     return {
         scene: {
             doc: {
                 ...doc,
-                nodes: [
-                    ...doc.nodes,
-                    { name: `Volume ${volumes.length}`, transform: { position }, children: [node + 1] },
-                    { name: shapeLabel(shape) }
-                ],
+                nodes,
                 elements: {
                     ...doc.elements,
-                    volume: [...volumes, { node, shapes: [{ node: node + 1, ...makeVolumeSize(shape, radius) }] }]
+                    volume: [...volumes, { node, shapes: [{ node: shapeNode, ...makeVolumeSize(shape, radius) }] }]
                 }
             },
             ids: {
                 ...ids,
-                nodes: [...ids.nodes, newId(), newId()],
+                nodes: [...ids.nodes, ...(onNode ? [] : [newId()]), newId()],
                 elements: { ...ids.elements, volume: [...(ids.elements.volume ?? []), id] }
             }
         },
@@ -614,7 +666,7 @@ const deleteElement = (scene: Scene, type: string, index: number): Scene | strin
     return result;
 };
 
-export type { AnimationIds, IdTable, Scene, Selection };
+export type { AnimationIds, IdTable, Placement, Scene, Selection };
 export {
     COMPONENT_TYPES,
     ELEMENT_TYPES,
@@ -622,6 +674,7 @@ export {
     newId,
     rewrite,
     addCamera,
+    addCameraNode,
     addEffect,
     addNode,
     addShape,

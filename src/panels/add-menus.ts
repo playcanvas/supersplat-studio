@@ -1,0 +1,130 @@
+import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
+
+import type { Placement } from '../scene/ops';
+import { shapeOn } from '../scene/ops';
+import { VOLUME_SHAPES } from '../scene/volume';
+import type { ShapeType } from '../scene/volume';
+import type { MenuItem } from '../ui-kit';
+
+/**
+ * What the add menus do. One that is absent can't be done yet: a camera or a volume until the
+ * scene has loaded, a splat outside a project opened from a folder.
+ */
+type Adders = {
+    /** An empty node under a parent (-1 for the top level). */
+    node: (parent: number) => void;
+    /** A camera at the current view, on a new node under a parent. */
+    camera?: (parent: number) => void;
+    /** A volume on a new node under a parent, its first shape of a kind, then placed. */
+    volume?: (parent: number, shape: ShapeType) => void;
+    /** A shape added to a volume. */
+    shape: (volume: number, shape: ShapeType) => void;
+    /** Splats from files, on new nodes under a parent or on a node. */
+    splat?: (place: Placement) => void;
+    /** A camera at the current view, on a node. */
+    cameraOn?: (node: number) => void;
+    /** A volume on a node, its first shape of a kind. */
+    volumeOn?: (node: number, shape: ShapeType) => void;
+};
+
+// a row for each kind of shape
+const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
+    VOLUME_SHAPES.map((s) => ({ text: s.label, icon: s.icon, onSelect: () => onSelect(s.value) }));
+
+/**
+ * The menu of new nodes: a node, a camera, a volume, a shape for the volume in hand, splats from
+ * files. Each goes under `parent`.
+ *
+ * @param doc - The document.
+ * @param adders - What adding does.
+ * @param parent - Where new nodes go: a node, or -1 for the top level.
+ * @param volume - The volume a new shape joins (the one selected or around the selection), or null.
+ * @returns The rows.
+ */
+const newItems = (
+    doc: ExperienceSettingsV3,
+    adders: Adders,
+    parent: number,
+    volume: number | null
+): (MenuItem | null)[] => {
+    const { camera, volume: addVolume, shape, splat } = adders;
+    const full = volume !== null && (doc.elements?.volume?.[volume]?.shapes.length ?? 0) >= MAX_VOLUME_SHAPES;
+    return [
+        {
+            text: 'Node',
+            icon: 'group',
+            title: 'An empty node, to group and move what goes under it',
+            onSelect: () => adders.node(parent)
+        },
+        {
+            text: 'Camera',
+            icon: 'camera-panel',
+            title: camera
+                ? 'A camera at the current view, on a node of its own'
+                : 'Cameras can be added once the scene has loaded',
+            disabled: !camera,
+            onSelect: () => camera?.(parent)
+        },
+        {
+            text: 'Volume',
+            icon: 'volume',
+            disabled: !addVolume,
+            items: shapeRows((kind) => addVolume?.(parent, kind))
+        },
+        {
+            text: 'Shape',
+            icon: 'node-box',
+            disabled: volume === null || full,
+            items: shapeRows((kind) => volume !== null && shape(volume, kind))
+        },
+        null,
+        {
+            text: 'Splat from file…',
+            icon: 'import',
+            title: splat
+                ? 'A PLY as a source, other formats copied into the project, each on a node of its own'
+                : 'A project opened from a folder can add splats',
+            disabled: !splat,
+            onSelect: () => splat?.({ parent })
+        }
+    ];
+};
+
+/**
+ * The menu of components to add to a node: a camera at the current view, a volume (unless it has
+ * one, or places a volume's shape), splats from files.
+ *
+ * @param doc - The document.
+ * @param adders - What adding does.
+ * @param node - The node.
+ * @returns The rows.
+ */
+const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number): (MenuItem | null)[] => {
+    const { cameraOn, volumeOn, splat } = adders;
+    const hasCamera = !!doc.elements?.camera?.some((c) => c.node === node);
+    const hasVolume = !!doc.elements?.volume?.some((v) => v.node === node) || !!shapeOn(doc, node);
+    return [
+        {
+            text: 'Camera from view',
+            icon: 'camera-panel',
+            disabled: !cameraOn || hasCamera,
+            onSelect: () => cameraOn?.(node)
+        },
+        {
+            text: 'Volume',
+            icon: 'volume',
+            disabled: !volumeOn || hasVolume,
+            items: shapeRows((kind) => volumeOn?.(node, kind))
+        },
+        {
+            text: 'Splat from file…',
+            icon: 'import',
+            disabled: !splat,
+            onSelect: () => splat?.({ node })
+        }
+    ];
+};
+
+export type { Adders };
+export { componentItems, newItems };

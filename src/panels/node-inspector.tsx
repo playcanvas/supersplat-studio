@@ -8,6 +8,7 @@ import {
     ActionRow,
     Button,
     KeyButton,
+    MenuButton,
     NumericInput,
     PanelSection,
     PropertyRow,
@@ -15,6 +16,7 @@ import {
     useTimeValue,
     VectorRow
 } from '../ui-kit';
+import type { MenuItem } from '../ui-kit';
 
 import { keyMenu } from './value-events';
 
@@ -27,33 +29,21 @@ type NodeInspectorProps = {
     edit: Edit;
     /** Keying while the timeline previews an animation: its transform is the animation's then. */
     keying: Keying;
-    onAddChild: () => void;
-    onAddCamera: () => void;
-    onDelete: () => void;
-    canAddCamera: boolean;
-    /** What the node carries, each component's sections, between its transform and Add. */
+    /** The menu of components to add to it. */
+    componentItems: (MenuItem | null)[];
+    /** What the node carries, each component's sections, after its transform. */
     children?: ReactNode;
 };
 
 const LABELS: Record<keyof NodeTransform, string> = { position: 'position', rotation: 'rotation', scale: 'scale' };
 
 /**
- * One node: its name and local transform, what it carries, and what can be added under it. Its
- * parent is set in the tree. While the timeline previews an animation, each transform value has a key diamond, and a
+ * One node: its name (with + Component in its header) and local transform, then what it carries.
+ * Its parent is set in the tree, where nodes are added and deleted. While the timeline previews an animation, each transform value has a key diamond, and a
  * transform the animation moves shows (and edits) the animation's at the playhead: keyed with
  * auto-key on, otherwise changed until it's keyed or reverted.
  */
-const NodeInspector = ({
-    doc,
-    index,
-    edit,
-    keying,
-    onAddChild,
-    onAddCamera,
-    onDelete,
-    canAddCamera,
-    children
-}: NodeInspectorProps) => {
+const NodeInspector = ({ doc, index, edit, keying, componentItems, children }: NodeInspectorProps) => {
     const now = useTimeValue(keying.time);
     const node = doc.nodes[index];
     if (!node) return null;
@@ -100,7 +90,23 @@ const NodeInspector = ({
 
     return (
         <>
-            <PanelSection title={node.name ?? `Node ${index}`} icon="group">
+            <PanelSection
+                title={node.name ?? `Node ${index}`}
+                icon="group"
+                actions={
+                    // its clicks aren't the header's, which fold the section (the header ignores keys aimed at it)
+                    // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
+                    <span className="add-component" onClick={(e) => e.stopPropagation()}>
+                        <MenuButton
+                            label="Component"
+                            look="small"
+                            icon="plus"
+                            title="Add a component to this node"
+                            items={componentItems}
+                        />
+                    </span>
+                }
+            >
                 <TextRow
                     label="Name"
                     value={node.name ?? ''}
@@ -148,27 +154,6 @@ const NodeInspector = ({
             </PanelSection>
 
             {children}
-
-            <PanelSection title="Add" icon="plus">
-                <ActionRow>
-                    <Button icon="group" onClick={onAddChild}>
-                        Child node
-                    </Button>
-                    <Button
-                        icon="camera-panel"
-                        disabled={!canAddCamera}
-                        title="A camera on this node, at the current view"
-                        onClick={onAddCamera}
-                    >
-                        Camera from view
-                    </Button>
-                </ActionRow>
-                <ActionRow>
-                    <Button icon="delete" variant="destructive" onClick={onDelete}>
-                        Delete node
-                    </Button>
-                </ActionRow>
-            </PanelSection>
         </>
     );
 };

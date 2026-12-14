@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import '@playcanvas/supersplat-viewer/viewer.css';
 
 import { Editor } from './editor/editor';
-import type { EditorTarget, Tool, ViewportEdit } from './editor/editor';
+import type { EditorTarget, PlaceTarget, Tool, ViewportEdit } from './editor/editor';
 import type { ProjectSource } from './scene/project';
 
 type ViewerViewProps = {
@@ -22,8 +22,8 @@ type ViewerViewProps = {
     tool: Tool;
     onSelect: (target: EditorTarget | null) => void;
     onCommit: (edit: ViewportEdit) => void;
-    /** Place was armed on a volume, or ended (null). */
-    onPlacing?: (index: number | null) => void;
+    /** Place was armed on a volume or one of its shapes, or ended (null). */
+    onPlacing?: (placing: PlaceTarget | null) => void;
     /** Whether the volumes' outlines show. */
     showVolumes: boolean;
     onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
@@ -88,7 +88,7 @@ const ViewerView = ({
                 made = new Editor(created, {
                     select: (t) => callbacks.current.onSelect(t),
                     commit: (e) => callbacks.current.onCommit(e),
-                    placing: (i) => callbacks.current.onPlacing?.(i)
+                    placing: (placing) => callbacks.current.onPlacing?.(placing)
                 });
                 live.current = made;
                 setViewer(created);

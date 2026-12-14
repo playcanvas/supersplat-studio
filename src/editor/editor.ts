@@ -69,24 +69,36 @@ type ViewportEdit =
     /** A volume placed: the volume, its shapes sized as dragged out, and where its node went, in its parent's space. */
     | { kind: 'volume'; index: number; volume: Volume; position: [number, number, number]; placed: true }
     /**
-     * A volume's shape sized by its handles: its new size, and where its node went, in its
-     * parent's space, when a box face moved it.
+     * A volume's shape sized by its handles, or placed: its new size, and where its node went, in
+     * its parent's space, when a box face or Place moved it.
      */
-    | { kind: 'shape'; volume: number; shape: number; size: VolumeSize; position?: [number, number, number] };
+    | {
+          kind: 'shape';
+          volume: number;
+          shape: number;
+          size: VolumeSize;
+          position?: [number, number, number];
+          placed?: true;
+      };
 
 type EditorCallbacks = {
     /** A click in the viewport chose this, or nothing. */
     select: (target: EditorTarget | null) => void;
     commit: (edit: ViewportEdit) => void;
-    /** Place was armed on a volume, or ended (null). */
-    placing?: (index: number | null) => void;
+    /** Place was armed on a volume or one of its shapes, or ended (null). */
+    placing?: (placing: PlaceTarget | null) => void;
 };
+
+/** What Place puts down: a volume (its node, every shape sized together), or one of its shapes. */
+type PlaceTarget = { volume: number; shape: number | null };
 
 type ShapeGizmo = BoxGizmo | SphereGizmo | CapsuleGizmo | CylinderGizmo | ConeGizmo;
 
 // A placement under way: the volume, its size as dragged out, and the drag
 type Placing = {
     index: number;
+    /** The shape placed, or null for the whole volume. */
+    shape: number | null;
     volume: Volume;
     drag: {
         id: number;
@@ -363,7 +375,10 @@ class Editor {
     setDocument(doc: ExperienceSettingsV3) {
         if (doc === this.doc || this.dragging) return;
         this.doc = doc;
-        if (this.placing && !doc.elements?.volume?.[this.placing.index]) this.endPlace(false);
+        const placed = this.placing && doc.elements?.volume?.[this.placing.index];
+        if (this.placing && (!placed || (this.placing.shape !== null && !placed.shapes[this.placing.shape]))) {
+            this.endPlace(false);
+        }
         this.syncProxies();
         this.attachGizmo();
         this.buildLines();
@@ -375,10 +390,8 @@ class Editor {
         const same = selection?.kind === this.selection?.kind && selection?.index === this.selection?.index;
         if (same) return;
         this.selection = selection;
-        // placing ends when its volume isn't the selection any more
-        if (this.placing && !(selection?.kind === 'volume' && selection.index === this.placing.index)) {
-            this.endPlace(true);
-        }
+        // placing ends when what it places isn't the selection any more: the volume, or the shape's node
+        if (this.placing && !this.placedSelected(selection)) this.endPlace(true);
         this.attachGizmo();
         this.buildLines();
     }
@@ -417,24 +430,66 @@ class Editor {
         return this.placing?.index ?? null;
     }
 
+    /** The shape Place is armed on, or null (for none, or the whole volume). */
+    get placingShape() {
+        return this.placing?.shape ?? null;
+    }
+
+    // Whether a selection is what Place puts down: its volume, or its shape's node
+    private placedSelected(selection: EditorTarget | null) {
+        const placing = this.placing;
+        if (!placing || !selection) return false;
+        if (placing.shape === null) return selection.kind === 'volume' && selection.index === placing.index;
+        const node = this.doc?.elements?.volume?.[placing.index]?.shapes[placing.shape]?.node;
+        return selection.kind === 'node' && selection.index === node;
+    }
+
+    // The node Place moves: the volume's, or the shape's
+    private placedNode() {
+        const placing = this.placing;
+        const volume = this.doc?.elements?.volume?.[placing?.index ?? -1];
+        if (!placing || !volume) return undefined;
+        return placing.shape === null ? volume.node : volume.shapes[placing.shape]?.node;
+    }
+
     /**
-     * Arms Place on a volume: a click in the view puts its centre on the splats under the pointer
-     * (or, over none, as far away as the view's focus), and dragging out from there sizes it,
-     * keeping its proportions; letting go commits it. Escape, or null, leaves it as it was.
+     * Where the view looks, for something added there: its focus in a node's space (world space
+     * for -1), and a size for how far away it is, in that space.
+     *
+     * @param node - The node, or -1.
+     * @returns The point and the size.
+     */
+    focusIn(node: number) {
+        const point = this.camera.target.clone();
+        let scale = 1;
+        if (node >= 0) {
+            const world = this.scene.nodeEntity(node).getWorldTransform();
+            scale = world.getScale(worldScale).x || 1;
+            new Mat4().copy(world).invert().transformPoint(point, point);
+        }
+        return { position: array(point), radius: Math.max((this.camera.distance * 0.15) / scale, 0.01) };
+    }
+
+    /**
+     * Arms Place on a volume, or one of its shapes: a click in the view puts its centre (its node)
+     * on the splats under the pointer (or, over none, as far away as the view's focus), and
+     * dragging out from there sizes it, keeping its proportions (a volume's shapes all together);
+     * letting go commits it. Escape, or null, leaves it as it was.
      *
      * @param index - The volume, or null to disarm.
+     * @param shape - One of its shapes, to place only that; the whole volume when omitted.
      */
-    place(index: number | null) {
+    place(index: number | null, shape: number | null = null) {
         this.endPlace(true);
         const volume = index === null ? undefined : this.doc?.elements?.volume?.[index];
-        if (index === null || !volume || !this.editing) return;
-        this.placing = { index, volume, drag: null };
+        if (index === null || !volume || (shape !== null && !volume.shapes[shape]) || !this.editing) return;
+        this.placing = { index, shape, volume, drag: null };
         window.addEventListener('pointerdown', this.onPlaceDown, true);
         window.addEventListener('pointermove', this.onPlaceMove, true);
         window.addEventListener('pointerup', this.onPlaceUp, true);
         window.addEventListener('keydown', this.onPlaceKey, true);
         this.canvas.style.cursor = 'crosshair';
-        this.callbacks.placing?.(index);
+        this.callbacks.placing?.({ volume: index, shape });
         // the shape shows its gizmo while it's placed
         this.syncShape();
     }
@@ -867,25 +922,29 @@ class Editor {
         this.endPlace(true);
     };
 
-    // The volume's node at the centre, and its size from how far the pointer has been dragged
-    // out, at the centre's depth
+    // The placed node at the centre, and the size from how far the pointer has been dragged out,
+    // at the centre's depth
     private applyPlace() {
         const placing = this.placing;
         const volume = this.doc?.elements?.volume?.[placing?.index ?? -1];
+        const node = this.placedNode();
         const drag = placing?.drag;
-        if (!placing || !volume || !drag?.centre) return;
-        const entity = this.scene.nodeEntity(volume.node);
+        if (!placing || !volume || node === undefined || !drag?.centre) return;
+        const entity = this.scene.nodeEntity(node);
         entity.setPosition(drag.centre);
         placing.volume = volume;
         if (drag.moved) {
             const cursor = this.scene.camera.camera!.screenToWorld(drag.last.x, drag.last.y, drag.depth, new Vec3());
             const radius = cursor.distance(drag.centre) / (entity.getWorldTransform().getScale(worldScale).x || 1);
-            // the shapes grow together, the first setting the scale
-            const reference = volumeRadius(volume.shapes[0]);
+            // a volume's shapes grow together, the first setting the scale; a shape alone
+            const sized = placing.shape ?? 0;
+            const reference = volumeRadius(volume.shapes[sized]);
             if (radius > 0 && reference > 0) {
                 placing.volume = {
                     ...volume,
-                    shapes: volume.shapes.map((shape) => scaleVolume(shape, radius / reference))
+                    shapes: volume.shapes.map((shape, j) =>
+                        placing.shape === null || j === sized ? scaleVolume(shape, radius / reference) : shape
+                    )
                 };
             }
         }
@@ -896,10 +955,28 @@ class Editor {
     // The placement, as one edit
     private finishPlace() {
         const placing = this.placing;
-        const volume = this.doc?.elements?.volume?.[placing?.index ?? -1];
-        if (!placing || !volume) return;
-        const position = array(this.scene.nodeEntity(volume.node).getLocalPosition());
-        this.callbacks.commit({ kind: 'volume', index: placing.index, volume: placing.volume, position, placed: true });
+        const node = this.placedNode();
+        if (!placing || node === undefined) return;
+        const position = array(this.scene.nodeEntity(node).getLocalPosition());
+        if (placing.shape === null) {
+            this.callbacks.commit({
+                kind: 'volume',
+                index: placing.index,
+                volume: placing.volume,
+                position,
+                placed: true
+            });
+        } else {
+            const { node: _, ...size } = placing.volume.shapes[placing.shape];
+            this.callbacks.commit({
+                kind: 'shape',
+                volume: placing.index,
+                shape: placing.shape,
+                size,
+                position,
+                placed: true
+            });
+        }
         this.endPlace(false);
     }
 
@@ -907,13 +984,13 @@ class Editor {
     private endPlace(revert: boolean) {
         const placing = this.placing;
         if (!placing) return;
+        const node = this.placedNode();
         this.placing = null;
         window.removeEventListener('pointerdown', this.onPlaceDown, true);
         window.removeEventListener('pointermove', this.onPlaceMove, true);
         window.removeEventListener('pointerup', this.onPlaceUp, true);
         window.removeEventListener('keydown', this.onPlaceKey, true);
         this.canvas.style.cursor = '';
-        const node = this.doc?.elements?.volume?.[placing.index]?.node;
         if (revert && node !== undefined && placing.drag?.centre) {
             const { position = [0, 0, 0] } = this.previewNodes?.get(node) ?? this.doc?.nodes[node]?.transform ?? {};
             this.scene.nodeEntity(node).setLocalPosition(position[0], position[1], position[2]);
@@ -1166,5 +1243,5 @@ class Editor {
     }
 }
 
-export type { EditorTarget, Tool, ViewportEdit };
+export type { EditorTarget, PlaceTarget, Tool, ViewportEdit };
 export { Editor };

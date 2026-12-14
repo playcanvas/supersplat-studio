@@ -1011,7 +1011,8 @@
         user-select: none;
     }
 
-    .kit-menu-row[data-highlighted] {
+    .kit-menu-row[data-highlighted],
+    .kit-menu-row[data-state='open'] {
         background: var(--kit-bg-darkest);
         color: var(--kit-text-primary);
     }
@@ -1039,6 +1040,13 @@
     }
 
     .kit-menu-row-postscript {
+        margin-left: 16px;
+        color: var(--kit-text-dark);
+    }
+
+    /* a row opening a submenu: an arrow pointing to it */
+    .kit-menu-row-submenu {
+        display: flex;
         margin-left: 16px;
         color: var(--kit-text-dark);
     }

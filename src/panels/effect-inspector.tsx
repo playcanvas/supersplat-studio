@@ -1,9 +1,10 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ReactNode } from 'react';
 
 import type { Path } from '../scene/edit';
 import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
-import { ActionRow, Button, PanelSection, SelectRow, TextRow, ToggleRow } from '../ui-kit';
+import { PanelSection, SelectRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { ValueToggleRow } from './value-events';
 
@@ -14,9 +15,8 @@ type EffectInspectorProps = {
     /** The effect's index in `elements.effect`. */
     index: number;
     edit: Edit;
-    /** Selects the volume it acts in. */
-    onSelectVolume: (volume: number) => void;
-    onDelete: () => void;
+    /** Buttons in its header, such as delete. */
+    actions?: ReactNode;
 };
 
 /**
@@ -24,7 +24,7 @@ type EffectInspectorProps = {
  * and whether it acts outside the volume instead; and the splats it acts on, all of them unless
  * limited. Its place is its volume's, moved in the viewport.
  */
-const EffectInspector = ({ doc, index, edit, onSelectVolume, onDelete }: EffectInspectorProps) => {
+const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) => {
     const effect = doc.elements?.effect?.[index];
     if (!effect) return null;
     const ep = (...keys: (string | number)[]) => ['elements', 'effect', index, ...keys];
@@ -39,7 +39,7 @@ const EffectInspector = ({ doc, index, edit, onSelectVolume, onDelete }: EffectI
 
     return (
         <>
-            <PanelSection title={effect.name ?? placeholder} icon={type?.icon ?? 'effect'}>
+            <PanelSection title={effect.name ?? placeholder} icon={type?.icon ?? 'effect'} actions={actions}>
                 <TextRow
                     label="Name"
                     value={effect.name ?? ''}
@@ -60,14 +60,6 @@ const EffectInspector = ({ doc, index, edit, onSelectVolume, onDelete }: EffectI
                     options={volumes}
                     onChange={(v) => edit(ep('volume'), Number(v))}
                 />
-                <ActionRow>
-                    <Button icon="volume" onClick={() => onSelectVolume(effect.volume)}>
-                        Select volume
-                    </Button>
-                    <Button icon="delete" variant="destructive" onClick={onDelete}>
-                        Delete
-                    </Button>
-                </ActionRow>
             </PanelSection>
 
             <PanelSection title="Effect" icon="effect">

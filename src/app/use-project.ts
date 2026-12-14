@@ -7,7 +7,7 @@ import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import { entryBytes, removeEntry, writeText } from '../scene/folder';
 import { addSplat } from '../scene/ops';
-import type { Scene } from '../scene/ops';
+import type { Placement, Scene } from '../scene/ops';
 import {
     checkSource,
     defaultCompression,
@@ -182,12 +182,12 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     const unbuilt = usedSources.filter((r) => !isBuilt(r));
 
     // Splats joining the scene as it is by then, as one step
-    const addAssets = (assets: GsplatAsset[]) => {
+    const addAssets = (assets: GsplatAsset[], place?: Placement) => {
         let next = sceneRef.current;
         let id: string | null = null;
         for (const asset of assets) {
             if (!next) break;
-            const added = addSplat(next, asset);
+            const added = addSplat(next, asset, place);
             next = added.scene;
             id = added.id;
         }
@@ -204,7 +204,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
 
     // Splat files in a format the viewer reads as it is: each copied into build/ under a free name.
     // Files Studio can't add are named in a message
-    const copySplats = async (files: (FileSystemFileHandle | File)[]) => {
+    const copySplats = async (files: (FileSystemFileHandle | File)[], place?: Placement) => {
         const source = opened?.source;
         if (!source) return;
         const skipped: string[] = [];
@@ -223,7 +223,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         } catch (err) {
             fail(err);
         }
-        addAssets(assets);
+        addAssets(assets, place);
         if (skipped.length) say(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz, .lcc2 and .gsaf files`);
     };
 
@@ -244,8 +244,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
 
     // Files coming into the project: a PLY is a source, kept where it is, shown by a proxy made now
     // and built later; a file in a format the viewer reads as it is is copied into build/. Each
-    // joins on a node of its own, in one undo step
-    const addFiles = async (files: { file: File; handle: FileSystemFileHandle | null }[]) => {
+    // joins on a node of its own (under a parent), or on a node, in one undo step
+    const addFiles = async (files: { file: File; handle: FileSystemFileHandle | null }[], place?: Placement) => {
         const source = opened?.source;
         if (!source || !studioRef.current) return;
         const plys = files.filter(({ file }) => file.name.toLowerCase().endsWith('.ply'));
@@ -279,22 +279,27 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         } catch (err) {
             fail(err);
         }
-        addAssets(assets);
-        if (others.length) await copySplats(others.map((f) => f.handle ?? f.file));
+        addAssets(assets, place);
+        if (others.length)
+            await copySplats(
+                others.map((f) => f.handle ?? f.file),
+                place
+            );
         if (refused.length) {
             say(
-                `Studio can't keep track of ${refused.join(', ')}: add it with + Splat, or drag it from Finder or Explorer`
+                `Studio can't keep track of ${refused.join(', ')}: add it with + › Splat from file, or drag it from Finder or Explorer`
             );
         }
     };
 
     // Splat files picked, added as addFiles does
-    const pickAndAdd = async () => {
+    const pickAndAdd = async (place?: Placement) => {
         try {
             const handles = await pickSplats();
             if (!handles.length) return;
             await addFiles(
-                await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })))
+                await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle }))),
+                place
             );
         } catch (err) {
             fail(err);
