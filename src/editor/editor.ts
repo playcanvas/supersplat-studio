@@ -11,6 +11,7 @@ import {
     getViewPose,
     pick,
     previewAnimation,
+    setViewThrough,
     sampleTrack,
     setEditView
 } from '@playcanvas/supersplat-viewer/authoring';
@@ -547,6 +548,33 @@ class Editor {
         const { position, lookAt, fov } = pose ?? own;
         const space = this.poseNode(index);
         this.camera.look(this.scene.toWorld(space, position), this.scene.toWorld(space, lookAt), fov);
+        this.setThrough(index);
+    }
+
+    /** Stops looking through a camera, wherever the view is: its look and fade no longer show. */
+    stopLookingThrough() {
+        this.setThrough(null);
+    }
+
+    // The camera the view is looking through, whose look and fade the viewer shows, until the view
+    // leaves its eye or turns away, or it's stopped
+    private through: number | null = null;
+
+    private setThrough(index: number | null) {
+        if (index === this.through || this.destroyed) return;
+        this.through = index;
+        setViewThrough(this.viewer, index);
+    }
+
+    // Whether the view is at a camera's eye, looking its way
+    private atEye(index: number) {
+        const pose = this.preview?.get(index) ?? (this.doc && cameraPose(this.doc, index));
+        if (!pose) return false;
+        const space = this.poseNode(index);
+        const eye = this.scene.toWorld(space, pose.position);
+        const ahead = this.scene.toWorld(space, pose.lookAt).sub(eye).normalize();
+        const view = this.camera.target.clone().sub(this.camera.position).normalize();
+        return eye.distance(this.camera.position) < this.camera.sceneRadius * 1e-4 && ahead.dot(view) > 0.9999;
     }
 
     /**
@@ -1020,6 +1048,7 @@ class Editor {
     private placeView() {
         const { camera } = this;
         setEditView(this.viewer, array(camera.position, 6), array(camera.target, 6), camera.fov, this.reach);
+        if (this.through !== null && !this.atEye(this.through)) this.setThrough(null);
     }
 
     // The first view, once the splat's bounds are known: through the start camera, else framing

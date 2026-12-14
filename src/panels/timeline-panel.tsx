@@ -211,6 +211,7 @@ const TimelinePanel = ({
             const pose = camera !== null ? poses.get(camera) : undefined;
             // a camera the animation doesn't move is looked through at its own pose
             if (through && camera !== null) editor.lookThrough(camera, pose);
+            else editor.stopLookingThrough();
         };
         apply(time.get(), pending);
         const off = time.subscribe((t) => apply(t, null));

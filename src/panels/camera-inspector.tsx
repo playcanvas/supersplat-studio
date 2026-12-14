@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import type { Keying } from '../app/use-keying';
 import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
+import { lookName } from '../scene/looks';
 import {
     ActionRow,
     Button,
@@ -59,8 +60,8 @@ type CameraInspectorProps = {
 };
 
 /**
- * One camera: its fov and focus distance (its node, above, places it; the pose can be taken from
- * the view), whether it is the start camera, and its constraints. While the timeline previews an
+ * One camera: its fov, focus distance and look (its node, above, places it; the pose can be taken
+ * from the view), whether it is the start camera, and its constraints. While the timeline previews an
  * animation, the fov has a key diamond keying the pose (its node's place and its fov), and a pose
  * the animation moves shows (and edits) the animation's pose at the playhead: keyed with auto-key
  * on, otherwise changed until it's keyed or reverted. Its fade (which events can change) is its
@@ -159,6 +160,15 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                         onChange={(v) => edit(cp('focus'), v)}
                     />
                 </PropertyRow>
+                {doc.looks.length > 1 && (
+                    <SelectRow
+                        label="Look"
+                        title="Its tone mapping and post effects, which the scene's Look tab edits"
+                        value={String(camera.look ?? 0)}
+                        options={doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) }))}
+                        onChange={(v) => edit(cp('look'), Number(v) || undefined)}
+                    />
+                )}
                 <ValueSliderRow
                     target={{ camera: index }}
                     name="fade"

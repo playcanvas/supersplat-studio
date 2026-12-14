@@ -1,13 +1,14 @@
-import type { ExperienceSettingsV3, Rendering } from '@playcanvas/supersplat-viewer/settings';
+import type { Look } from '@playcanvas/supersplat-viewer/settings';
+import { useState } from 'react';
 
 import type { Path } from '../scene/edit';
-import { ColorRow, PanelSection, SelectRow, SliderRow, ToggleRow } from '../ui-kit';
-
-import { ValueSliderRow } from './value-events';
+import { deleteLook, duplicateLook, lookCameras, lookName } from '../scene/looks';
+import type { Scene } from '../scene/ops';
+import { ColorRow, PanelHeaderButton, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
-const TONEMAPPING: { value: Rendering['tonemapping']; label: string }[] = [
+const TONEMAPPING: { value: Look['tonemapping']; label: string }[] = [
     { value: 'linear', label: 'Linear' },
     { value: 'filmic', label: 'Filmic' },
     { value: 'hejl', label: 'Hejl' },
@@ -16,55 +17,86 @@ const TONEMAPPING: { value: Rendering['tonemapping']; label: string }[] = [
     { value: 'neutral', label: 'Neutral' }
 ];
 
-// A starting fog: light grey, nearly opaque 40 units away. Tools write explicit values
-const DEFAULT_FOG = { color: [0.8, 0.85, 0.9], distance: 40 };
+type LookPanelProps = {
+    scene: Scene;
+    edit: Edit;
+    /** A structural edit, or the reason it was refused. */
+    apply: (result: Scene | string) => void;
+};
 
-const LookPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => {
-    const { rendering } = doc;
-    const fx = rendering.postEffects;
-    const p = (...keys: (string | number)[]) => ['rendering', ...keys];
+/**
+ * The scene's looks, one shown at a time: its name, tone mapping and post effects, and which
+ * cameras take it. A look is copied to make another, and removed unless it is the only one.
+ */
+const LookPanel = ({ scene, edit, apply }: LookPanelProps) => {
+    const { doc } = scene;
+    // the start camera's look first, as the view shows it
+    const [chosen, setChosen] = useState(() => doc.elements?.camera?.[doc.start?.camera ?? 0]?.look ?? 0);
+    const index = Math.min(chosen, doc.looks.length - 1);
+    const look = doc.looks[index];
+    const fx = look.postEffects;
+    const p = (...keys: (string | number)[]) => ['looks', index, ...keys];
     const fxp = (...keys: (string | number)[]) => p('postEffects', ...keys);
+    const several = doc.looks.length > 1;
+    const cameras = lookCameras(doc, index).map((i) => doc.elements!.camera![i].name ?? `Camera ${i}`);
 
     return (
         <>
-            <PanelSection title="Rendering" icon="rendering">
+            <PanelSection
+                title="Look"
+                icon="colors"
+                actions={
+                    <>
+                        <PanelHeaderButton
+                            icon="copy"
+                            label="Duplicate look"
+                            title="A copy of this look, for a camera to take"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                const added = duplicateLook(scene, index);
+                                apply(added.scene);
+                                setChosen(added.index);
+                            }}
+                        />
+                        {several && (
+                            <PanelHeaderButton
+                                icon="delete"
+                                label="Delete look"
+                                title="Its cameras take the first look"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    apply(deleteLook(scene, index));
+                                    setChosen(Math.max(0, index - 1));
+                                }}
+                            />
+                        )}
+                    </>
+                }
+            >
+                {several && (
+                    <SelectRow
+                        label="Look"
+                        value={String(index)}
+                        options={doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) }))}
+                        onChange={(v) => setChosen(Number(v))}
+                    />
+                )}
+                <TextRow
+                    label="Name"
+                    value={look.name ?? ''}
+                    placeholder={`Look ${index}`}
+                    onChange={(v) => edit(p('name'), v || undefined)}
+                />
                 <SelectRow
-                    label="Tonemapping"
-                    value={rendering.tonemapping}
+                    label="Tone mapping"
+                    value={look.tonemapping}
                     options={TONEMAPPING}
                     onChange={(v) => edit(p('tonemapping'), v)}
                 />
-                <ToggleRow
-                    label="High precision"
-                    value={rendering.highPrecisionRendering}
-                    onChange={(v) => edit(p('highPrecisionRendering'), v)}
-                />
-            </PanelSection>
-
-            <PanelSection
-                title="Fog"
-                icon="fog"
-                enabled={!!rendering.fog}
-                onEnabledChange={(v) => edit(p('fog'), v ? DEFAULT_FOG : undefined)}
-            >
-                {rendering.fog && (
-                    <>
-                        <ColorRow
-                            label="Colour"
-                            value={rendering.fog.color}
-                            onChange={(v) => edit(p('fog', 'color'), v)}
-                        />
-                        <ValueSliderRow
-                            target={{ setting: 'rendering.fog' }}
-                            name="distance"
-                            label="Distance"
-                            value={rendering.fog.distance}
-                            min={1}
-                            max={200}
-                            step={0.5}
-                            onChange={(v) => edit(p('fog', 'distance'), Math.max(0.01, v))}
-                        />
-                    </>
+                {several && (
+                    <PropertyRow label="Cameras" title="The cameras that take this look">
+                        <span className="truncate text-kit-secondary">{cameras.join(', ') || 'None'}</span>
+                    </PropertyRow>
                 )}
             </PanelSection>
 

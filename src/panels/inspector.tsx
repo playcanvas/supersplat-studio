@@ -299,7 +299,7 @@ const InspectorBody = ({
         <>
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
-                {tab === 'look' && <LookPanel doc={doc} edit={edit} />}
+                {tab === 'look' && <LookPanel scene={scene} edit={edit} apply={apply} />}
                 {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
             </div>
         </>
