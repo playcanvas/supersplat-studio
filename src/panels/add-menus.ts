@@ -92,8 +92,8 @@ const newItems = (
 };
 
 /**
- * The menu of components to add to a node: a camera at the current view, a volume (unless it has
- * one, or places a volume's shape), splats from files.
+ * The menu of components to add to a node: a camera at the node's transform (unless it has one), a
+ * volume (unless it has one, or places a volume's shape), splats from files.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -106,7 +106,7 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
     const hasVolume = !!doc.elements?.volume?.some((v) => v.node === node) || !!shapeOn(doc, node);
     return [
         {
-            text: 'Camera from view',
+            text: 'Camera',
             icon: 'camera-panel',
             disabled: !cameraOn || hasCamera,
             onSelect: () => cameraOn?.(node)

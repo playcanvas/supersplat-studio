@@ -4,6 +4,7 @@ import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
+import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
 import {
     ActionRow,
@@ -16,8 +17,7 @@ import {
     SliderRow,
     TextRow,
     ToggleRow,
-    useTimeValue,
-    VectorRow
+    useTimeValue
 } from '../ui-kit';
 
 import { keyMenu, ValueSliderRow } from './value-events';
@@ -58,16 +58,13 @@ type CameraInspectorProps = {
     actions?: ReactNode;
 };
 
-type PoseName = 'position' | 'lookAt' | 'fov';
-
-const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'look at', fov: 'fov' };
-
 /**
- * One camera: its pose (which can be taken from the view), whether it is the start camera, and its
- * constraints. While the timeline previews an animation, each pose value has a key diamond, and a
- * pose the animation moves shows (and edits) the animation's pose at the playhead: keyed with
- * auto-key on, otherwise changed until it's keyed or reverted. Its fade (which events can change)
- * is its own, or the animation's at the playhead while previewing, keyed as it changes.
+ * One camera: its fov and focus distance (its node, above, places it; the pose can be taken from
+ * the view), whether it is the start camera, and its constraints. While the timeline previews an
+ * animation, the fov has a key diamond keying the pose (its node's place and its fov), and a pose
+ * the animation moves shows (and edits) the animation's pose at the playhead: keyed with auto-key
+ * on, otherwise changed until it's keyed or reverted. Its fade (which events can change) is its
+ * own, or the animation's at the playhead while previewing, keyed as it changes.
  */
 const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, actions }: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
@@ -75,37 +72,14 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
     if (!camera) return null;
     const loaded = !!viewer?.state.loaded;
     const shown = keying.shownPose(index, now);
-    const pose = shown ?? camera;
+    const pose = shown ?? cameraPose(doc, index)!;
     const changed = keying.pending?.kind === 'camera' && keying.pending.index === index;
-    // a pose value's edit: the animation's while it moves the camera, otherwise the camera's own
-    const setPose = (name: PoseName, value: unknown) => {
-        if (shown) keying.editPose(index, { ...pose, [name]: value });
-        else edit(cp(name), value);
+    // the fov's edit: the animation's while it moves the camera, otherwise the camera's own
+    const setFov = (fov: number) => {
+        if (shown) keying.editPose(index, { ...pose, fov });
+        else edit(cp('fov'), fov);
     };
-    const diamond = (name: PoseName) => {
-        if (!keying.animation) return undefined;
-        const state = keying.keyState({ kind: 'camera', index }, name, now);
-        return (
-            <KeyButton
-                state={state}
-                label={`Key ${POSE_LABELS[name]}`}
-                title={state === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the pose here'}
-                onClick={() =>
-                    state === 'keyed' ? keying.unkeyAt({ kind: 'camera', index }) : keying.keyCamera(index, pose)
-                }
-            />
-        );
-    };
-
-    // a pose value's right-click menu: key it, or remove its key, as its diamond does
-    const keyItems = (name: PoseName) =>
-        keying.animation
-            ? keyMenu(
-                  keying.keyState({ kind: 'camera', index }, name, now) === 'keyed',
-                  () => keying.keyCamera(index, pose),
-                  () => keying.unkeyAt({ kind: 'camera', index })
-              )
-            : undefined;
+    const fovState = keying.animation ? keying.keyState({ kind: 'camera', index }, 'fov', now) : 'none';
 
     const fade = keying.shownFade(index, now);
     const fadeState = keying.animation ? keying.keyState({ kind: 'camera', index }, 'fade', now) : 'none';
@@ -140,30 +114,51 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                     placeholder={`Camera ${index}`}
                     onChange={(v) => edit(cp('name'), v || undefined)}
                 />
-                <VectorRow
-                    label="Position"
-                    value={pose.position}
-                    adornment={diamond('position')}
-                    menu={keyItems('position')}
-                    onChange={(v) => setPose('position', v)}
-                />
-                <VectorRow
-                    label="Look at"
-                    value={pose.lookAt}
-                    adornment={diamond('lookAt')}
-                    menu={keyItems('lookAt')}
-                    onChange={(v) => setPose('lookAt', v)}
-                />
                 <SliderRow
                     label="FOV"
                     value={pose.fov}
                     min={10}
                     max={120}
                     step={1}
-                    adornment={diamond('fov')}
-                    menu={keyItems('fov')}
-                    onChange={(v) => setPose('fov', v)}
+                    adornment={
+                        keying.animation ? (
+                            <KeyButton
+                                state={fovState}
+                                label="Key pose"
+                                title={
+                                    fovState === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the pose here'
+                                }
+                                onClick={() =>
+                                    fovState === 'keyed'
+                                        ? keying.unkeyAt({ kind: 'camera', index })
+                                        : keying.keyCamera(index, pose)
+                                }
+                            />
+                        ) : undefined
+                    }
+                    menu={
+                        keying.animation
+                            ? keyMenu(
+                                  fovState === 'keyed',
+                                  () => keying.keyCamera(index, pose),
+                                  () => keying.unkeyAt({ kind: 'camera', index })
+                              )
+                            : undefined
+                    }
+                    onChange={setFov}
                 />
+                <PropertyRow
+                    label="Focus"
+                    title="How far ahead the point it orbits is, in its node's units: the frustum's dot"
+                >
+                    <NumericInput
+                        value={camera.focus}
+                        min={0.01}
+                        precision={2}
+                        step={0.1}
+                        onChange={(v) => edit(cp('focus'), v)}
+                    />
+                </PropertyRow>
                 <ValueSliderRow
                     target={{ camera: index }}
                     name="fade"
@@ -218,14 +213,15 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                     <Button
                         icon="crosshair"
                         disabled={!loaded}
-                        title="Set the position, look-at point and fov from the current view"
+                        title="Move the camera's node to the current view, and take its fov and focus point"
                         onClick={() => {
                             if (!viewer) return;
                             // one edit, so one undo step; the animation's pose while it moves the camera
-                            const view = getViewPose(viewer, camera.node);
+                            const space = poseSpace(doc, index);
+                            const view = getViewPose(viewer, space >= 0 ? space : undefined);
                             const next = { ...view, fov: Math.round(view.fov * 100) / 100 };
                             if (shown) keying.editPose(index, next);
-                            else edit(cp(), { ...camera, ...next });
+                            else onChange(withCameraPose(doc, index, next));
                         }}
                     >
                         Set from view

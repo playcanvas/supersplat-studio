@@ -2,12 +2,13 @@
 // format refers to nodes, elements and animations by index, so every edit that moves an index
 // rewrites the references to it, and Studio's id side table moves with the entries, so a selection
 // (and undo) follows an entry when its index changes. Deleting an element takes the tracks that
-// animate it; moving a camera carries its animated poses with it. Every function returns a new document and table and
+// animate it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
 import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 
+import { withCameraPose } from './camera-pose';
 import { EFFECT_TYPES } from './effect';
 import type { EffectType } from './effect';
 import { carryPoint, localTransform, worldMatrix } from './transform';
@@ -359,9 +360,9 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
 };
 
 /**
- * Moves an element to another node. A camera's pose (and the poses its tracks animate) and an
- * annotation's position and view stay where they are in the world; the rest have no position of
- * their own, so they go where the node puts them.
+ * Moves an element to another node. An annotation's position and view stay where they are in the
+ * world; the rest have no position of their own, so they go where the node puts them, a camera to
+ * the node's transform (and not onto a node that has a camera).
  *
  * @param scene - The document and its ids.
  * @param type - The element type.
@@ -378,11 +379,10 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
     const from = worldMatrix(doc, element.node, parentOf);
     const to = worldMatrix(doc, node, parentOf);
     const carry = (point: readonly number[]) => carryPoint(point, from, to);
+    // a camera is at its node's transform, so it takes the new node's place, and a node has one
+    if (type === 'camera' && doc.elements?.camera?.some((c) => c.node === node)) return { doc, ids };
     let moved: Record<string, unknown> = { ...element, node };
-    if (type === 'camera') {
-        const camera = element as unknown as CameraPose;
-        moved = { ...moved, position: carry(camera.position), lookAt: carry(camera.lookAt) };
-    } else if (type === 'annotation') {
+    if (type === 'annotation') {
         const annotation = element as unknown as { position: number[]; view?: CameraPose };
         moved = { ...moved, position: carry(annotation.position) };
         if (annotation.view) {
@@ -398,39 +398,21 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
         ...doc,
         elements: { ...doc.elements, [type]: list } as ExperienceSettingsV3['elements']
     };
-    if (type === 'camera' && doc.animations) {
-        // each key's position and look-at point, carried as the camera's own are
-        const carryAll = (points: number[]) => points.flatMap((_, i) => (i % 3 ? [] : carry(points.slice(i, i + 3))));
-        next.animations = doc.animations.map((animation) =>
-            animation.tracks.some((t) => 'camera' in t.target && t.target.camera === index)
-                ? {
-                      ...animation,
-                      tracks: animation.tracks.map((track) => {
-                          if (!('camera' in track.target) || track.target.camera !== index) return track;
-                          const values = { ...track.keyframes.values };
-                          if (values.position) values.position = carryAll(values.position);
-                          if (values.lookAt) values.lookAt = carryAll(values.lookAt);
-                          return { ...track, keyframes: { ...track.keyframes, values } };
-                      })
-                  }
-                : animation
-        );
-    }
     return { doc: next, ids };
 };
 
 /**
- * Adds a camera on a node at a pose in that node's space. A scene's first camera becomes its
- * start camera.
+ * Adds a camera on a node, at the node's transform. A scene's first camera becomes its start
+ * camera.
  *
  * @param scene - The document and its ids.
- * @param node - The node.
- * @param pose - Position, look-at point and fov.
+ * @param node - The node, which has no camera.
+ * @param lens - Its fov, and the distance ahead to its focus point.
  * @returns The scene and the new camera's id.
  */
-const addCamera = ({ doc, ids }: Scene, node: number, pose: CameraPose) => {
+const addCamera = ({ doc, ids }: Scene, node: number, lens: { fov: number; focus: number }) => {
     const cameras = doc.elements?.camera ?? [];
-    const camera = { name: `Camera ${cameras.length}`, node, ...pose };
+    const camera = { name: `Camera ${cameras.length}`, node, fov: lens.fov, focus: lens.focus };
     const id = newId();
     const next: ExperienceSettingsV3 = {
         ...doc,
@@ -498,25 +480,27 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset, place: Placement = { 
 };
 
 /**
- * Adds a camera on a new node of its own under a parent, named for it.
+ * Adds a camera on a new node of its own under a parent, named for it, the node at a pose.
  *
  * @param scene - The document and its ids.
  * @param parent - Its node's parent, or -1 for the top level.
- * @param pose - Its pose, in the parent's space (the new node's too, which doesn't move it).
+ * @param pose - Its pose, in the parent's space.
  * @returns The scene and the new camera's id.
  */
 const addCameraNode = (scene: Scene, parent: number, pose: CameraPose) => {
     const { doc, ids } = scene;
     const node = doc.nodes.length;
     const name = `Camera ${doc.elements?.camera?.length ?? 0}`;
-    return addCamera(
+    const added = addCamera(
         {
             doc: { ...doc, nodes: withChild([...doc.nodes, { name }], parent, node) },
             ids: { ...ids, nodes: [...ids.nodes, newId()] }
         },
         node,
-        pose
+        { fov: pose.fov, focus: 1 }
     );
+    const index = added.scene.doc.elements!.camera!.length - 1;
+    return { scene: { ...added.scene, doc: withCameraPose(added.scene.doc, index, pose) }, id: added.id };
 };
 
 const shapeLabel = (type: ShapeType) => VOLUME_SHAPES.find((s) => s.value === type)?.label ?? type;

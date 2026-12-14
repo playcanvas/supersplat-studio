@@ -25,6 +25,7 @@ import {
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
 import { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, trackLabel } from '../scene/animation';
+import { cameraPose, poseSpace } from '../scene/camera-pose';
 import {
     addSequenceClip,
     clipId,
@@ -153,7 +154,7 @@ const TimelinePanel = ({
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [through, setThrough] = useState(false);
     const [clipboard, setClipboard] = useState<KeyClip | null>(null);
-    const posed = animation ? posedCamera(animation) : null;
+    const posed = animation ? posedCamera(doc, animation) : null;
     // the camera looked through: the one the animation moves, or else the one selected
     const camera = posed ?? (keyTarget?.kind === 'camera' ? keyTarget.index : null);
     const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
@@ -237,7 +238,7 @@ const TimelinePanel = ({
             ? animation.tracks.findIndex((tr) => 'splat' in tr.target && tr.target.splat === incoming.splat && 'time' in tr.keyframes.values)
             : -1;
         let incomingRow: string | null = null;
-        for (const group of groupTracks(animation)) {
+        for (const group of groupTracks(animation, doc)) {
             rowTracks.set(group.key, group.tracks);
             const open = !closed.has(group.key) || group.tracks.includes(incomingTrack);
             rows.push({
@@ -372,10 +373,9 @@ const TimelinePanel = ({
     const keySelection = () => {
         const at = snap(time.get());
         if (through && camera !== null && editor) {
-            const node = doc.elements?.camera?.[camera]?.node ?? 0;
-            commit(keyPose(scene, index, camera, at, editor.viewPose(node), selected));
+            commit(keyPose(scene, index, camera, at, editor.viewPose(poseSpace(doc, camera)), selected));
         } else if (keyTarget?.kind === 'camera') {
-            const own = doc.elements?.camera?.[keyTarget.index];
+            const own = cameraPose(doc, keyTarget.index);
             const pose = keying.shownPose(keyTarget.index, time.get()) ?? own;
             if (pose) commit(keyPose(scene, index, keyTarget.index, at, pose, selected));
         } else if (keyTarget?.kind === 'node') {

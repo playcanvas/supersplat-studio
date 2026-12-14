@@ -17,6 +17,7 @@ import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dial
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { withCameraPose } from '../scene/camera-pose';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
 import {
@@ -560,11 +561,14 @@ const App = () => {
     useEffect(() => {
         const now = sceneRef.current;
         if (!awaitingStart || !loaded || !viewer || !editor || !viewer.sceneBounds || !now) return;
-        const node = now.doc.elements!.splat![0].node;
-        const added = addCamera(now, node, getViewPose(viewer, node)).scene;
+        // on a top-level node of its own, at the view
+        const added = addCameraNode(now, -1, getViewPose(viewer)).scene;
         const cameras = [...added.doc.elements!.camera!];
-        cameras[cameras.length - 1] = { ...cameras[cameras.length - 1], name: 'Start' };
-        amend({ ...added, doc: { ...added.doc, elements: { ...added.doc.elements, camera: cameras } } });
+        const start = cameras.length - 1;
+        cameras[start] = { ...cameras[start], name: 'Start' };
+        const nodes = added.doc.nodes.slice();
+        nodes[cameras[start].node] = { ...nodes[cameras[start].node], name: 'Start' };
+        amend({ ...added, doc: { ...added.doc, nodes, elements: { ...added.doc.elements, camera: cameras } } });
     }, [awaitingStart, loaded, viewer, editor, amend]);
 
     // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds and
@@ -709,9 +713,9 @@ const App = () => {
             } else if (change.previewed) {
                 // a camera shown at the animation's pose changes the animation
                 keyingRef.current.editPose(change.index, change.pose);
-            } else {
-                const camera = doc.elements?.camera?.[change.index];
-                if (camera) edit(['elements', 'camera', change.index], { ...camera, ...change.pose });
+            } else if (scene) {
+                // the camera's node moves and turns to the pose
+                store.apply({ ...scene, doc: withCameraPose(scene.doc, change.index, change.pose) });
             }
         },
         [doc, scene, edit, amend, store]
@@ -795,7 +799,10 @@ const App = () => {
         cameraOn:
             loaded && viewer
                 ? (node) => {
-                      const added = addCamera(scene, node, getViewPose(viewer, node));
+                      // at the node's transform, with the view's fov and the distance it looks
+                      const view = getViewPose(viewer);
+                      const focus = Math.hypot(...view.lookAt.map((v, i) => v - view.position[i])) || 1;
+                      const added = addCamera(scene, node, { fov: view.fov, focus });
                       apply(added.scene, { kind: 'element', type: 'camera', id: added.id });
                   }
                 : undefined,

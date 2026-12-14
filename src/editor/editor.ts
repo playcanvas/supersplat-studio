@@ -42,6 +42,7 @@ import {
 } from 'playcanvas';
 import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
+import { cameraPose, poseSpace } from '../scene/camera-pose';
 import { shapeOn, subtree } from '../scene/ops';
 import { scaleVolume, volumeRadius } from '../scene/volume';
 import type { ShapeType, VolumeSize } from '../scene/volume';
@@ -300,6 +301,8 @@ class Editor {
         this.startFrustum.setTheme({ base: COLORS.start });
         for (const gizmo of [this.frustums, this.startFrustum]) {
             gizmo.on('icon:select', (entity: Entity) => {
+                // looking through a camera, its icon is at the eye, under every click
+                if (entity.getPosition().distance(this.camera.position) < this.camera.sceneRadius * 1e-4) return;
                 this.widgetPress = { at: performance.now(), kind: 'icon' };
                 const index = this.proxies.indexOf(entity);
                 if (index >= 0) callbacks.select({ kind: 'camera', index });
@@ -502,7 +505,7 @@ class Editor {
      * goes with it.
      *
      * @param preview - The animation's index, the time on its clock, the poses of the cameras it
-     * moves (by camera index, in their node's space), the transforms of the nodes it moves (by
+     * moves (by camera index, in their node's parent's space), the transforms of the nodes it moves (by
      * node index, in their parent's space) and the camera the view looks through, whose fade the
      * frame shows (null for none); or null.
      */
@@ -535,23 +538,31 @@ class Editor {
      * Moves the view to look through a camera, at its own pose or another, as one previewed.
      *
      * @param index - The camera's index.
-     * @param pose - The pose to look through, in its node's space; the camera's own when not given.
+     * @param pose - The pose to look through, in its node's parent's space; the camera's own when
+     * not given.
      */
     lookThrough(index: number, pose?: CameraPose) {
-        const camera = this.doc?.elements?.camera?.[index];
-        if (!camera) return;
-        const { position, lookAt, fov } = pose ?? camera;
-        this.camera.look(this.scene.toWorld(camera.node, position), this.scene.toWorld(camera.node, lookAt), fov);
+        const own = this.doc && cameraPose(this.doc, index);
+        if (!own) return;
+        const { position, lookAt, fov } = pose ?? own;
+        const space = this.poseNode(index);
+        this.camera.look(this.scene.toWorld(space, position), this.scene.toWorld(space, lookAt), fov);
     }
 
     /**
-     * The view's pose, in a node's space, as a camera on that node would take it.
+     * The view's pose, in a node's space, as a camera on a child of that node would take it.
      *
-     * @param node - The node.
+     * @param node - The node, or -1 for world space.
      * @returns The pose.
      */
     viewPose(node: number): CameraPose {
-        return getViewPose(this.viewer, node);
+        return getViewPose(this.viewer, node >= 0 ? node : undefined);
+    }
+
+    // the node a camera's pose is in (its node's parent), undefined at the top level
+    private poseNode(index: number) {
+        const space = this.doc ? poseSpace(this.doc, index) : -1;
+        return space >= 0 ? space : undefined;
     }
 
     /**
@@ -1047,11 +1058,12 @@ class Editor {
         }
         for (const removed of this.proxies.splice(cameras.length)) removed.destroy();
         const horizontal = this.app.graphicsDevice.width > this.app.graphicsDevice.height;
-        cameras.forEach((camera, i) => {
+        cameras.forEach((_, i) => {
             const entity = this.proxies[i];
-            const pose = this.preview?.get(i) ?? camera;
-            const eye = this.scene.toWorld(camera.node, pose.position);
-            const at = this.scene.toWorld(camera.node, pose.lookAt);
+            const pose = this.preview?.get(i) ?? cameraPose(this.doc!, i)!;
+            const space = this.poseNode(i);
+            const eye = this.scene.toWorld(space, pose.position);
+            const at = this.scene.toWorld(space, pose.lookAt);
             entity.setPosition(eye);
             if (!eye.equalsApprox(at, 1e-6)) entity.lookAt(at);
             const component = entity.camera!;
@@ -1108,10 +1120,10 @@ class Editor {
         }
     }
 
-    // A camera proxy's pose, back in its node's space: the look-at point keeps its distance
+    // A camera proxy's pose, back in its node's parent's space: the look-at point keeps its distance
     private commitCamera(entity: Entity, handle: string) {
         const index = this.proxies.indexOf(entity);
-        const camera = this.doc?.elements?.camera?.[index];
+        const camera = this.doc && cameraPose(this.doc, index);
         if (!camera) return;
         if (handle !== 'pose' && handle !== 'fov') {
             // near and far are the widget's own, not the document's
@@ -1121,11 +1133,13 @@ class Editor {
         // a previewed camera moves from the pose it's shown at
         const shown = this.preview?.get(index);
         const from = shown ?? camera;
-        const toLocal = new Mat4().copy(this.scene.nodeEntity(camera.node).getWorldTransform()).invert();
+        const space = this.poseNode(index);
+        const toLocal =
+            space === undefined
+                ? new Mat4()
+                : new Mat4().copy(this.scene.nodeEntity(space).getWorldTransform()).invert();
         const eye = entity.getPosition().clone();
-        const distance = this.scene
-            .toWorld(camera.node, from.lookAt)
-            .distance(this.scene.toWorld(camera.node, from.position));
+        const distance = this.scene.toWorld(space, from.lookAt).distance(this.scene.toWorld(space, from.position));
         const at = entity.forward.clone().mulScalar(distance).add(eye);
         toLocal.transformPoint(eye, eye);
         toLocal.transformPoint(at, at);
@@ -1183,14 +1197,17 @@ class Editor {
             lines.push({ points: [new Vec3(0, 0, z0 - half), new Vec3(0, 0, z0 + half)], color: COLORS.axisZ });
         }
 
-        // each camera track's position over its duration, with its keys marked
+        // the position of each track moving a camera's node, over its duration, with its keys marked
         const radius = this.camera.sceneRadius;
         const selectedCamera = this.selection?.kind === 'camera' ? this.selection.index : -1;
+        const cameras = doc?.elements?.camera ?? [];
         for (const animation of doc?.animations ?? []) {
             for (const track of animation.tracks) {
-                if (!('camera' in track.target) || !track.keyframes.values.position) continue;
-                const cameraIndex = track.target.camera;
-                const node = doc?.elements?.camera?.[cameraIndex]?.node;
+                if (!('node' in track.target) || !track.keyframes.values.position) continue;
+                const moved = track.target.node;
+                const cameraIndex = cameras.findIndex((c) => c.node === moved);
+                if (cameraIndex < 0) continue;
+                const node = this.poseNode(cameraIndex);
                 const times = Array.from({ length: PATH_SAMPLES + 1 }, (_, i) => (track.duration * i) / PATH_SAMPLES);
                 const samples = sampleTrack(track, times).map((s) => this.scene.toWorld(node, s.position));
                 const path: Vec3[] = [];

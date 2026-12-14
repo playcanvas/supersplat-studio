@@ -10,6 +10,7 @@
 import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
 import type { Animation, CameraPose, Track, TrackTarget, Transform } from '@playcanvas/supersplat-viewer/settings';
 
+import { focusPoint, lookRotation } from './camera-pose';
 import { dropMap, makeAnimationIds, newId, rewrite } from './ops';
 import type { Scene } from './ops';
 import { toQuaternion } from './transform';
@@ -317,11 +318,11 @@ const removeCut = (scene: Scene, index: number, keep: string): Scene =>
 
 // --- keying ---
 
-/** The values a camera's pose is keyed as. */
-const POSE_NAMES = ['position', 'lookAt', 'fov'] as const;
+/** The values a node's transform is keyed as; a camera's node keys `lookAt` for `rotation`. */
+const TRANSFORM_NAMES = ['position', 'rotation', 'lookAt', 'scale'] as const;
 
-/** The values a node's transform is keyed as. */
-const TRANSFORM_NAMES = ['position', 'rotation', 'scale'] as const;
+/** The node values that move a camera. */
+const PLACE_NAMES = ['position', 'rotation', 'lookAt'];
 
 const sameTarget = (a: TrackTarget, b: TrackTarget) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -416,16 +417,30 @@ const unkeyValues = (scene: Scene, index: number, target: TrackTarget, names: re
     );
 };
 
+// How a camera's node turns in an animation: by the point it looks at, as Studio keys it, unless
+// a track already turns it by rotation keys
+const turnsBy = (animation: Animation, node: number) =>
+    targetTracks(animation, { node }, ['rotation']).length ? ('rotation' as const) : ('lookAt' as const);
+
+// The camera an animation already moves, other than the one on `node`, or undefined
+const otherMoved = (scene: Scene, index: number, node: number) => {
+    const animation = scene.doc.animations![index];
+    const cameras = scene.doc.elements?.camera ?? [];
+    return cameras.findIndex(
+        (c) => c.node !== node && targetTracks(animation, { node: c.node }, PLACE_NAMES).length > 0
+    );
+};
+
 /**
- * Keys a camera's pose at a time, as its tracks write it, or in a new track writing position,
- * look-at point and fov. Refused when the animation moves another camera, or the time is past a
- * track's end.
+ * Keys a camera's pose at a time: its node's position and the point it looks at (its focus point),
+ * and its fov, as their tracks write them, or in new tracks. Refused when the animation moves
+ * another camera, or the time is past a track's end.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
  * @param camera - The camera's index.
  * @param time - Seconds.
- * @param pose - The pose, in the camera's node space.
+ * @param pose - The pose, in its node's parent's space.
  * @param prefer - Keys to replace first, as the selection.
  * @returns The scene with the keys set selected, or why it can't be done.
  */
@@ -437,16 +452,22 @@ const keyPose = (
     pose: CameraPose,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
-    const animation = scene.doc.animations![index];
-    const other = animation.tracks.find(
-        (t) => 'camera' in t.target && t.target.camera !== camera && t.keyframes.values.position
-    );
-    if (other && 'camera' in other.target && !targetTracks(animation, { camera }, POSE_NAMES).length) {
-        const name = scene.doc.elements?.camera?.[other.target.camera]?.name ?? `Camera ${other.target.camera}`;
+    const cam = scene.doc.elements?.camera?.[camera];
+    if (!cam) return 'There is no such camera';
+    const other = otherMoved(scene, index, cam.node);
+    if (other >= 0) {
+        const name = scene.doc.elements?.camera?.[other]?.name ?? `Camera ${other}`;
         return `This animation already moves ${name}`;
     }
-    const values = { position: [...pose.position], lookAt: [...pose.lookAt], fov: [pose.fov] };
-    return keyValues(scene, index, { camera }, values, time, prefer);
+    const animation = scene.doc.animations![index];
+    const values: Record<string, number[]> = { position: [...pose.position] };
+    if (turnsBy(animation, cam.node) === 'lookAt') values.lookAt = [...pose.lookAt];
+    else values.rotation = toQuaternion(lookRotation(pose.position, pose.lookAt));
+    const placed = keyValues(scene, index, { node: cam.node }, values, time, prefer);
+    if (typeof placed === 'string') return placed;
+    const lens = keyValues(placed.scene, index, { camera }, { fov: [pose.fov] }, time, prefer);
+    if (typeof lens === 'string') return lens;
+    return { scene: lens.scene, selection: [...placed.selection, ...lens.selection] };
 };
 
 /**
@@ -469,11 +490,15 @@ const keyTransform = (
     transform: Required<Transform>,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
-    const values = {
-        position: [...transform.position],
-        rotation: toQuaternion(transform.rotation),
-        scale: [transform.scale]
-    };
+    const values: Record<string, number[]> = { position: [...transform.position], scale: [transform.scale] };
+    // a camera's node is keyed by the point it looks at, unless a track turns it by rotation
+    const camera = scene.doc.elements?.camera?.find((c) => c.node === node);
+    if (camera && turnsBy(scene.doc.animations![index], node) === 'lookAt') {
+        if (otherMoved(scene, index, node) >= 0) return 'This animation already moves another camera';
+        values.lookAt = focusPoint(transform, camera.focus);
+    } else {
+        values.rotation = toQuaternion(transform.rotation);
+    }
     return keyValues(scene, index, { node }, values, time, prefer);
 };
 
@@ -492,7 +517,8 @@ const keyFade = (scene: Scene, index: number, camera: number, time: number, fade
     keyValues(scene, index, { camera }, { fade: [fade] }, time, new Set(), 'linear');
 
 /**
- * Removes a camera's pose keys (or its fade keys), or a node's transform keys, at a time.
+ * Removes a camera's pose keys (its node's place and its fov) or its fade keys, or a node's
+ * transform keys, at a time.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -501,8 +527,13 @@ const keyFade = (scene: Scene, index: number, camera: number, time: number, fade
  * @param fade - Whether it's a camera's fade keys that go, not its pose keys.
  * @returns The scene.
  */
-const unkey = (scene: Scene, index: number, target: { camera: number } | { node: number }, time: number, fade = false) =>
-    unkeyValues(scene, index, target, fade ? ['fade'] : 'camera' in target ? POSE_NAMES : TRANSFORM_NAMES, time);
+const unkey = (scene: Scene, index: number, target: { camera: number } | { node: number }, time: number, fade = false) => {
+    if ('node' in target) return unkeyValues(scene, index, target, TRANSFORM_NAMES, time);
+    if (fade) return unkeyValues(scene, index, target, ['fade'], time);
+    const node = scene.doc.elements?.camera?.[target.camera]?.node;
+    const lens = unkeyValues(scene, index, target, ['fov'], time);
+    return node === undefined ? lens : unkeyValues(lens, index, { node }, PLACE_NAMES, time);
+};
 
 // --- animations ---
 

@@ -123,13 +123,18 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
             if (!animation) return 'none';
             // a change not keyed is a pose or transform; a fade is keyed as it changes
             if (name !== 'fade' && current?.kind === target.kind && current.index === target.index) return 'changed';
-            return valueKeyState(animation, targetOf(target), name, t);
+            const state = valueKeyState(animation, targetOf(target), name, t);
+            // a node turned toward a point is keyed by it
+            if (state === 'none' && target.kind === 'node' && name === 'rotation') {
+                return valueKeyState(animation, targetOf(target), 'lookAt', t);
+            }
+            return state;
         },
         /**
          * A previewed camera moved: keyed with auto-key, otherwise pending.
          *
          * @param camera - The camera's index.
-         * @param pose - Its new pose, in its node's space.
+         * @param pose - Its new pose, in its node's parent's space.
          */
         editPose: (camera: number, pose: CameraPose) => {
             if (!scene || !animation) return;

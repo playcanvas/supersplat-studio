@@ -7,6 +7,7 @@
 
 import type { Action, ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 
+import { posedCamera } from './animation';
 import { setIn } from './edit';
 
 /** A source that fires events, by its index in its table. */
@@ -173,11 +174,10 @@ const parseWhenKey = (key: string): When => {
  * @param animation - The animation it plays.
  * @returns Whether it does.
  */
-const takesCamera = (doc: ExperienceSettingsV3, when: When, animation: number) =>
-    kindOf(when.source) !== 'animation' &&
-    (doc.animations?.[animation]?.tracks ?? []).some(
-        (t) => 'camera' in t.target && ['position', 'lookAt', 'fov'].some((v) => v in t.keyframes.values)
-    );
+const takesCamera = (doc: ExperienceSettingsV3, when: When, animation: number) => {
+    const played = doc.animations?.[animation];
+    return kindOf(when.source) !== 'animation' && !!played && posedCamera(doc, played) !== null;
+};
 
 // --- set: a value changed when something fires ---
 

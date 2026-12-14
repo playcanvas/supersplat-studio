@@ -8,6 +8,7 @@ import type {
     Transform
 } from '@playcanvas/supersplat-viewer/settings';
 
+import { cameraPose, lookRotation } from './camera-pose';
 import type { Scene } from './ops';
 import { toEuler } from './transform';
 
@@ -24,16 +25,21 @@ const targetKey = (target: TrackTarget) => {
 };
 
 /**
- * An animation's tracks, grouped by their target.
+ * An animation's tracks, grouped by their target; a camera's node's tracks join the camera's.
  *
  * @param animation - The animation.
+ * @param doc - The document, for which nodes place cameras.
  * @returns Its groups.
  */
-const groupTracks = (animation: Animation): TrackGroup[] => {
+const groupTracks = (animation: Animation, doc?: ExperienceSettingsV3): TrackGroup[] => {
     const groups = new Map<string, TrackGroup>();
+    const cameras = doc?.elements?.camera ?? [];
     animation.tracks.forEach((track, i) => {
-        const key = targetKey(track.target);
-        const group = groups.get(key) ?? { key, target: track.target, tracks: [] };
+        const node = 'node' in track.target ? track.target.node : -1;
+        const camera = cameras.findIndex((c) => c.node === node);
+        const target: TrackTarget = camera >= 0 ? { camera } : track.target;
+        const key = targetKey(target);
+        const group = groups.get(key) ?? { key, target, tracks: [] };
         group.tracks.push(i);
         groups.set(key, group);
     });
@@ -101,31 +107,30 @@ const repeats = (track: Track, clock: number): number[] => {
 };
 
 /**
- * The poses of the cameras an animation moves, at a time on its clock: each camera's own pose,
- * with what its tracks write at that time. A camera only faded isn't moved.
+ * The poses of the cameras an animation moves, at a time on its clock: where its tracks put each
+ * camera's node, the point they aim it at (else its focus point), and its fov. A camera only faded
+ * isn't moved.
  *
  * @param doc - The document.
  * @param animation - The animation.
  * @param time - Seconds on its clock.
- * @returns Each moved camera's pose, by its index, in its node's space.
+ * @returns Each moved camera's pose, by its index, in its node's parent's space.
  */
 const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: number) => {
     const poses = new Map<number, CameraPose>();
-    for (const track of animation.tracks) {
-        if (!('camera' in track.target)) continue;
-        const { values: written } = track.keyframes;
-        if (!written.position && !written.lookAt && !written.fov) continue;
-        const index = track.target.camera;
-        const camera = doc.elements?.camera?.[index];
-        if (!camera) continue;
-        const pose = poses.get(index) ?? { position: camera.position, lookAt: camera.lookAt, fov: camera.fov };
-        const [values] = sampleTrack(track, [time]);
-        poses.set(index, {
-            position: (values.position as CameraPose['position'] | undefined) ?? pose.position,
-            lookAt: (values.lookAt as CameraPose['lookAt'] | undefined) ?? pose.lookAt,
-            fov: values.fov?.[0] ?? pose.fov
-        });
-    }
+    const { transforms, aims } = sampleNodes(doc, animation, time);
+    (doc.elements?.camera ?? []).forEach((camera, index) => {
+        const fovTrack = animation.tracks.find(
+            (t) => 'camera' in t.target && t.target.camera === index && t.keyframes.values.fov
+        );
+        const transform = transforms.get(camera.node);
+        if (!transform && !fovTrack) return;
+        const pose = cameraPose(doc, index, transform)!;
+        const aim = aims.get(camera.node);
+        if (aim) pose.lookAt = aim;
+        if (fovTrack) pose.fov = sampleTrack(fovTrack, [time])[0].fov[0];
+        poses.set(index, pose);
+    });
     return poses;
 };
 
@@ -156,8 +161,14 @@ type NodeTransform = Required<Transform>;
  * @param time - Seconds on its clock.
  * @returns Each moved node's transform, by its index, in its parent's space.
  */
-const nodeTransforms = (doc: ExperienceSettingsV3, animation: Animation, time: number) => {
+const nodeTransforms = (doc: ExperienceSettingsV3, animation: Animation, time: number) =>
+    sampleNodes(doc, animation, time).transforms;
+
+// The transforms of the nodes an animation moves at a time, and the points it aims nodes at (a
+// node keyed by `lookAt` turns toward its point, +Y up), in their parents' space
+const sampleNodes = (doc: ExperienceSettingsV3, animation: Animation, time: number) => {
     const transforms = new Map<number, NodeTransform>();
+    const aims = new Map<number, [number, number, number]>();
     for (const track of animation.tracks) {
         if (!('node' in track.target)) continue;
         const index = track.target.node;
@@ -175,19 +186,34 @@ const nodeTransforms = (doc: ExperienceSettingsV3, animation: Animation, time: n
             rotation: values.rotation ? toEuler(values.rotation) : base.rotation,
             scale: values.scale?.[0] ?? base.scale
         });
+        if (values.lookAt) aims.set(index, values.lookAt as [number, number, number]);
     }
-    return transforms;
+    // turned toward their points from where they end up
+    aims.forEach((aim, index) => {
+        const transform = transforms.get(index)!;
+        transform.rotation = lookRotation(transform.position, aim);
+    });
+    return { transforms, aims };
 };
 
 /**
- * The camera whose pose an animation moves, if any (at most one does).
+ * The camera whose node an animation moves, if any (at most one does).
  *
+ * @param doc - The document.
  * @param animation - The animation.
  * @returns The camera's index, or null.
  */
-const posedCamera = (animation: Animation) => {
-    const track = animation.tracks.find((t) => 'camera' in t.target && t.keyframes.values.position);
-    return track && 'camera' in track.target ? track.target.camera : null;
+const posedCamera = (doc: ExperienceSettingsV3, animation: Animation) => {
+    const cameras = doc.elements?.camera ?? [];
+    const index = cameras.findIndex((camera) =>
+        animation.tracks.some(
+            (t) =>
+                'node' in t.target &&
+                t.target.node === camera.node &&
+                (t.keyframes.values.position || t.keyframes.values.rotation || t.keyframes.values.lookAt)
+        )
+    );
+    return index >= 0 ? index : null;
 };
 
 /**
