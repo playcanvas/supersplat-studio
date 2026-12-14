@@ -5,7 +5,7 @@ import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
 import { ActionRow, Button, PanelSection, SelectRow, TextRow, ToggleRow } from '../ui-kit';
 
-import { ValueSliderRow } from './value-events';
+import { ValueToggleRow } from './value-events';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -20,7 +20,7 @@ type EffectInspectorProps = {
 };
 
 /**
- * One effect: its name, type and volume; its strength, which events can change (Change when…),
+ * One effect: its name, type and volume; whether it acts, which events can change (Change when…),
  * and whether it acts outside the volume instead; and the splats it acts on, all of them unless
  * limited. Its place is its volume's, moved in the viewport.
  */
@@ -71,16 +71,14 @@ const EffectInspector = ({ doc, index, edit, onSelectVolume, onDelete }: EffectI
             </PanelSection>
 
             <PanelSection title="Effect" icon="effect">
-                <ValueSliderRow
-                    label="Strength"
-                    title="How much it acts, 0 not at all to 1 fully. Events can change it over a time."
-                    value={effect.strength ?? 1}
-                    min={0}
-                    max={1}
-                    step={0.01}
+                <ValueToggleRow
+                    label="Enabled"
+                    title="Whether it acts. Events can switch it on and off."
+                    value={effect.enabled ?? true}
                     target={{ effect: index }}
-                    name="strength"
-                    onChange={(v) => edit(ep('strength'), v === 1 ? undefined : v)}
+                    name="enabled"
+                    states={['Off', 'On']}
+                    onChange={(v) => edit(ep('enabled'), v ? undefined : false)}
                 />
                 <ToggleRow
                     label="Invert"

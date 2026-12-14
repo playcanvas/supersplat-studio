@@ -49,7 +49,7 @@ const VALUE_NAMES: Record<string, string> = {
     opacity: 'opacity',
     time: 'sequence time',
     gain: 'gain',
-    strength: 'strength',
+    enabled: 'enabled',
     timeOfDay: 'time of day',
     cloudCoverage: 'cloud cover',
     rotation: 'rotation',

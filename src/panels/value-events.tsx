@@ -4,7 +4,17 @@ import type { ReactNode } from 'react';
 
 import { addSet, parseWhenKey, removeSet, setWhens, sourceKind, updateSet, whenKey, whenLabel } from '../scene/events';
 import type { Scene } from '../scene/ops';
-import { Button, Dialog, Icon, NumericInput, SliderRow, SourcePicker, WhenList } from '../ui-kit';
+import {
+    Button,
+    Dialog,
+    Icon,
+    NumericInput,
+    SelectInput,
+    SliderRow,
+    SourcePicker,
+    ToggleRow,
+    WhenList
+} from '../ui-kit';
 import type { ContextMenuItem } from '../ui-kit';
 
 import { KIND_ICONS, pickerGroups } from './when-rows';
@@ -23,6 +33,8 @@ type ValueRef = {
     min?: number;
     max?: number;
     step?: number;
+    /** A value that switches, 0 or 1: its states in words, off then on. Its rows switch it at once. */
+    states?: [string, string];
 };
 
 type ValueEvents = { scene: Scene; open: (ref: ValueRef) => void };
@@ -116,7 +128,17 @@ const ChangeWhenDialog = ({ scene, value, apply, onClose }: DialogProps) => {
                     key: whenKey(row.when),
                     label: whenLabel(doc, row.when),
                     icon: KIND_ICONS[sourceKind(row.when.source)],
-                    detail: (
+                    detail: value.states ? (
+                        <>
+                            to
+                            <SelectInput
+                                label="To"
+                                value={row.value >= 0.5 ? '1' : '0'}
+                                options={value.states.map((label, i) => ({ value: String(i), label }))}
+                                onChange={(v) => change(updateSet(doc, row.when, target, name, { value: Number(v) }))}
+                            />
+                        </>
+                    ) : (
                         <>
                             to
                             <NumericInput
@@ -151,7 +173,16 @@ const ChangeWhenDialog = ({ scene, value, apply, onClose }: DialogProps) => {
                         )}
                         empty="Add a volume, an annotation or an animation first"
                         onPick={(source, event) =>
-                            change(addSet(doc, parseWhenKey(`${source}:${event}`), target, name, value.value))
+                            change(
+                                addSet(
+                                    doc,
+                                    parseWhenKey(`${source}:${event}`),
+                                    target,
+                                    name,
+                                    // a switch's new row switches it the other way
+                                    value.states ? 1 - value.value : value.value
+                                )
+                            )
                         }
                     />
                 }
@@ -223,5 +254,29 @@ const ValueSliderRow = ({ target, name, adornment, menu = [], ...row }: ValueSli
     );
 };
 
+type ValueToggleRowProps = {
+    label: string;
+    title?: string;
+    value: boolean;
+    onChange: (value: boolean) => void;
+    /** The value's target and name, as a track's. */
+    target: TrackTarget;
+    name: string;
+    /** Its states in words, off then on, for its Change when… rows. */
+    states: [string, string];
+};
+
+/**
+ * A switch, which events can change: its menu has Change when…, and a marker beside it shows
+ * events change it. Its rows switch it at once.
+ *
+ * @param props - The toggle row's props, the value's target and name, and its states in words.
+ * @returns The row.
+ */
+const ValueToggleRow = ({ target, name, states, ...row }: ValueToggleRowProps) => {
+    const events = useValueEvents({ target, name, label: row.label, value: row.value ? 1 : 0, states });
+    return <ToggleRow {...row} menu={events.menu} adornment={events.marker} />;
+};
+
 export type { ValueRef };
-export { keyMenu, useValueEvents, ValueEventsProvider, ValueSliderRow };
+export { keyMenu, useValueEvents, ValueEventsProvider, ValueSliderRow, ValueToggleRow };

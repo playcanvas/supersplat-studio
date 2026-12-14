@@ -123,11 +123,11 @@ const ColorRow = ({ label, title, value, onChange, disabled }: RowProps<Vec3>) =
  * @param props - The label, tooltip, value, change handler and whether it's disabled.
  * @returns The row.
  */
-const ToggleRow = ({ label, title, value, onChange, disabled }: RowProps<boolean>) => {
+const ToggleRow = ({ label, title, value, onChange, disabled, adornment, menu }: RowProps<boolean>) => {
     const id = useId();
     return (
         <RowContext.Provider value={{ id, label }}>
-            <RowClipboard label={label} field={booleanField(value, onChange)}>
+            <RowClipboard label={label} field={booleanField(value, onChange)} extra={menu}>
                 {/* the row is a larger target for the switch's pointer users; keyboard users reach the switch */}
                 {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
                 <div
@@ -139,6 +139,13 @@ const ToggleRow = ({ label, title, value, onChange, disabled }: RowProps<boolean
                     <span className="kit-property-row-label" data-tooltip={title} data-tooltip-side="left">
                         {label}
                     </span>
+                    {adornment && (
+                        // its own clicks aren't the row's
+                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+                        <span className="kit-property-row-adornment" onClick={(e) => e.stopPropagation()}>
+                            {adornment}
+                        </span>
+                    )}
                     <Toggle value={value} onChange={onChange} disabled={disabled} label={label} />
                 </div>
             </RowClipboard>
