@@ -1,5 +1,6 @@
 import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ReactNode } from 'react';
 
 import type { Path } from '../scene/edit';
 import { EFFECT_TYPES } from '../scene/effect';
@@ -33,6 +34,8 @@ type VolumeInspectorProps = {
     /** Selects a shape's node. */
     onSelectNode: (node: number) => void;
     onDelete: () => void;
+    /** Buttons in its header bar. */
+    actions?: ReactNode;
 };
 
 const EVENT_LABELS: Record<string, string> = {
@@ -57,7 +60,8 @@ const VolumeInspector = ({
     onAddEffect,
     onAddShape,
     onSelectNode,
-    onDelete
+    onDelete,
+    actions
 }: VolumeInspectorProps) => {
     const volume = doc.elements?.volume?.[index];
     if (!volume) return null;
@@ -82,6 +86,7 @@ const VolumeInspector = ({
             <PanelSection
                 title={volume.name ?? placeholder}
                 icon={volume.shapes.length === 1 ? kind(volume.shapes[0].shape)?.icon : 'node-box'}
+                actions={actions}
             >
                 <TextRow
                     label="Name"

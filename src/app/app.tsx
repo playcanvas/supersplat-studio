@@ -73,7 +73,7 @@ const App = () => {
     const awaitingSequences = useRef(new Set<string>());
     // counts splats landing, so what's read from them is read again
     const [landed, setLanded] = useState(0);
-    // the Scene Manager row being dragged, which the timeline may take
+    // the Scene Manager row, or an inspector's component, being dragged, which the timeline may take
     const [draggingRow, setDraggingRow] = useState<Selection | null>(null);
     // the animation the timeline shows, by id; null for the one the experience shows first
     const [timelineAnimation, setTimelineAnimation] = useState<string | null>(null);
@@ -285,7 +285,7 @@ const App = () => {
         }
     };
 
-    useDevHooks({ open, store, viewer, editor, recent, select: setSelection, play: setPlaying });
+    useDevHooks({ open, store, viewer, editor, recent, selection, select: setSelection, play: setPlaying });
 
     // --- pages and the browser's back and forward ---
 
@@ -604,7 +604,14 @@ const App = () => {
         [viewer, splats, landed]
     );
 
-    // a splat sequence dragged from the Scene Manager, which the timeline places as a clip
+    // a component dragged from the inspector, which a node in the Scene Manager takes
+    const draggedComponent = useMemo(() => {
+        if (!scene || draggingRow?.kind !== 'element') return null;
+        const i = indexOf(scene.ids, draggingRow);
+        return i >= 0 ? { type: draggingRow.type, index: i } : null;
+    }, [scene, draggingRow]);
+
+    // a splat sequence dragged from its header in the inspector, which the timeline places as a clip
     const draggedSplat =
         scene && draggingRow?.kind === 'element' && draggingRow.type === 'splat' ? indexOf(scene.ids, draggingRow) : -1;
     const draggedSequence = draggedSplat >= 0 ? sequences[draggedSplat] : null;
@@ -946,6 +953,7 @@ const App = () => {
                             onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
                             onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
                             onDragChange={setDraggingRow}
+                            componentDrag={draggedComponent}
                         />
                     )}
 
@@ -1028,6 +1036,7 @@ const App = () => {
                                 onCompression={(id, compression) => project.updateRecord(id, { compression })}
                                 onSelect={choose}
                                 placing={placing}
+                                onDragComponent={setDraggingRow}
                             />
                         </aside>
                     )}

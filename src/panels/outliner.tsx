@@ -1,7 +1,7 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { useRef, useState } from 'react';
 
-import { ELEMENT_TYPES, parents, subtree } from '../scene/ops';
+import { COMPONENT_TYPES, ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
 import { VOLUME_SHAPES } from '../scene/volume';
 import { ContextMenu, PanelHeader, PanelHeaderButton, TreeView } from '../ui-kit';
@@ -31,6 +31,8 @@ type OutlinerProps = {
     onMoveElement: (type: string, index: number, node: number) => void;
     /** A row's drag started (what it is) or ended (null), for drops elsewhere, as on the timeline. */
     onDragChange?: (target: Selection | null) => void;
+    /** A component being dragged from the inspector, which a node's row takes, moving it there. */
+    componentDrag?: { type: string; index: number } | null;
 };
 
 const ELEMENT_LABELS: Record<string, string> = {
@@ -90,8 +92,10 @@ const same = (a: Selection, b: Selection) =>
         (a.kind === 'animation' && b.kind === 'animation' && a.id === b.id));
 
 /**
- * The scene as a tree, edited as trees usually are: drag a node onto another to put it under
- * it, or between two to place it beside them; drag an element onto a node to move it there;
+ * The scene as a tree of nodes, edited as trees usually are: drag a node onto another to put it
+ * under it, or between two to place it beside them. What a node carries is shown in the inspector
+ * (its row shows the icon of the first); a component's header there drags onto a node to move it.
+ * Components on no node (a non-spatial sound) sit under the scene;
  * double-click, F2 or Enter renames; Delete removes; right-click for the rest. Arrow keys move
  * through the rows and open and close nodes. The animations follow the nodes, each marked when
  * it plays on start.
@@ -110,7 +114,8 @@ const Outliner = ({
     onDuplicateAnimation,
     onMoveNode,
     onMoveElement,
-    onDragChange
+    onDragChange,
+    componentDrag
 }: OutlinerProps) => {
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
@@ -128,7 +133,8 @@ const Outliner = ({
     };
     const startRename = (key: string) => setRenaming(key);
 
-    // the selection's node, and the nodes above it, stay open so it is in view
+    // the selection's node (a component's is the node it's on), and the nodes above it, stay open
+    // so it is in view
     const open = new Set<string>();
     const selectedNode =
         selection.kind === 'node'
@@ -136,7 +142,7 @@ const Outliner = ({
             : selection.kind === 'element'
               ? (nodeOf(selection.type, ids.elements[selection.type]?.indexOf(selection.id) ?? -1) ?? -1)
               : -1;
-    for (let i = selection.kind === 'node' ? (parent[selectedNode] ?? -1) : selectedNode; i >= 0; i = parent[i]) {
+    for (let i = parent[selectedNode] ?? -1; i >= 0; i = parent[i]) {
         open.add(ids.nodes[i]);
     }
     const isOpen = (index: number) => open.has(ids.nodes[index]) || !collapsed.has(ids.nodes[index]);
@@ -185,13 +191,20 @@ const Outliner = ({
             });
         }
     };
-    const placedOn = new Set(ELEMENT_TYPES.flatMap((type) => (elements?.[type] ?? []).map((e) => e.node)));
-    // the nodes placing volumes' shapes, with each shape's icon
-    const shapeIcons = new Map(
-        (doc.elements?.volume ?? []).flatMap((volume) =>
-            volume.shapes.map((shape) => [shape.node, VOLUME_SHAPES.find((s) => s.value === shape.shape)?.icon])
-        )
-    );
+    // each node's icon: the shape it places for a volume, or its first component's
+    const icons = new Map<number, string>();
+    for (const type of COMPONENT_TYPES) {
+        for (const element of elements?.[type] ?? []) {
+            if (element.node !== undefined && !icons.has(element.node)) icons.set(element.node, KIND_ICONS[type]);
+        }
+    }
+    for (const volume of doc.elements?.volume ?? []) {
+        for (const shape of volume.shapes) {
+            const icon = VOLUME_SHAPES.find((s) => s.value === shape.shape)?.icon;
+            if (icon) icons.set(shape.node, icon);
+        }
+    }
+    const startNode = doc.start?.camera !== undefined ? doc.elements?.camera?.[doc.start.camera]?.node : undefined;
     const nodeRows = (index: number, depth: number) => {
         const node = doc.nodes[index];
         const placeholder = `Node ${index}`;
@@ -202,13 +215,14 @@ const Outliner = ({
             label: node.name ?? placeholder,
             placeholder,
             kind: 'node',
-            icon: shapeIcons.get(index),
+            icon: icons.get(index),
+            badge: startNode === index ? 'start' : undefined,
             node: index,
             owner: parent[index],
-            branch: !!node.children?.length || placedOn.has(index)
+            branch: !!node.children?.length
         });
+        // what it carries is in the inspector, so only its child nodes go under it
         if (!isOpen(index)) return;
-        elementRows((n) => n === index, depth + 1);
         for (const child of node.children ?? []) nodeRows(child, depth + 1);
     };
     // elements with no node (a non-spatial sound) sit under the scene
@@ -232,7 +246,11 @@ const Outliner = ({
         });
     });
 
-    const selectedRow = rows.find((r) => same(selection, r.target));
+    // a component selected elsewhere marks the node it's on
+    const selectedRow =
+        selection.kind === 'element' && selectedNode >= 0
+            ? rows.find((r) => r.node === selectedNode)
+            : rows.find((r) => same(selection, r.target));
     const byKey = new Map(rows.map((r) => [r.key, r]));
 
     const toggle = (row: Row, opened: boolean) => {
@@ -384,6 +402,22 @@ const Outliner = ({
                     if (a && b) onDropOn(a, b, where);
                 }}
                 onDragChange={(key) => onDragChange?.(key ? (byKey.get(key)?.target ?? null) : null)}
+                // a component dragged from the inspector onto another node moves there; a volume
+                // stays on its node, its shapes being on its children
+                canDropInto={(key) => {
+                    const node = byKey.get(key)?.node;
+                    return (
+                        !!componentDrag &&
+                        componentDrag.type !== 'volume' &&
+                        node !== undefined &&
+                        node !== nodeOf(componentDrag.type, componentDrag.index)
+                    );
+                }}
+                onDropInto={(key) => {
+                    const node = byKey.get(key)?.node;
+                    if (componentDrag && node !== undefined)
+                        onMoveElement(componentDrag.type, componentDrag.index, node);
+                }}
                 // below the rows: a node dropped there goes to the top level, last
                 canDropEnd={(from) => byKey.get(from)?.node !== undefined}
                 onDropEnd={(from) => {

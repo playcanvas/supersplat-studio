@@ -58,6 +58,13 @@ type TreeViewProps = {
     canDropEnd?: (dragged: string) => boolean;
     /** A row's drag started (its key), or ended wherever it went (null), for drops elsewhere. */
     onDragChange?: (dragged: string | null) => void;
+    /**
+     * Whether something dragged from elsewhere in the app (not a row, nor files) may be dropped
+     * into a row; its owner knows what's being dragged.
+     */
+    canDropInto?: (over: string) => boolean;
+    /** Something dragged from elsewhere dropped into a row. */
+    onDropInto?: (over: string) => void;
     /** Wraps a row, as in a context menu. */
     wrapRow?: (item: TreeItem, row: ReactElement) => ReactElement;
     className?: string;
@@ -98,6 +105,8 @@ const TreeView = ({
     onDropEnd,
     canDropEnd,
     onDragChange,
+    canDropInto,
+    onDropInto,
     wrapRow,
     className
 }: TreeViewProps) => {
@@ -230,7 +239,18 @@ const TreeView = ({
                 onDragOver={(e) => {
                     // files dragged in are the app's to take
                     const from = dragged.current;
-                    if (!from) return;
+                    if (!from) {
+                        // something from elsewhere in the app, into this row
+                        if (!canDropInto?.(item.key)) {
+                            if (drop?.key === item.key) setDrop(null);
+                            return;
+                        }
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (drop?.key !== item.key) setDrop({ key: item.key, where: 'into' });
+                        return;
+                    }
                     e.stopPropagation();
                     const where = from === item.key ? null : (dropAt ?? ((_, __, s) => s))(from, item.key, suggest(e));
                     if (!where) {
@@ -243,7 +263,14 @@ const TreeView = ({
                 }}
                 onDrop={(e) => {
                     const from = dragged.current;
-                    if (!from) return;
+                    if (!from) {
+                        if (!canDropInto?.(item.key)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onDropInto?.(item.key);
+                        setDrop(null);
+                        return;
+                    }
                     e.preventDefault();
                     e.stopPropagation();
                     const where = from === item.key ? null : (dropAt ?? ((_, __, s) => s))(from, item.key, suggest(e));
@@ -339,7 +366,10 @@ const TreeView = ({
                 if (drop?.key !== '') setDrop({ key: '', where: 'into' });
             }}
             onDragLeave={(e) => {
-                if (e.currentTarget === e.target) setDrop(null);
+                // leaving the tree, or between rows for something from elsewhere
+                if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setDrop(null);
+                }
             }}
             onDrop={(e) => {
                 const from = dragged.current;

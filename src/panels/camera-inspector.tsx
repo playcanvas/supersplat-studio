@@ -1,6 +1,7 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
 import type { Path } from '../scene/edit';
@@ -54,6 +55,8 @@ type CameraInspectorProps = {
     onDelete: () => void;
     /** The document with its "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
+    /** Buttons in its header bar. */
+    actions?: ReactNode;
 };
 
 type PoseName = 'position' | 'lookAt' | 'fov';
@@ -67,7 +70,17 @@ const POSE_LABELS: Record<PoseName, string> = { position: 'position', lookAt: 'l
  * auto-key on, otherwise changed until it's keyed or reverted. Its fade is shown then too, keyed as
  * it changes: it has no value outside an animation.
  */
-const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete, onChange }: CameraInspectorProps) => {
+const CameraInspector = ({
+    doc,
+    index,
+    edit,
+    keying,
+    viewer,
+    onGoTo,
+    onDelete,
+    onChange,
+    actions
+}: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
     const camera = doc.elements?.camera?.[index];
     if (!camera) return null;
@@ -130,7 +143,7 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onDelete, o
 
     return (
         <>
-            <PanelSection title={camera.name ?? `Camera ${index}`} icon="camera-panel">
+            <PanelSection title={camera.name ?? `Camera ${index}`} icon="camera-panel" actions={actions}>
                 <TextRow
                     label="Name"
                     value={camera.name ?? ''}

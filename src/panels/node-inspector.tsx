@@ -1,4 +1,5 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
 import type { NodeTransform } from '../scene/animation';
@@ -30,13 +31,15 @@ type NodeInspectorProps = {
     onAddCamera: () => void;
     onDelete: () => void;
     canAddCamera: boolean;
+    /** What the node carries, each component's sections, between its transform and Add. */
+    children?: ReactNode;
 };
 
 const LABELS: Record<keyof NodeTransform, string> = { position: 'position', rotation: 'rotation', scale: 'scale' };
 
 /**
- * One node: its name and local transform, and what can be added under it. Its parent is set in the
- * tree. While the timeline previews an animation, each transform value has a key diamond, and a
+ * One node: its name and local transform, what it carries, and what can be added under it. Its
+ * parent is set in the tree. While the timeline previews an animation, each transform value has a key diamond, and a
  * transform the animation moves shows (and edits) the animation's at the playhead: keyed with
  * auto-key on, otherwise changed until it's keyed or reverted.
  */
@@ -48,7 +51,8 @@ const NodeInspector = ({
     onAddChild,
     onAddCamera,
     onDelete,
-    canAddCamera
+    canAddCamera,
+    children
 }: NodeInspectorProps) => {
     const now = useTimeValue(keying.time);
     const node = doc.nodes[index];
@@ -142,6 +146,8 @@ const NodeInspector = ({
                     </ActionRow>
                 )}
             </PanelSection>
+
+            {children}
 
             <PanelSection title="Add" icon="plus">
                 <ActionRow>

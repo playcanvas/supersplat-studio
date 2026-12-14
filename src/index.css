@@ -180,6 +180,15 @@
         font: inherit;
     }
 
+    /* a component among its node's in the inspector: the selected one marked down its edge, and
+       the grip in its header that drags it onto a node or the timeline */
+    .inspector-component.focused {
+        box-shadow: inset 2px 0 0 var(--kit-accent);
+    }
+    .component-grip {
+        @apply flex cursor-grab items-center px-0.5 text-kit-secondary hover:text-kit-text;
+    }
+
     /* an experience's page, reloaded or come back to: the folder needs a click to open again */
     .reopen {
         @apply mx-auto flex h-full max-w-md flex-col justify-center p-10;

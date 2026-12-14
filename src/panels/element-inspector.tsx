@@ -1,4 +1,5 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ReactNode } from 'react';
 
 import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
@@ -6,6 +7,7 @@ import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
 import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
+import { KIND_ICONS } from './outliner';
 import { ValueSliderRow } from './value-events';
 import { WhenRows } from './when-rows';
 
@@ -22,6 +24,8 @@ type ElementInspectorProps = {
     onDelete: () => void;
     /** The document with an annotation's "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
+    /** Buttons in its header bar. */
+    actions?: ReactNode;
 };
 
 const COMPRESSION: { value: Compression['format']; label: string }[] = [
@@ -62,7 +66,8 @@ const ElementInspector = ({
     source,
     onCompression,
     onDelete,
-    onChange
+    onChange,
+    actions
 }: ElementInspectorProps) => {
     const element = (
         doc.elements as Record<string, { name?: string; node?: number; gsplat?: number; opacity?: number }[]>
@@ -74,7 +79,7 @@ const ElementInspector = ({
 
     return (
         <>
-            <PanelSection title={title}>
+            <PanelSection title={title} icon={KIND_ICONS[type]} actions={actions}>
                 <TextRow
                     label="Name"
                     value={element.name ?? ''}

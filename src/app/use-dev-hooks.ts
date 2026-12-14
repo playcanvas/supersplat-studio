@@ -18,6 +18,7 @@ type DevState = {
     viewer: ViewerHandle | null;
     editor: Editor | null;
     recent: RecentFolder[];
+    selection: Selection;
     select: (selection: Selection) => void;
     play: (playing: boolean) => void;
 };
@@ -25,11 +26,11 @@ type DevState = {
 /**
  * In development, hooks on `window` for driving Studio without the pickers, as the browser checks
  * do (with folders in the origin's private file system): open, start or import a project, make one
- * with a splat, and read the document, viewer, editor, store and recent list.
+ * with a splat, and read the document, viewer, editor, store, selection and recent list.
  *
  * @param state - What the hooks reach.
  */
-const useDevHooks = ({ open, store, viewer, editor, recent, select, play }: DevState) => {
+const useDevHooks = ({ open, store, viewer, editor, recent, selection, select, play }: DevState) => {
     useEffect(() => {
         if (!import.meta.env.DEV) return;
         const hooks = window as unknown as Record<string, unknown>;
@@ -50,9 +51,10 @@ const useDevHooks = ({ open, store, viewer, editor, recent, select, play }: DevS
         hooks.studioEditor = () => editor;
         hooks.studioStore = () => store;
         hooks.studioSelect = select;
+        hooks.studioSelection = () => selection;
         hooks.studioRecent = () => recent;
         hooks.studioPlay = play;
-    }, [open, store, viewer, editor, recent, select, play]);
+    }, [open, store, viewer, editor, recent, selection, select, play]);
 };
 
 export { useDevHooks };

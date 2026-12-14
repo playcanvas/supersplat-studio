@@ -39,6 +39,9 @@ const newId = () => `e${++counter}`;
 // the element types with a node, which the outliner shows under it
 const ELEMENT_TYPES = ['splat', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect'] as const;
 
+/** The element types placed by a node, its components, in the order the inspector lists them. */
+const COMPONENT_TYPES = ELEMENT_TYPES.filter((type) => type !== 'effect');
+
 /** Fresh ids for an animation, its tracks and their keys. */
 const makeAnimationIds = (animation: Animation): AnimationIds => ({
     id: newId(),
@@ -613,6 +616,7 @@ const deleteElement = (scene: Scene, type: string, index: number): Scene | strin
 
 export type { AnimationIds, IdTable, Scene, Selection };
 export {
+    COMPONENT_TYPES,
     ELEMENT_TYPES,
     dropMap,
     newId,
