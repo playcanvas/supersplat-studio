@@ -100,9 +100,12 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
          *
          * @param camera - The camera's index.
          * @param t - Seconds.
-         * @returns The fade, 0 where the animation doesn't fade it.
+         * @returns The animation's fade, or the camera's own where the animation doesn't fade it.
          */
-        shownFade: (camera: number, t: number) => (animation ? (cameraFade(animation, camera, t) ?? 0) : 0),
+        shownFade: (camera: number, t: number) =>
+            (animation ? cameraFade(animation, camera, t) : undefined) ??
+            scene?.doc.elements?.camera?.[camera]?.fade ??
+            0,
         shownTransform: (node: number, t: number): NodeTransform | undefined => {
             if (!scene || !animation) return undefined;
             if (current?.kind === 'node' && current.index === node) return current.transform;
