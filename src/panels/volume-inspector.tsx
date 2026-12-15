@@ -84,7 +84,7 @@ const VolumeInspector = ({
                 />
                 <PropertyRow
                     label="Falloff"
-                    title="How far beyond its shapes its effects fade to nothing, in its node's units. Events ignore it."
+                    title="How far inside its shapes its effects fade in from nothing at the surface, in its node's units: nothing acts beyond them. Events ignore it."
                 >
                     <NumericInput
                         label="Falloff"

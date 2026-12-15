@@ -127,7 +127,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                 />
                 <SelectRow
                     label="Volume"
-                    title="The volume it acts in; its falloff fades the effect beyond the shape"
+                    title="The volume it acts in; its falloff fades the effect in from the shape's surface"
                     value={String(effect.volume)}
                     options={volumes}
                     onChange={(v) => edit(ep('volume'), Number(v))}
@@ -153,7 +153,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                 {effect.type === 'hide' && (
                     <SelectRow
                         label="Hide by"
-                        title="How it hides across the volume's falloff, from shown at its outer edge to gone inside: moving the volume plays it through the splat"
+                        title="How it hides across the volume's falloff, from shown at its surface to gone at the falloff's depth inside: moving the volume plays it through the splat"
                         value={transition.type}
                         options={HIDE_BY}
                         onChange={(type) => setTransition({ type })}
