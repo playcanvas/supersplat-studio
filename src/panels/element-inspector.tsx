@@ -1,4 +1,4 @@
-import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, SplatTransition } from '@playcanvas/supersplat-viewer/settings';
 import type { ReactNode } from 'react';
 
 import { formatCount } from '../convert/streamed-sog/progress-model';
@@ -6,10 +6,10 @@ import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
-import { PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
+import { NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
 
 import { KIND_ICONS } from './outliner';
-import { ValueSliderRow } from './value-events';
+import { ValueSliderRow, ValueToggleRow } from './value-events';
 import { WhenRows } from './when-rows';
 
 type Edit = (path: Path, value: unknown) => void;
@@ -45,6 +45,101 @@ const stateOf = ({ record, check }: NonNullable<ElementInspectorProps['source']>
             ? 'Needs building: the source or its compression has changed. Its proxy shows meanwhile.'
             : 'Not built yet: its proxy shows meanwhile.';
 
+const APPEARANCES: { value: SplatTransition['type']; label: string }[] = [
+    { value: 'fade', label: 'Fade' },
+    { value: 'dissolve', label: 'Dissolve' },
+    { value: 'reveal', label: 'Reveal' },
+    { value: 'scatter', label: 'Scatter' }
+];
+
+/** How a splat appears when its element gives no transition, as the viewer plays it. */
+const DEFAULT_TRANSITION: SplatTransition = { type: 'fade', duration: 0.5 };
+
+// A transition as written: none when it's the default
+const written = (transition: SplatTransition) =>
+    Object.keys(transition).length === 2 &&
+    transition.type === DEFAULT_TRANSITION.type &&
+    transition.duration === DEFAULT_TRANSITION.duration
+        ? undefined
+        : transition;
+
+type TransitionRowsProps = {
+    doc: ExperienceSettingsV3;
+    transition: SplatTransition;
+    onChange: (transition: SplatTransition | undefined) => void;
+};
+
+// How a splat appears and disappears: the kind, its length, and the kind's own settings
+const TransitionRows = ({ doc, transition, onChange }: TransitionRowsProps) => {
+    const set = (fields: Partial<SplatTransition>) => onChange(written({ ...transition, ...fields }));
+    return (
+        <>
+            <SelectRow
+                label="Appear by"
+                title="How it appears when it becomes visible; it disappears the same way backwards"
+                value={transition.type}
+                options={APPEARANCES}
+                // the settings belong to their kind
+                onChange={(type) => onChange(written({ type, duration: transition.duration }))}
+            />
+            <PropertyRow label="Duration (s)">
+                <NumericInput
+                    value={transition.duration}
+                    min={0}
+                    precision={2}
+                    step={0.1}
+                    onChange={(duration) => set({ duration })}
+                />
+            </PropertyRow>
+            {transition.type === 'reveal' && (
+                <>
+                    <SelectRow
+                        label="From"
+                        title="Where it grows from"
+                        value={String(transition.from ?? '')}
+                        options={[
+                            { value: '', label: 'Its centre' },
+                            ...doc.nodes.map((node, i) => ({ value: String(i), label: node.name ?? `Node ${i}` }))
+                        ]}
+                        onChange={(v) => set({ from: v === '' ? undefined : Number(v) })}
+                    />
+                    <SliderRow
+                        label="Softness"
+                        title="How soft its edge is, as a share of how far it grows"
+                        value={transition.softness ?? 0.2}
+                        min={0.01}
+                        max={1}
+                        step={0.01}
+                        onChange={(softness) => set({ softness })}
+                    />
+                </>
+            )}
+            {transition.type === 'scatter' && (
+                <SliderRow
+                    label="Distance"
+                    title="How far its gaussians fly in from, as a share of its radius"
+                    value={transition.distance ?? 0.5}
+                    min={0.01}
+                    max={2}
+                    step={0.01}
+                    onChange={(distance) => set({ distance })}
+                />
+            )}
+            {transition.type === 'dissolve' && (
+                <SliderRow
+                    label="Grain"
+                    title="The size of the patches that appear together, as a share of its radius; 0 shows each gaussian at its own moment"
+                    value={transition.grain ?? 0}
+                    min={0}
+                    max={0.5}
+                    step={0.01}
+                    onChange={(grain) => set({ grain: grain || undefined })}
+                />
+            )}
+        </>
+    );
+};
+
 const TITLES: Record<string, string> = {
     splat: 'Splat',
     annotation: 'Annotation',
@@ -69,7 +164,17 @@ const ElementInspector = ({
     actions
 }: ElementInspectorProps) => {
     const element = (
-        doc.elements as Record<string, { name?: string; node?: number; gsplat?: number; opacity?: number }[]>
+        doc.elements as Record<
+            string,
+            {
+                name?: string;
+                node?: number;
+                gsplat?: number;
+                opacity?: number;
+                visible?: boolean;
+                transition?: SplatTransition;
+            }[]
+        >
     )[type]?.[index];
     if (!element) return null;
     const ep = (...keys: (string | number)[]) => ['elements', type, index, ...keys];
@@ -97,6 +202,24 @@ const ElementInspector = ({
                         name="opacity"
                         onChange={(v) => edit(ep('opacity'), v)}
                     />
+                )}
+                {type === 'splat' && (
+                    <>
+                        <ValueToggleRow
+                            label="Visible"
+                            title="Whether it shows. Switching it plays its transition; events can switch it."
+                            value={element.visible ?? true}
+                            target={{ splat: index }}
+                            name="visible"
+                            states={['Hidden', 'Visible']}
+                            onChange={(v) => edit(ep('visible'), v ? undefined : false)}
+                        />
+                        <TransitionRows
+                            doc={doc}
+                            transition={element.transition ?? DEFAULT_TRANSITION}
+                            onChange={(t) => edit(ep('transition'), t)}
+                        />
+                    </>
                 )}
                 {source && (
                     <>

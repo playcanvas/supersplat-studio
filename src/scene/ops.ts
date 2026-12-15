@@ -141,19 +141,21 @@ const orphaned = (value: unknown) => {
     return [animation, camera, annotation, sound, ...Object.values(target ?? {})].includes(-1);
 };
 
-// keys naming an element table other than by its name: a camera's takeover and bounds
-const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume' };
+// keys naming a table other than by its name: a camera's takeover and bounds, and the node a splat
+// reveals from
+const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume', from: 'node' };
 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
 // into its element table (`camera` in `start`, in track targets and annotations, `volume` in
 // effects, a camera's `takeover` and `bounds`, and so on), `animation` into animations. An action
-// naming something removed goes with it, as does a takeover, bounds or annotation's camera naming
-// one. Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
+// naming something removed goes with it, as does a takeover, bounds, reveal's node or annotation's
+// camera naming one. Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
 // the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
+        const table = ALIASES[key] ?? key;
         const map =
-            key === 'node' ? maps.nodes : key === 'animation' ? maps.animations : maps.elements?.[ALIASES[key] ?? key];
+            table === 'node' ? maps.nodes : table === 'animation' ? maps.animations : maps.elements?.[table];
         return map ? map[value] : value;
     }
     if (Array.isArray(value)) {
