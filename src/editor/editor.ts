@@ -34,10 +34,12 @@ import {
     BoxGizmo,
     CameraGizmo,
     CapsuleGizmo,
+    CLEARFLAG_DEPTH,
     Color,
     ConeGizmo,
     CylinderGizmo,
     Entity,
+    EVENT_PRERENDER_LAYER,
     Gizmo,
     Mat4,
     Quat,
@@ -46,7 +48,7 @@ import {
     TranslateGizmo,
     Vec3
 } from 'playcanvas';
-import type { AppBase, EventHandle, Layer, TransformGizmo } from 'playcanvas';
+import type { AppBase, CameraComponent, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
 import { cameraPose, poseSpace } from '../scene/camera-pose';
 import { shapeOn, subtree } from '../scene/ops';
@@ -224,6 +226,26 @@ class FocusGizmo extends CameraGizmo {
         return args[3] === 'nearClip' || args[3] === 'farClip' ? false : super._handle(...args);
     }
 }
+
+// after every gizmo's solid parts: lines, handles and arrows
+const FILLS_LAST = 1 << 29;
+
+// A handle gizmo's translucent sides drawn after every gizmo's solid parts, which write depth, and
+// writing none themselves: they tint what's behind them and never hide a handle or a line, a gizmo's
+// own or another's. A patch until the engine's gizmos draw this way
+type FillPools = { _fills: { drawOrder: number; items: { shape: { depthWrite: boolean } }[] }[]; end: () => void };
+const drawFillsLast = (gizmo: Gizmo) => {
+    const renderer = (gizmo as unknown as { _renderer: FillPools })._renderer;
+    for (const pool of renderer._fills) pool.drawOrder = FILLS_LAST;
+    const end = renderer.end.bind(renderer);
+    // sides are made as they're first drawn, before the frame renders
+    renderer.end = () => {
+        for (const pool of renderer._fills) {
+            for (const { shape } of pool.items) if (shape.depthWrite) shape.depthWrite = false;
+        }
+        end();
+    };
+};
 
 // whether a point is inside a triangle, on the screen; one too small to see (a far camera's) has
 // no inside
@@ -424,13 +446,24 @@ class Editor {
         // one layer over the scene, keeping its depth, for the gizmos and lines
         this.layer = Gizmo.createLayer(app, 'Studio overlay', undefined, true);
         this.transformLayer = Gizmo.createLayer(app, 'Studio transform');
+        // CameraFrame renders the layers after the scene's with their clears off, so the transform
+        // layer's depth clear is made here, as it starts
+        this.handles.push(
+            app.scene.on(EVENT_PRERENDER_LAYER, (camera: CameraComponent, layer: Layer, transparent: boolean) => {
+                if (layer === this.transformLayer && !transparent && camera === cameraComponent) {
+                    // both devices clear, the base type doesn't say so
+                    const device = app.graphicsDevice as unknown as { clear(options: { depth: number; flags: number }): void };
+                    device.clear({ depth: 1, flags: CLEARFLAG_DEPTH });
+                }
+            })
+        );
 
         this.proxyRoot = new Entity('studio cameras');
         app.root.addChild(this.proxyRoot);
 
         this.frustums = new FocusGizmo(cameraComponent, this.layer);
         this.frustums.setTheme({ base: COLORS.camera });
-        // only the selected camera's frustum is filled: a fill hides the frustums behind it
+        // only the selected camera's frustum is filled, so the others stay quiet
         this.frustums.theme.fill.a = 0;
         this.selectedFrustum = new FocusGizmo(cameraComponent, this.layer);
         this.selectedFrustum.setTheme({ base: COLORS.cameraSelected });
@@ -460,6 +493,9 @@ class Editor {
             cone: new ConeGizmo(cameraComponent, this.layer)
         };
         this.soundSphere = new SphereGizmo(cameraComponent, this.layer);
+        for (const gizmo of [this.frustums, this.selectedFrustum, ...Object.values(this.shapes), this.soundSphere]) {
+            drawFillsLast(gizmo);
+        }
         for (const gizmo of [...Object.values(this.shapes), this.soundSphere]) {
             gizmo.enabled = false;
             gizmo.on('handle:start', () => {
