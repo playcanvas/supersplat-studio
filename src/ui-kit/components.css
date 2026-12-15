@@ -229,6 +229,23 @@
         font: inherit;
     }
 
+    /* lines of text: as tall as they need, from four */
+    .kit-input.multiline {
+        height: auto;
+    }
+
+    .kit-input textarea {
+        width: 100%;
+        min-width: 0;
+        padding: 4px 6px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        resize: vertical;
+    }
+
     .kit-input:hover:not(.disabled) {
         background: var(--kit-bg-darker);
         color: var(--kit-text-primary);

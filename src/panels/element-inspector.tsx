@@ -20,7 +20,6 @@ import {
 
 import { KIND_ICONS } from './outliner';
 import { keyMenu, ValueToggleRow } from './value-events';
-import { WhenRows } from './when-rows';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -32,8 +31,6 @@ type ElementInspectorProps = {
     /** A project splat's source, and what Studio last found it to be (null: not yet checked). */
     source?: { record: SourceRecord; check: 'ok' | 'missing' | 'unchecked' | null } | null;
     onCompression?: (id: string, compression: Compression) => void;
-    /** The document with an annotation's "When…" rows changed, as one edit. */
-    onChange: (doc: ExperienceSettingsV3) => void;
     /** Keying while the timeline previews an animation: a splat's Visible keys there. */
     keying: Keying;
     /** Buttons in its header bar. */
@@ -154,7 +151,6 @@ const TransitionRows = ({ doc, transition, onChange }: TransitionRowsProps) => {
 
 const TITLES: Record<string, string> = {
     splat: 'Splat',
-    annotation: 'Annotation',
     sound: 'Sound',
     collision: 'Collision',
     volume: 'Volume',
@@ -172,7 +168,6 @@ const ElementInspector = ({
     edit,
     source,
     onCompression,
-    onChange,
     keying,
     actions
 }: ElementInspectorProps) => {
@@ -277,40 +272,8 @@ const ElementInspector = ({
                         </span>
                     </PropertyRow>
                 )}
-                {type === 'annotation' && (
-                    <SelectRow
-                        label="Camera"
-                        title="The camera that frames it: selecting it makes that camera live"
-                        value={String(doc.elements?.annotation?.[index]?.camera ?? '')}
-                        options={[
-                            { value: '', label: 'None: shown in place' },
-                            ...(doc.elements?.camera ?? []).map((c, i) => ({
-                                value: String(i),
-                                label: elementLabel(doc, 'camera', i)
-                            }))
-                        ]}
-                        onChange={(v) => edit(ep('camera'), v === '' ? undefined : Number(v))}
-                    />
-                )}
-                {type !== 'splat' && (
-                    <p className="text-kit-secondary">
-                        Studio can&apos;t edit {type} elements yet
-                        {type === 'annotation' ? ', other than its camera and what opens it' : ''}.
-                    </p>
-                )}
+                {type !== 'splat' && <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>}
             </PanelSection>
-            {type === 'annotation' && (
-                <PanelSection title="Events" icon="trigger">
-                    <WhenRows
-                        doc={doc}
-                        onChange={onChange}
-                        title="Opens when"
-                        matches={(a) => a.action === 'selectAnnotation' && a.annotation === index}
-                        action={{ action: 'selectAnnotation', annotation: index }}
-                        empty="When the visitor opens it"
-                    />
-                </PanelSection>
-            )}
         </>
     );
 };

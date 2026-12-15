@@ -394,37 +394,67 @@ type TextInputProps = {
     className?: string;
     /** Called when Enter is pressed or the field is left. */
     onCommit?: () => void;
+    /** The most characters it takes. */
+    maxLength?: number;
+    /** Lines of text, Enter starting a new one, rather than one line. */
+    multiline?: boolean;
+    /** Focused when it appears, as what the user just made asks to be named. */
+    focusOnShow?: boolean;
 };
 
 /**
- * A text field, as PCUI's TextInput.
+ * A text field, as PCUI's TextInput, or a box of lines of text.
  *
  * @param props - Its value, change handler, placeholder and name.
  * @returns The field.
  */
-const TextInput = ({ value, onChange, placeholder, disabled, label, className, onCommit }: TextInputProps) => {
+const TextInput = ({
+    value,
+    onChange,
+    placeholder,
+    disabled,
+    label,
+    className,
+    onCommit,
+    maxLength,
+    multiline,
+    focusOnShow
+}: TextInputProps) => {
     const row = useRow();
     // the caret stays put while the value round-trips through the document
-    const ref = useRef<HTMLInputElement>(null);
+    const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
     useEffect(() => {
         if (ref.current && ref.current.value !== value) ref.current.value = value;
     }, [value]);
+    // once, as it appears: only ever after the user's own action, never on the page's load
+    const focusFirst = useRef(focusOnShow);
+    useEffect(() => {
+        if (focusFirst.current) ref.current?.focus();
+    }, []);
+    const props = {
+        ref,
+        id: row?.id,
+        'aria-label': label ?? row?.label,
+        placeholder,
+        disabled,
+        maxLength,
+        defaultValue: value,
+        onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+        onBlur: onCommit
+    };
     return (
-        <span className={['kit-input', disabled && 'disabled', className].filter(Boolean).join(' ')}>
-            <input
-                ref={ref}
-                id={row?.id}
-                type="text"
-                aria-label={label ?? row?.label}
-                placeholder={placeholder}
-                disabled={disabled}
-                defaultValue={value}
-                onChange={(e) => onChange(e.target.value)}
-                onBlur={onCommit}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                }}
-            />
+        <span className={['kit-input', multiline && 'multiline', disabled && 'disabled', className].filter(Boolean).join(' ')}>
+            {multiline ? (
+                <textarea {...props} rows={4} />
+            ) : (
+                <input
+                    {...props}
+                    type="text"
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                />
+            )}
         </span>
     );
 };

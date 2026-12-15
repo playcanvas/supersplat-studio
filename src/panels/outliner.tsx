@@ -1,7 +1,7 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { useRef, useState } from 'react';
 
-import { elementLabel } from '../scene/names';
+import { elementLabel, nodePlaceholder } from '../scene/names';
 import { COMPONENT_TYPES, ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
 import { VOLUME_SHAPES } from '../scene/volume';
@@ -191,7 +191,8 @@ const Outliner = ({
     const startNode = doc.start?.camera !== undefined ? doc.elements?.camera?.[doc.start.camera]?.node : undefined;
     const nodeRows = (index: number, depth: number) => {
         const node = doc.nodes[index];
-        const placeholder = `Node ${index}`;
+        // an annotation's node, unnamed, is called what the annotation is
+        const placeholder = nodePlaceholder(doc, index);
         rows.push({
             key: `node:${ids.nodes[index]}`,
             depth,

@@ -3,7 +3,8 @@
 // move and rotate gizmos on the selection, and the engine's shape gizmo on a selected volume to
 // size it. Studio's editor camera places the view. A click selects what's under the pointer (a
 // camera's frustum, else a volume's outline, else the node of the splat there), and a double-click
-// focuses on it. Place puts a volume where the user clicks and sizes it by dragging out. None of
+// focuses on it. Place puts a volume where the user clicks and sizes it by dragging out, or an
+// annotation (its node) on the splat the user clicks. None of
 // it shows while the experience plays, or in preview, which shows the scene as a visitor sees it
 // from wherever the view is. A splat's bounds and a camera's path show only while it's selected.
 
@@ -56,6 +57,11 @@ import { volumeLines } from './volume-lines';
 type EditorTarget =
     { kind: 'node'; index: number } | { kind: 'camera'; index: number } | { kind: 'volume'; index: number };
 
+type Point = [number, number, number];
+
+/** What placing an annotation puts down: a new one, or one that exists (its node). */
+type AnnotationPlace = 'new' | { index: number };
+
 type Tool = 'translate' | 'rotate';
 
 /** A change made in the viewport, for Studio to write to the document as one edit. */
@@ -69,6 +75,8 @@ type ViewportEdit =
       }
     /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
     | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean }
+    /** A new annotation placed: the node of the splat it's on, where it is and the view it was placed from, in world space. */
+    | { kind: 'annotation-placed'; parent: number; position: Point; view: { position: Point; target: Point } }
     /** A volume placed: the volume, its shapes sized as dragged out, and where its node went, in its parent's space. */
     | { kind: 'volume'; index: number; volume: Volume; position: [number, number, number]; placed: true }
     /**
@@ -90,6 +98,8 @@ type EditorCallbacks = {
     commit: (edit: ViewportEdit) => void;
     /** Place was armed on a volume or one of its shapes, or ended (null). */
     placing?: (placing: PlaceTarget | null) => void;
+    /** Placing an annotation was armed, or ended (null). */
+    placingAnnotation?: (placing: AnnotationPlace | null) => void;
 };
 
 /** What Place puts down: a volume (its node, every shape sized together), or one of its shapes. */
@@ -115,6 +125,10 @@ type Placing = {
         ended: boolean;
     } | null;
 };
+
+// how far in front of the surface clicked an annotation goes, as a share of its distance from the
+// eye, so its hotspot isn't buried in the splat
+const SURFACE_OFFSET = 0.01;
 
 // samples along an animated camera's path
 const PATH_SAMPLES = 240;
@@ -228,6 +242,12 @@ class Editor {
     private visitorView = false;
 
     private placing: Placing | null = null;
+
+    // placing an annotation, while armed, and how many times it has been, so a pick from an earlier
+    // arming lands in none later
+    private placingAnnotation: AnnotationPlace | null = null;
+
+    private placings = 0;
 
     // lines drawn every frame, as pairs of points
     private lines: { points: Vec3[]; color: Color }[] = [];
@@ -385,6 +405,10 @@ class Editor {
         if (this.placing && (!placed || (this.placing.shape !== null && !placed.shapes[this.placing.shape]))) {
             this.endPlace(false);
         }
+        const placingAnnotation = this.placingAnnotation;
+        if (placingAnnotation && placingAnnotation !== 'new' && !doc.elements?.annotation?.[placingAnnotation.index]) {
+            this.endPlaceAnnotation();
+        }
         this.syncProxies();
         this.attachGizmo();
         this.buildLines();
@@ -420,6 +444,7 @@ class Editor {
         } else {
             this.camera.detach();
             this.endPlace(true);
+            this.endPlaceAnnotation();
         }
         this.attachGizmo();
         this.app.renderNextFrame = true;
@@ -502,6 +527,7 @@ class Editor {
      */
     place(index: number | null, shape: number | null = null) {
         this.endPlace(true);
+        this.endPlaceAnnotation();
         const volume = index === null ? undefined : this.doc?.elements?.volume?.[index];
         if (index === null || !volume || (shape !== null && !volume.shapes[shape]) || !this.editing) return;
         this.placing = { index, shape, volume, drag: null };
@@ -513,6 +539,98 @@ class Editor {
         this.callbacks.placing?.({ volume: index, shape });
         // the shape shows its gizmo while it's placed
         this.syncShape();
+    }
+
+    /**
+     * Arms placing an annotation: a click on a splat in the view puts it there (its node), a little
+     * in front of the surface; a new one is seen from the view as it is, among the annotations of
+     * the splat clicked. Escape, or null, disarms it.
+     *
+     * @param place - What it puts down, or null to disarm.
+     */
+    placeAnnotation(place: AnnotationPlace | null) {
+        this.endPlace(true);
+        this.endPlaceAnnotation();
+        if (!place || !this.editing) return;
+        this.placingAnnotation = place;
+        this.placings++;
+        window.addEventListener('pointerdown', this.onPlaceAnnotationDown, true);
+        window.addEventListener('keydown', this.onPlaceAnnotationKey, true);
+        this.canvas.style.cursor = 'crosshair';
+        this.callbacks.placingAnnotation?.(place);
+    }
+
+    // Placing an annotation: a press on the canvas, taken before the editor camera and the gizmos
+    // see it. A press on no splat leaves it armed
+    private onPlaceAnnotationDown = (e: PointerEvent) => {
+        const place = this.placingAnnotation;
+        if (!place || e.target !== this.canvas || e.button !== 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const armed = this.placings;
+        void this.pickAt(e).then((hit) => {
+            if (this.placingAnnotation !== place || this.placings !== armed || !hit || !this.doc) return;
+            const eye = this.camera.position.clone();
+            const point = hit.clone().sub(eye).mulScalar(1 - SURFACE_OFFSET).add(eye);
+            if (place === 'new') {
+                const splat = this.splatAt(hit);
+                const parent = splat >= 0 ? this.doc.elements?.splat?.[splat]?.node : undefined;
+                if (parent === undefined) return;
+                // seen as the view sees it, orbiting at the annotation's depth
+                const forward = this.camera.target.clone().sub(eye).normalize();
+                const target = forward.clone().mulScalar(forward.dot(point.clone().sub(eye))).add(eye);
+                this.callbacks.commit({
+                    kind: 'annotation-placed',
+                    parent,
+                    position: array(point),
+                    view: { position: array(eye), target: array(target) }
+                });
+            } else {
+                // its node moves there, keeping its turn and scale
+                const node = this.doc.elements?.annotation?.[place.index]?.node;
+                if (node === undefined) return;
+                const entity = this.scene.nodeEntity(node);
+                entity.setPosition(point);
+                this.callbacks.commit({
+                    kind: 'node',
+                    index: node,
+                    transform: {
+                        position: array(entity.getLocalPosition()),
+                        rotation: array(entity.getLocalEulerAngles(), 3),
+                        scale: round(entity.getLocalScale().x)
+                    }
+                });
+            }
+            this.endPlaceAnnotation();
+        });
+    };
+
+    private onPlaceAnnotationKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.endPlaceAnnotation();
+    };
+
+    private endPlaceAnnotation() {
+        if (!this.placingAnnotation) return;
+        this.placingAnnotation = null;
+        window.removeEventListener('pointerdown', this.onPlaceAnnotationDown, true);
+        window.removeEventListener('keydown', this.onPlaceAnnotationKey, true);
+        this.canvas.style.cursor = '';
+        this.callbacks.placingAnnotation?.(null);
+    }
+
+    /**
+     * Moves the view to look from a point at another, both in a node's space, as an annotation is
+     * seen.
+     *
+     * @param node - The node.
+     * @param view - The eye and the point it looks at.
+     * @param fov - The field of view, degrees.
+     */
+    lookFrom(node: number, view: { position: readonly number[]; target: readonly number[] }, fov: number) {
+        this.camera.look(this.scene.toWorld(node, view.position), this.scene.toWorld(node, view.target), fov);
     }
 
     /**
@@ -637,6 +755,7 @@ class Editor {
         this.canvas.removeEventListener('pointerdown', this.onPointerDown);
         this.canvas.removeEventListener('pointerup', this.onPointerUp);
         this.endPlace(true);
+        this.endPlaceAnnotation();
         this.camera.detach();
         for (const gizmo of this.gizmos()) gizmo.destroy();
         this.proxyRoot.destroy();
@@ -1337,5 +1456,5 @@ class Editor {
     }
 }
 
-export type { EditorTarget, PlaceTarget, Tool, ViewportEdit };
+export type { AnnotationPlace, EditorTarget, PlaceTarget, Tool, ViewportEdit };
 export { Editor };

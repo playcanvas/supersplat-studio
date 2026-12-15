@@ -14,8 +14,8 @@ const KINDS: Record<string, string> = {
 type Labelled = { name?: string; node?: number; title?: string };
 
 /**
- * What an element is called: its own name, else its node's (an annotation's title, its node usually
- * holding others), else its kind and number. Components start with no name, so naming the node
+ * What an element is called: its own name, else its node's (an annotation's title), else its kind
+ * and number (an annotation's from 1, as its hotspot shows). Components start with no name, so naming the node
  * names what's on it, and a name of the component's own overrides it.
  *
  * @param doc - The document.
@@ -29,7 +29,21 @@ const elementLabel = (doc: ExperienceSettingsV3, type: string, index: number, ow
     const element = (doc.elements as Record<string, Labelled[] | undefined> | undefined)?.[type]?.[index];
     const named = element && (own ? element : { ...element, name: undefined });
     const name = named && (type === 'annotation' ? (named.name ?? named.title) : elementName(doc, named));
-    return name || `${KINDS[type] ?? type} ${index}`;
+    // an annotation by the number its hotspot shows
+    return name || `${KINDS[type] ?? type} ${type === 'annotation' ? index + 1 : index}`;
 };
 
-export { elementLabel };
+/**
+ * What a node is called when it has no name: an annotation's node what its annotation is, the
+ * rest by their number.
+ *
+ * @param doc - The document.
+ * @param index - The node.
+ * @returns Its name.
+ */
+const nodePlaceholder = (doc: ExperienceSettingsV3, index: number): string => {
+    const annotation = doc.elements?.annotation?.findIndex((a) => a.node === index) ?? -1;
+    return annotation >= 0 ? elementLabel(doc, 'annotation', annotation) : `Node ${index}`;
+};
+
+export { elementLabel, nodePlaceholder };

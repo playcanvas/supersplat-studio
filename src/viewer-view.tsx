@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import '@playcanvas/supersplat-viewer/viewer.css';
 
 import { Editor } from './editor/editor';
-import type { EditorTarget, PlaceTarget, Tool, ViewportEdit } from './editor/editor';
+import type { AnnotationPlace, EditorTarget, PlaceTarget, Tool, ViewportEdit } from './editor/editor';
 import type { ProjectSource } from './scene/project';
 
 type ViewerViewProps = {
@@ -24,6 +24,12 @@ type ViewerViewProps = {
     onCommit: (edit: ViewportEdit) => void;
     /** Place was armed on a volume or one of its shapes, or ended (null). */
     onPlacing?: (placing: PlaceTarget | null) => void;
+    /** Placing an annotation was armed, or ended (null). */
+    onPlacingAnnotation?: (placing: AnnotationPlace | null) => void;
+    /** The selected annotation, whose panel shows by its hotspot while editing, or null. */
+    annotation: number | null;
+    /** A hotspot clicked while editing chose this annotation. */
+    onSelectAnnotation: (annotation: number) => void;
     /** Whether the volumes' outlines show. */
     showVolumes: boolean;
     /** Whether the view shows the scene with no widgets, as a visitor sees it. */
@@ -49,6 +55,9 @@ const ViewerView = ({
     onSelect,
     onCommit,
     onPlacing,
+    onPlacingAnnotation,
+    annotation,
+    onSelectAnnotation,
     showVolumes,
     preview,
     playingEffects,
@@ -63,10 +72,10 @@ const ViewerView = ({
     // the editor in use: the render that replaces a viewer still holds the one destroyed with it
     const live = useRef<Editor | null>(null);
     // the latest callbacks, for the editor made once per viewer
-    const callbacks = useRef({ onSelect, onCommit, onPlacing });
+    const callbacks = useRef({ onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation });
     useEffect(() => {
-        callbacks.current = { onSelect, onCommit, onPlacing };
-    }, [onSelect, onCommit, onPlacing]);
+        callbacks.current = { onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation };
+    }, [onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation]);
 
     // one viewer per open scene. It reads the document's relative asset urls through the scene's
     // base: a folder's are served by Studio's service worker
@@ -94,7 +103,8 @@ const ViewerView = ({
                 made = new Editor(created, {
                     select: (t) => callbacks.current.onSelect(t),
                     commit: (e) => callbacks.current.onCommit(e),
-                    placing: (placing) => callbacks.current.onPlacing?.(placing)
+                    placing: (placing) => callbacks.current.onPlacing?.(placing),
+                    placingAnnotation: (placing) => callbacks.current.onPlacingAnnotation?.(placing)
                 });
                 live.current = made;
                 setViewer(created);
@@ -151,6 +161,21 @@ const ViewerView = ({
         setMode(viewer, playing ? 'play' : 'edit');
         editor.setEditing(!playing);
     }, [viewer, editor, playing]);
+
+    // While editing, the selected annotation's panel shows by its hotspot, and a hotspot clicked
+    // selects its annotation (a click elsewhere selects in the editor). Playing, the visitor's
+    // choice is the viewer's own. After the mode and the document, which clear the viewer's choice
+    useEffect(() => {
+        if (!viewer || playing || viewer.state.selectedAnnotation === annotation) return;
+        if (annotation === null || annotation < viewer.annotations.length) viewer.selectAnnotation(annotation);
+    }, [viewer, playing, annotation, document]);
+    useEffect(() => {
+        if (!viewer || playing) return;
+        const handle = viewer.events.on('selectedAnnotation:changed', (value: number | null) => {
+            if (value !== null) callbacks.current.onSelectAnnotation(value);
+        });
+        return () => handle.off();
+    }, [viewer, playing]);
 
     return (
         <div className={playing ? 'viewer-view playing' : 'viewer-view'}>

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import type { Editor, PlaceTarget } from '../editor/editor';
+import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
 import type { Path } from '../scene/edit';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
@@ -13,6 +13,7 @@ import { PanelHeader } from '../ui-kit';
 import type { MenuItem } from '../ui-kit';
 
 import { AnimationInspector } from './animation-inspector';
+import { AnnotationInspector } from './annotation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
 import { ComponentGrip } from './component-grip';
@@ -67,6 +68,8 @@ type InspectorProps = {
     onSelect: (selection: Selection) => void;
     /** What Place is armed on, or null. */
     placing: PlaceTarget | null;
+    /** What placing an annotation puts down, while armed, or null. */
+    placingAnnotation: AnnotationPlace | null;
     /** A component's drag from its header started (what it is) or ended (null). */
     onDragComponent: (target: Selection | null) => void;
     /** The menu of components to add to a node. */
@@ -105,6 +108,7 @@ const InspectorBody = ({
     onCompression,
     onSelect,
     placing,
+    placingAnnotation,
     onDragComponent,
     componentItems
 }: InspectorProps) => {
@@ -138,7 +142,6 @@ const InspectorBody = ({
                 edit={edit}
                 source={record ? { record, check: checks[record.id] ?? null } : null}
                 onCompression={onCompression}
-                onChange={(next) => apply({ ...scene, doc: next })}
                 keying={keying}
                 actions={actions}
             />
@@ -182,6 +185,19 @@ const InspectorBody = ({
                             viewer={viewer}
                             onGoTo={() => editor?.lookThrough(i)}
                             onChange={(next) => apply({ ...scene, doc: next })}
+                            actions={actions}
+                        />
+                    );
+                } else if (type === 'annotation') {
+                    view = (
+                        <AnnotationInspector
+                            scene={scene}
+                            index={i}
+                            edit={edit}
+                            apply={(next) => apply(next)}
+                            onChange={(next) => apply({ ...scene, doc: next })}
+                            editor={editor && loaded ? editor : null}
+                            placing={placingAnnotation !== null && placingAnnotation !== 'new' && placingAnnotation.index === i}
                             actions={actions}
                         />
                     );

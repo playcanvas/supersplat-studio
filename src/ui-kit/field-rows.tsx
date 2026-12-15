@@ -35,10 +35,21 @@ const TextRow = ({
     value,
     onChange,
     disabled,
-    placeholder
-}: RowProps<string> & { placeholder?: string }) => (
+    placeholder,
+    maxLength,
+    multiline,
+    focusOnShow
+}: RowProps<string> & { placeholder?: string; maxLength?: number; multiline?: boolean; focusOnShow?: boolean }) => (
     <PropertyRow label={label} title={title} clipboard={textField(value, onChange)}>
-        <TextInput value={value} placeholder={placeholder} disabled={disabled} onChange={onChange} />
+        <TextInput
+            value={value}
+            placeholder={placeholder}
+            disabled={disabled}
+            maxLength={maxLength}
+            multiline={multiline}
+            focusOnShow={focusOnShow}
+            onChange={onChange}
+        />
     </PropertyRow>
 );
 

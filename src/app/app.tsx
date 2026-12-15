@@ -1,10 +1,11 @@
 import { getEditorScene, getSplatSequence, getViewPose } from '@playcanvas/supersplat-viewer/authoring';
+import { ANNOTATION_LIMITS } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ACCEPTED, queue } from '../convert/queue';
 import type { SavedJob } from '../convert/streamed-sog/job-persistence';
-import type { Editor, EditorTarget, PlaceTarget, Tool, ViewportEdit } from '../editor/editor';
+import type { AnnotationPlace, Editor, EditorTarget, PlaceTarget, Tool, ViewportEdit } from '../editor/editor';
 import { componentItems, newItems } from '../panels/add-menus';
 import type { Adders } from '../panels/add-menus';
 import { ConvertScreen } from '../panels/convert-screen';
@@ -22,6 +23,7 @@ import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
 import { elementLabel } from '../scene/names';
 import {
+    addAnnotation,
     addCamera,
     addCameraNode,
     addNode,
@@ -80,6 +82,8 @@ const App = () => {
     const [showVolumes, setShowVolumes] = useState(true);
     const [preview, setPreview] = useState(false);
     const [placing, setPlacing] = useState<PlaceTarget | null>(null);
+    // placing an annotation, while armed
+    const [placingAnnotation, setPlacingAnnotation] = useState<AnnotationPlace | null>(null);
     // a volume, or a shape's node, just added (by id), whose Place joins the step that added it
     const justAdded = useRef<string | null>(null);
     // what Place arms on next, once the viewport has it: a volume or a shape (by its node) just added
@@ -657,16 +661,23 @@ const App = () => {
         [draggedSplat, draggedSequence, draggedName]
     );
 
-    // what the viewport's gizmos are on: a node, a camera or a volume
+    // what the viewport's gizmos are on: a node, a camera or a volume, or an annotation's node
     const targetKind =
         current.kind === 'node'
             ? 'node'
             : current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
               ? current.type
               : null;
+    const annotationNode =
+        current.kind === 'element' && current.type === 'annotation' ? doc?.elements?.annotation?.[index]?.node : undefined;
     const target = useMemo<EditorTarget | null>(
-        () => (targetKind ? { kind: targetKind, index } : null),
-        [targetKind, index]
+        () =>
+            targetKind
+                ? { kind: targetKind, index }
+                : annotationNode !== undefined
+                  ? { kind: 'node', index: annotationNode }
+                  : null,
+        [targetKind, index, annotationNode]
     );
 
     // what Add Key keys: a camera, or a node, as a splat's or a volume's
@@ -676,6 +687,14 @@ const App = () => {
             : undefined;
     const keyTarget: EditorTarget | null =
         target?.kind !== 'volume' && target ? target : keyNode !== undefined ? { kind: 'node', index: keyNode } : null;
+    // the annotation selected, or its node, whose panel shows by its hotspot while editing
+    const annotationIndex =
+        current.kind === 'element' && current.type === 'annotation'
+            ? index
+            : current.kind === 'node'
+              ? (doc?.elements?.annotation?.findIndex((a) => a.node === index) ?? -1)
+              : -1;
+    const selectedAnnotation = annotationIndex >= 0 ? annotationIndex : null;
 
     // a camera or node clicked in the viewport, or nothing (the scene)
     const onViewportSelect = useCallback(
@@ -723,6 +742,11 @@ const App = () => {
                 const added = change.placed && justAdded.current === scene.ids.nodes[shape.node];
                 if (added) amend({ ...scene, doc: next });
                 else store.apply({ ...scene, doc: next });
+            } else if (change.kind === 'annotation-placed') {
+                if (!scene) return;
+                const added = addAnnotation(scene, change.parent, change.position, change.view);
+                store.apply(added.scene);
+                setSelection({ kind: 'element', type: 'annotation', id: added.id });
             } else if (change.kind === 'node' && change.previewed) {
                 // a node shown at the animation's transform changes the animation
                 keyingRef.current.editTransform(change.index, change.transform);
@@ -761,6 +785,15 @@ const App = () => {
             editor.place(placed.volume, placed.shape);
         }
     }, [scene, editor]);
+
+    // a hotspot clicked while editing selects its annotation
+    const onSelectAnnotation = useCallback(
+        (annotation: number) => {
+            const id = scene?.ids.elements.annotation?.[annotation];
+            if (id) setSelection({ kind: 'element', type: 'annotation', id });
+        },
+        [scene]
+    );
 
     const onViewer = useCallback((next: ViewerHandle | null, nextEditor: Editor | null) => {
         setViewer(next);
@@ -801,6 +834,10 @@ const App = () => {
                       placeNext.current = { volume: added.id };
                       apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
                   }
+                : undefined,
+        annotation:
+            loaded && editor && (scene.doc.elements?.annotation?.length ?? 0) < ANNOTATION_LIMITS.maxCount
+                ? () => editor.placeAnnotation('new')
                 : undefined,
         shape: (volume, shape) => {
             const added = addShape(scene, volume, shape);
@@ -1069,6 +1106,9 @@ const App = () => {
                                 onSelect={onViewportSelect}
                                 onCommit={onViewportCommit}
                                 onPlacing={onPlacing}
+                                onPlacingAnnotation={setPlacingAnnotation}
+                                annotation={selectedAnnotation}
+                                onSelectAnnotation={onSelectAnnotation}
                                 showVolumes={showVolumes}
                                 preview={preview}
                                 playingEffects={playingEffects}
@@ -1094,6 +1134,9 @@ const App = () => {
                                 }}
                                 onResumeConversion={onResumeConversion}
                             />
+                        )}
+                        {placingAnnotation === 'new' && (
+                            <div className="place-hint">Click a splat to put the annotation there. Escape cancels.</div>
                         )}
                         {emptyScene && !playing && (
                             <div className="empty-hint">
@@ -1138,6 +1181,7 @@ const App = () => {
                                 onCompression={(id, compression) => project.updateRecord(id, { compression })}
                                 onSelect={choose}
                                 placing={placing}
+                                placingAnnotation={placingAnnotation}
                                 onDragComponent={setDraggingRow}
                                 componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
                             />

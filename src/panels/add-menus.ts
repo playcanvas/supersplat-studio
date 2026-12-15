@@ -26,15 +26,24 @@ type Adders = {
     cameraOn?: (node: number) => void;
     /** A volume on a node, its first shape of a kind. */
     volumeOn?: (node: number, shape: ShapeType) => void;
+    /** An annotation placed by a click on a splat, on a node of its own among the splat's annotations. */
+    annotation?: () => void;
 };
+
+// what the Annotation rows say: what a click does, or why it can't
+const annotationTitle = (adders: Adders) =>
+    adders.annotation
+        ? 'A point of interest: click a splat in the view to put it there'
+        : 'Annotations can be added once the scene has loaded, up to 50';
 
 // a row for each kind of shape
 const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
     VOLUME_SHAPES.map((s) => ({ text: s.label, icon: s.icon, onSelect: () => onSelect(s.value) }));
 
 /**
- * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, splats
- * from files. Each goes under `parent`.
+ * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
+ * annotation (among the annotations of the splat clicked), splats from files. Each goes under
+ * `parent`, but the annotation.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -81,6 +90,13 @@ const newItems = (
                   disabled: full,
                   items: shapeRows((kind) => shape(volume, kind))
               },
+        {
+            text: 'Annotation',
+            icon: 'annotation',
+            title: annotationTitle(adders),
+            disabled: !adders.annotation,
+            onSelect: () => adders.annotation?.()
+        },
         null,
         {
             text: 'Splat from file…',
@@ -120,6 +136,7 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             disabled: !volumeOn || hasVolume,
             items: shapeRows((kind) => volumeOn?.(node, kind))
         },
+
         {
             text: 'Splat from file…',
             icon: 'import',

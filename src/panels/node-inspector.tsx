@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Keying } from '../app/use-keying';
 import type { NodeTransform } from '../scene/animation';
 import type { Path } from '../scene/edit';
+import { nodePlaceholder } from '../scene/names';
 import {
     ActionRow,
     Button,
@@ -110,7 +111,7 @@ const NodeInspector = ({ doc, index, edit, keying, componentItems, children }: N
                 <TextRow
                     label="Name"
                     value={node.name ?? ''}
-                    placeholder={`Node ${index}`}
+                    placeholder={nodePlaceholder(doc, index)}
                     onChange={(v) => edit(np('name'), v || undefined)}
                 />
             </PanelSection>
