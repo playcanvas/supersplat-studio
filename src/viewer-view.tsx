@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import '@playcanvas/supersplat-viewer/viewer.css';
 
 import { Editor } from './editor/editor';
-import type { AnnotationPlace, EditorTarget, PlaceTarget, Tool, ViewportEdit } from './editor/editor';
+import type { AnnotationPlace, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit } from './editor/editor';
 import type { ProjectSource } from './scene/project';
 
 type ViewerViewProps = {
@@ -30,8 +30,12 @@ type ViewerViewProps = {
     annotation: number | null;
     /** A hotspot clicked while editing chose this annotation. */
     onSelectAnnotation: (annotation: number) => void;
-    /** Whether the volumes' outlines show. */
-    showVolumes: boolean;
+    /** A camera key's frustum clicked: the timeline goes to it. */
+    onSeek: (animation: number, time: number) => void;
+    /** What the view shows, by kind. */
+    shown: Shown;
+    /** The nodes hidden in the view, with what's under them. */
+    hidden: readonly number[];
     /** Whether the view shows the scene with no widgets, as a visitor sees it. */
     preview: boolean;
     /** The effects that play while editing (those moving over time, a wind), or null for all. */
@@ -58,7 +62,9 @@ const ViewerView = ({
     onPlacingAnnotation,
     annotation,
     onSelectAnnotation,
-    showVolumes,
+    onSeek,
+    shown,
+    hidden,
     preview,
     playingEffects,
     onViewer
@@ -72,10 +78,10 @@ const ViewerView = ({
     // the editor in use: the render that replaces a viewer still holds the one destroyed with it
     const live = useRef<Editor | null>(null);
     // the latest callbacks, for the editor made once per viewer
-    const callbacks = useRef({ onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation });
+    const callbacks = useRef({ onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation, onSeek });
     useEffect(() => {
-        callbacks.current = { onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation };
-    }, [onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation]);
+        callbacks.current = { onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation, onSeek };
+    }, [onSelect, onCommit, onPlacing, onPlacingAnnotation, onSelectAnnotation, onSeek]);
 
     // one viewer per open scene. It reads the document's relative asset urls through the scene's
     // base: a folder's are served by Studio's service worker
@@ -104,7 +110,8 @@ const ViewerView = ({
                     select: (t) => callbacks.current.onSelect(t),
                     commit: (e) => callbacks.current.onCommit(e),
                     placing: (placing) => callbacks.current.onPlacing?.(placing),
-                    placingAnnotation: (placing) => callbacks.current.onPlacingAnnotation?.(placing)
+                    placingAnnotation: (placing) => callbacks.current.onPlacingAnnotation?.(placing),
+                    seek: (animation, time) => callbacks.current.onSeek(animation, time)
                 });
                 live.current = made;
                 setViewer(created);
@@ -144,8 +151,14 @@ const ViewerView = ({
         if (editor === live.current) editor?.setTool(tool);
     }, [editor, tool]);
     useEffect(() => {
-        if (editor === live.current) editor?.setShowVolumes(showVolumes);
-    }, [editor, showVolumes]);
+        if (editor === live.current) editor?.setShown(shown);
+    }, [editor, shown]);
+    // a list Studio makes anew as it renders, so compared by what it holds; after the document,
+    // whose nodes they name
+    const hiddenKey = hidden.join();
+    useEffect(() => {
+        if (editor === live.current) editor?.setHidden(hiddenKey ? hiddenKey.split(',').map(Number) : []);
+    }, [editor, hiddenKey, document]);
     useEffect(() => {
         if (editor === live.current) editor?.setVisitorView(preview);
     }, [editor, preview]);

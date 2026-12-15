@@ -84,6 +84,21 @@
         @apply absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-kit-island;
     }
 
+    /* a camera mode's own settings, under its toggle, indented */
+    .mode-settings .kit-property-row-label {
+        padding-left: 14px;
+    }
+
+    /* Show: its panel over the button, rising from the toolbar */
+    .show-button {
+        position: relative;
+        display: inline-flex;
+    }
+
+    .show-panel {
+        @apply absolute bottom-full left-1/2 mb-3 w-[220px] -translate-x-1/2 pb-2;
+    }
+
     /* the panels' buttons, down the window's right edge */
     .right-toolbar {
         @apply shrink-0 border-l border-kit-darker;

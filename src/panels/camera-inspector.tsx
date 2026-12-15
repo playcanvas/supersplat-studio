@@ -7,6 +7,7 @@ import type {
     Transition
 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
@@ -24,6 +25,7 @@ import {
     SelectRow,
     SliderRow,
     TextRow,
+    Toggle,
     ToggleRow,
     useTimeValue
 } from '../ui-kit';
@@ -49,6 +51,14 @@ const RANGE_LABELS: Record<RangeKey, string> = {
     yaw: 'Yaw (°)',
     distance: 'Distance'
 };
+
+const RANGE_TITLES: Record<RangeKey, string> = {
+    pitch: 'Limit how far above and below the horizon the visitor can orbit to',
+    yaw: 'Limit how far either side of the camera’s view the visitor can orbit to',
+    distance: 'Limit how near and far from the point it orbits the visitor can go'
+};
+
+const MODE_LABELS: Record<CameraMode, string> = { orbit: 'Orbit', fly: 'Fly', walk: 'Walk' };
 
 // values that move a node; an animation writing them on a camera's node keeps it locked
 const PLACE = ['position', 'rotation', 'lookAt'];
@@ -212,7 +222,7 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                 />
                 <PropertyRow
                     label="Focus"
-                    title="How far ahead the point it orbits is, in its node's units: the frustum's dot"
+                    title="How far ahead the point it looks at and orbits is, in its node's units: the far end of its frustum in the view, which you can drag"
                 >
                     <NumericInput
                         value={camera.focus}
@@ -381,15 +391,6 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                     />
                 ) : (
                     <>
-                        {MODES.map((mode) => (
-                            <ToggleRow
-                                key={mode}
-                                label={`Offer ${mode}`}
-                                value={offered.includes(mode)}
-                                disabled={offered.length === 1 && offered[0] === mode}
-                                onChange={(on) => toggleMode(mode, on)}
-                            />
-                        ))}
                         <SelectRow
                             label="Starting mode"
                             value={controls.mode ?? ''}
@@ -404,48 +405,62 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                                 setControls(next);
                             }}
                         />
-                        {offered.includes('orbit') &&
-                            (Object.keys(DEFAULT_RANGES) as RangeKey[]).map((key) => {
-                                const range = orbit[key];
-                                return (
-                                    <div key={key}>
+                        {/* each mode offered, its own settings under it */}
+                        {MODES.map((mode) => (
+                            <Fragment key={mode}>
+                                <ToggleRow
+                                    label={MODE_LABELS[mode]}
+                                    title={`Offered to the visitor; one mode always is`}
+                                    value={offered.includes(mode)}
+                                    disabled={offered.length === 1 && offered[0] === mode}
+                                    onChange={(on) => toggleMode(mode, on)}
+                                />
+                                {mode === 'orbit' && offered.includes('orbit') && (
+                                    <div className="mode-settings">
+                                        {(Object.keys(DEFAULT_RANGES) as RangeKey[]).map((key) => {
+                                            const range = orbit[key];
+                                            return (
+                                                <PropertyRow key={key} label={RANGE_LABELS[key]} title={RANGE_TITLES[key]}>
+                                                    <Toggle
+                                                        label={`Limit orbit ${key}`}
+                                                        value={!!range}
+                                                        onChange={(on) =>
+                                                            edit(cp('controls', 'orbit', key), on ? DEFAULT_RANGES[key] : undefined)
+                                                        }
+                                                    />
+                                                    {range && (
+                                                        <>
+                                                            <NumericInput
+                                                                label={`${key} min`}
+                                                                value={range[0]}
+                                                                step={key === 'distance' ? 0.1 : 1}
+                                                                onChange={(v) =>
+                                                                    edit(cp('controls', 'orbit', key), [v, Math.max(v, range[1])])
+                                                                }
+                                                            />
+                                                            <NumericInput
+                                                                label={`${key} max`}
+                                                                value={range[1]}
+                                                                step={key === 'distance' ? 0.1 : 1}
+                                                                onChange={(v) =>
+                                                                    edit(cp('controls', 'orbit', key), [Math.min(v, range[0]), v])
+                                                                }
+                                                            />
+                                                        </>
+                                                    )}
+                                                </PropertyRow>
+                                            );
+                                        })}
                                         <ToggleRow
-                                            label={`Limit orbit ${key}`}
-                                            value={!!range}
-                                            onChange={(on) =>
-                                                edit(cp('controls', 'orbit', key), on ? DEFAULT_RANGES[key] : undefined)
-                                            }
+                                            label="Pan"
+                                            title="Whether the visitor can move the point it orbits"
+                                            value={orbit.pan ?? true}
+                                            onChange={(v) => edit(cp('controls', 'orbit', 'pan'), v)}
                                         />
-                                        {range && (
-                                            <PropertyRow label={RANGE_LABELS[key]}>
-                                                <NumericInput
-                                                    label={`${key} min`}
-                                                    value={range[0]}
-                                                    step={key === 'distance' ? 0.1 : 1}
-                                                    onChange={(v) =>
-                                                        edit(cp('controls', 'orbit', key), [v, Math.max(v, range[1])])
-                                                    }
-                                                />
-                                                <NumericInput
-                                                    label={`${key} max`}
-                                                    value={range[1]}
-                                                    step={key === 'distance' ? 0.1 : 1}
-                                                    onChange={(v) =>
-                                                        edit(cp('controls', 'orbit', key), [Math.min(v, range[0]), v])
-                                                    }
-                                                />
-                                            </PropertyRow>
-                                        )}
                                     </div>
-                                );
-                            })}
-                        {offered.includes('orbit') && (
-                            <ToggleRow
-                                label="Allow pan"
-                                value={orbit.pan ?? true}
-                                onChange={(v) => edit(cp('controls', 'orbit', 'pan'), v)}
-                            />
-                        )}
+                                )}
+                            </Fragment>
+                        ))}
                         <SelectRow
                             label="Bounds"
                             title="A volume keeping the visitor in: orbit's focus point, or the camera in fly and walk"

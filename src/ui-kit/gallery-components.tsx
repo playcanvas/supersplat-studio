@@ -73,6 +73,7 @@ const GalleryComponents = () => {
     const [solo, setSolo] = useState(false);
     const [selected, setSelected] = useState<string | null>('tree');
     const [closed, setClosed] = useState<Set<string>>(new Set());
+    const [hidden, setHidden] = useState<Set<string>>(new Set(['sky']));
     const [names, setNames] = useState<Record<string, string>>({});
     const [tool, setTool] = useState<'select' | 'brush'>('select');
     const [panel, setPanel] = useState<'overlays' | 'colors' | null>('colors');
@@ -88,7 +89,8 @@ const GalleryComponents = () => {
         open: item.branch ? !closed.has(item.key) : undefined,
         draggable: true,
         renamable: true,
-        deletable: true
+        deletable: true,
+        visible: !hidden.has(item.key)
     }));
 
     return (
@@ -218,6 +220,14 @@ const GalleryComponents = () => {
                         }
                         onRename={(key, name) => setNames((n) => ({ ...n, [key]: name ?? key }))}
                         onDelete={() => undefined}
+                        onVisible={(key, visible) =>
+                            setHidden((h) => {
+                                const next = new Set(h);
+                                if (visible) next.delete(key);
+                                else next.add(key);
+                                return next;
+                            })
+                        }
                         onDrop={() => undefined}
                         className="max-h-[220px] flex-none"
                     />

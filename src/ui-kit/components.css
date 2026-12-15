@@ -755,7 +755,7 @@
         text-transform: uppercase;
     }
 
-    .kit-tree-delete {
+    .kit-tree-eye {
         display: flex;
         flex-shrink: 0;
         padding: 4px;
@@ -765,8 +765,13 @@
         cursor: pointer;
     }
 
-    .kit-tree-delete:hover {
+    .kit-tree-eye:hover {
         color: var(--kit-text-primary);
+    }
+
+    /* hidden: the eye shut, and dimmer, so the hidden rows stand out down the column */
+    .kit-tree-eye.off {
+        color: var(--kit-text-dark);
     }
 }
 

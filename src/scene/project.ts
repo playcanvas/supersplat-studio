@@ -41,6 +41,12 @@ type SourceRecord = Stat & {
     built: (Stat & { compression: Compression }) | null;
 };
 
+/** What Studio keeps about how the project is edited, never published. */
+type StudioMetadata = {
+    /** The nodes hidden in the edit view, by index, with what's under them. */
+    hidden?: number[];
+};
+
 type StudioFile = {
     version: 1;
     /** Names the project's source handles in this browser. */
@@ -48,6 +54,7 @@ type StudioFile = {
     /** Gaussians a proxy has at most. */
     proxyTarget: number;
     sources: SourceRecord[];
+    metadata?: StudioMetadata;
 };
 
 /**
@@ -306,7 +313,7 @@ const checkSource = async (studio: StudioFile, record: SourceRecord, ask: boolea
     }
 };
 
-export type { Compression, OpenScene, ProjectSource, SourceCheck, SourceRecord, Stat, StudioFile };
+export type { Compression, OpenScene, ProjectSource, SourceCheck, SourceRecord, Stat, StudioFile, StudioMetadata };
 export {
     checkSource,
     createProject,

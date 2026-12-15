@@ -30,6 +30,10 @@ type OutlinerProps = {
     onDragChange?: (target: Selection | null) => void;
     /** A component being dragged from the inspector, which a node's row takes, moving it there. */
     componentDrag?: { type: string; index: number } | null;
+    /** The nodes hidden in the view, by id. */
+    hidden: ReadonlySet<string>;
+    /** A node's eye clicked: hide it in the view, with what's under it, or show it. */
+    onHide: (id: string, hidden: boolean) => void;
 };
 
 const ELEMENT_LABELS: Record<string, string> = {
@@ -93,7 +97,8 @@ const same = (a: Selection, b: Selection) =>
  * under it, or between two to place it beside them. What a node carries is shown in the inspector
  * (its row shows the icon of the first); a component's header there drags onto a node to move it.
  * Components on no node (a non-spatial sound) sit under the scene;
- * double-click, F2 or Enter renames; Delete removes; right-click for the rest. Arrow keys move
+ * double-click, F2 or Enter renames; Delete removes; a node's eye hides it in the view; right-click
+ * for the rest. Arrow keys move
  * through the rows and open and close nodes. The animations follow the nodes, each marked when
  * it plays on start.
  */
@@ -110,7 +115,9 @@ const Outliner = ({
     onMoveNode,
     onMoveElement,
     onDragChange,
-    componentDrag
+    componentDrag,
+    hidden,
+    onHide
 }: OutlinerProps) => {
     const parent = parents(doc);
     const elements = doc.elements as Record<string, { name?: string; node?: number }[]> | undefined;
@@ -301,6 +308,11 @@ const Outliner = ({
         onMoveNode(what.index, over.owner, before);
     };
 
+    // whether a node above one is hidden, hiding it too
+    const hiddenAbove = (node: number) => {
+        for (let i = parent[node]; i >= 0; i = parent[i]) if (hidden.has(ids.nodes[i])) return true;
+        return false;
+    };
     const items: TreeItem[] = rows.map((row) => ({
         key: row.key,
         depth: row.depth,
@@ -314,7 +326,10 @@ const Outliner = ({
         // a volume stays on its node, its shapes being on that node's children
         draggable: row.kind !== 'animation' && row.kind !== 'volume' && !(row.element && row.owner < 0),
         renamable: true,
-        deletable: true
+        deletable: true,
+        // a node's eye; one under a hidden node dims
+        visible: row.node !== undefined ? !hidden.has(ids.nodes[row.node]) : undefined,
+        dimmed: row.node !== undefined && hiddenAbove(row.node)
     }));
 
     return (
@@ -351,6 +366,10 @@ const Outliner = ({
                 onDelete={(key) => {
                     const row = byKey.get(key);
                     if (row) onDelete(row.target);
+                }}
+                onVisible={(key, visible) => {
+                    const row = byKey.get(key);
+                    if (row?.target.kind === 'node') onHide(row.target.id, !visible);
                 }}
                 dropAt={(from, over, suggested) => {
                     const a = byKey.get(from);

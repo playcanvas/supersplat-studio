@@ -21,16 +21,18 @@ type DevState = {
     selection: Selection;
     select: (selection: Selection) => void;
     play: (playing: boolean) => void;
+    /** The timeline's playhead. */
+    time: () => number;
 };
 
 /**
  * In development, hooks on `window` for driving Studio without the pickers, as the browser checks
  * do (with folders in the origin's private file system): open, start or import a project, make one
- * with a splat, and read the document, viewer, editor, store, selection and recent list.
+ * with a splat, and read the document, viewer, editor, store, selection, recent list and playhead.
  *
  * @param state - What the hooks reach.
  */
-const useDevHooks = ({ open, store, viewer, editor, recent, selection, select, play }: DevState) => {
+const useDevHooks = ({ open, store, viewer, editor, recent, selection, select, play, time }: DevState) => {
     useEffect(() => {
         if (!import.meta.env.DEV) return;
         const hooks = window as unknown as Record<string, unknown>;
@@ -54,7 +56,8 @@ const useDevHooks = ({ open, store, viewer, editor, recent, selection, select, p
         hooks.studioSelection = () => selection;
         hooks.studioRecent = () => recent;
         hooks.studioPlay = play;
-    }, [open, store, viewer, editor, recent, selection, select, play]);
+        hooks.studioTime = time;
+    }, [open, store, viewer, editor, recent, selection, select, play, time]);
 };
 
 export { useDevHooks };

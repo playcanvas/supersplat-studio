@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { ACCEPTED, queue } from '../convert/queue';
 import type { SavedJob } from '../convert/streamed-sog/job-persistence';
-import type { AnnotationPlace, Editor, EditorTarget, PlaceTarget, Tool, ViewportEdit } from '../editor/editor';
+import { SHOW_ALL } from '../editor/editor';
+import type { AnnotationPlace, Editor, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit } from '../editor/editor';
 import { componentItems, newItems } from '../panels/add-menus';
 import type { Adders } from '../panels/add-menus';
 import { ConvertScreen } from '../panels/convert-screen';
@@ -78,8 +79,8 @@ const App = () => {
     // playing the experience, rather than editing it
     const [playing, setPlaying] = useState(false);
     const [tool, setTool] = useState<Tool>('translate');
-    // whether the volumes' outlines show, and the volume Place is armed on
-    const [showVolumes, setShowVolumes] = useState(true);
+    // what the view shows, by kind, and the volume Place is armed on
+    const [shown, setShown] = useState<Shown>(SHOW_ALL);
     const [preview, setPreview] = useState(false);
     const [placing, setPlacing] = useState<PlaceTarget | null>(null);
     // placing an annotation, while armed
@@ -157,6 +158,42 @@ const App = () => {
         }
     });
     const { opened, handover, error } = project;
+
+    // The nodes hidden in the view, by id, kept in studio.json by index: read once a project opens,
+    // written as they change or their nodes renumber
+    const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+    const hiddenFor = useRef<OpenScene | null>(null);
+    const { studio, updateMetadata } = project;
+    useEffect(() => {
+        if (!opened || !scene || hiddenFor.current === opened) return;
+        hiddenFor.current = opened;
+        const saved = studio?.metadata?.hidden ?? [];
+        setHidden(new Set(saved.flatMap((i) => (scene.ids.nodes[i] ? [scene.ids.nodes[i]] : []))));
+    }, [opened, scene, studio]);
+    const hiddenNodes = useMemo(
+        () =>
+            scene
+                ? [...hidden]
+                      .map((id) => scene.ids.nodes.indexOf(id))
+                      .filter((i) => i >= 0)
+                      .sort((a, b) => a - b)
+                : [],
+        [hidden, scene]
+    );
+    useEffect(() => {
+        if (!studio || !opened || hiddenFor.current !== opened) return;
+        if ((studio.metadata?.hidden ?? []).join() !== hiddenNodes.join()) {
+            updateMetadata({ hidden: hiddenNodes.length ? hiddenNodes : undefined });
+        }
+    });
+    const onHide = useCallback((id: string, hide: boolean) => {
+        setHidden((was) => {
+            const next = new Set(was);
+            if (hide) next.add(id);
+            else next.delete(id);
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         listRecent().then(setRecent, () => setRecent([]));
@@ -307,7 +344,6 @@ const App = () => {
         }
     };
 
-    useDevHooks({ open, store, viewer, editor, recent, selection, select: setSelection, play: setPlaying });
 
     // --- pages and the browser's back and forward ---
 
@@ -566,6 +602,17 @@ const App = () => {
     useEffect(() => {
         keyingRef.current = keying;
     });
+    useDevHooks({
+        open,
+        store,
+        viewer,
+        editor,
+        recent,
+        selection,
+        select: setSelection,
+        play: setPlaying,
+        time: keying.time.get
+    });
     // whether the scene has loaded, followed as the viewer reports it
     const subscribeLoaded = useCallback(
         (notify: () => void) => {
@@ -661,32 +708,48 @@ const App = () => {
         [draggedSplat, draggedSequence, draggedName]
     );
 
-    // what the viewport's gizmos are on: a node, a camera or a volume, or an annotation's node
-    const targetKind =
+    // What the selection is to the viewport and the timeline, however it was chosen: the Scene
+    // Manager selects nodes, the viewport and the inspector elements, and both mean the same
+    // thing. A node holding a camera is its camera, one holding a volume its volume; any other
+    // element is its node. A camera is posed and keyed as a camera, whichever way it's selected
+    const lists = doc?.elements as Record<string, { node?: number }[]> | undefined;
+    const selectedNode =
         current.kind === 'node'
-            ? 'node'
-            : current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
-              ? current.type
-              : null;
-    const annotationNode =
-        current.kind === 'element' && current.type === 'annotation' ? doc?.elements?.annotation?.[index]?.node : undefined;
+            ? index
+            : current.kind === 'element' && current.type !== 'effect'
+              ? lists?.[current.type]?.[index]?.node
+              : undefined;
+    const targetKind: EditorTarget['kind'] | null =
+        current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
+            ? current.type
+            : selectedNode === undefined
+              ? null
+              : doc?.elements?.camera?.some((c) => c.node === selectedNode)
+                ? 'camera'
+                : doc?.elements?.volume?.some((v) => v.node === selectedNode)
+                  ? 'volume'
+                  : 'node';
+    const targetIndex =
+        current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
+            ? index
+            : targetKind === 'camera'
+              ? (doc?.elements?.camera?.findIndex((c) => c.node === selectedNode) ?? -1)
+              : targetKind === 'volume'
+                ? (doc?.elements?.volume?.findIndex((v) => v.node === selectedNode) ?? -1)
+                : (selectedNode ?? -1);
     const target = useMemo<EditorTarget | null>(
-        () =>
-            targetKind
-                ? { kind: targetKind, index }
-                : annotationNode !== undefined
-                  ? { kind: 'node', index: annotationNode }
-                  : null,
-        [targetKind, index, annotationNode]
+        () => (targetKind ? { kind: targetKind, index: targetIndex } : null),
+        [targetKind, targetIndex]
     );
 
-    // what Add Key keys: a camera, or a node, as a splat's or a volume's
-    const keyNode =
-        current.kind === 'element' && current.type !== 'camera'
-            ? (doc?.elements as Record<string, { node?: number }[]> | undefined)?.[current.type]?.[index]?.node
-            : undefined;
+    // what Add Key keys: a camera's pose, or else the selection's node's transform (a volume's,
+    // a splat's)
     const keyTarget: EditorTarget | null =
-        target?.kind !== 'volume' && target ? target : keyNode !== undefined ? { kind: 'node', index: keyNode } : null;
+        target?.kind === 'camera'
+            ? target
+            : target?.kind === 'volume'
+              ? { kind: 'node', index: doc!.elements!.volume![target.index].node }
+              : target;
     // the annotation selected, or its node, whose panel shows by its hotspot while editing
     const annotationIndex =
         current.kind === 'element' && current.type === 'annotation'
@@ -785,6 +848,28 @@ const App = () => {
             editor.place(placed.volume, placed.shape);
         }
     }, [scene, editor]);
+
+    // A camera key's frustum clicked in the view: the timeline opens on its animation, at the key,
+    // once it shows that animation
+    const seekTo = useRef<{ id: string; time: number } | null>(null);
+    const onSeek = useCallback(
+        (animation: number, time: number) => {
+            const id = scene?.ids.animations[animation]?.id;
+            if (!id) return;
+            seekTo.current = { id, time };
+            setTimelineAnimation(id);
+            setDock('timeline');
+        },
+        [scene]
+    );
+    useEffect(() => {
+        const seek = seekTo.current;
+        if (!seek || !timeline || timelineAnimation !== seek.id) return;
+        seekTo.current = null;
+        // a frame on, after the timeline starts its animation over from 0
+        const { time } = keying;
+        requestAnimationFrame(() => time.set(seek.time));
+    });
 
     // a hotspot clicked while editing selects its annotation
     const onSelectAnnotation = useCallback(
@@ -1089,6 +1174,8 @@ const App = () => {
                             onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
                             onDragChange={setDraggingRow}
                             componentDrag={draggedComponent}
+                            hidden={hidden}
+                            onHide={onHide}
                         />
                     )}
 
@@ -1109,7 +1196,9 @@ const App = () => {
                                 onPlacingAnnotation={setPlacingAnnotation}
                                 annotation={selectedAnnotation}
                                 onSelectAnnotation={onSelectAnnotation}
-                                showVolumes={showVolumes}
+                                onSeek={onSeek}
+                                shown={shown}
+                                hidden={hiddenNodes}
                                 preview={preview}
                                 playingEffects={playingEffects}
                                 onViewer={onViewer}
@@ -1154,8 +1243,8 @@ const App = () => {
                                 onTool={setTool}
                                 canPlay={loaded}
                                 onPlay={() => setPlaying(true)}
-                                showVolumes={showVolumes}
-                                onShowVolumes={setShowVolumes}
+                                shown={shown}
+                                onShown={setShown}
                                 preview={preview}
                                 onPreview={setPreview}
                             />

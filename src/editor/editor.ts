@@ -13,6 +13,7 @@ import {
     getViewPose,
     pick,
     previewAnimation,
+    setEditHidden,
     setViewThrough,
     sampleTrack,
     setEditView
@@ -38,6 +39,7 @@ import {
     Entity,
     Gizmo,
     Mat4,
+    Quat,
     RotateGizmo,
     SphereGizmo,
     TranslateGizmo,
@@ -63,6 +65,11 @@ type Point = [number, number, number];
 type AnnotationPlace = 'new' | { index: number };
 
 type Tool = 'translate' | 'rotate';
+
+/** What the edit view shows, by kind; none of it is the experience's. */
+type Shown = { splats: boolean; cameras: boolean; paths: boolean; volumes: boolean; annotations: boolean; grid: boolean };
+
+const SHOW_ALL: Shown = { splats: true, cameras: true, paths: true, volumes: true, annotations: true, grid: true };
 
 /** A change made in the viewport, for Studio to write to the document as one edit. */
 type ViewportEdit =
@@ -100,6 +107,8 @@ type EditorCallbacks = {
     placing?: (placing: PlaceTarget | null) => void;
     /** Placing an annotation was armed, or ended (null). */
     placingAnnotation?: (placing: AnnotationPlace | null) => void;
+    /** A camera key's frustum was clicked: the timeline goes to it. */
+    seek?: (animation: number, time: number) => void;
 };
 
 /** What Place puts down: a volume (its node, every shape sized together), or one of its shapes. */
@@ -130,6 +139,13 @@ type Placing = {
 // eye, so its hotspot isn't buried in the splat
 const SURFACE_OFFSET = 0.01;
 
+// a camera's frustum, drawn about this deep, as a share of the scene's radius: a body of its own
+// size, with a line out to its focus
+const FRUSTUM_DEPTH = 0.06;
+
+// how near a camera's focus point a press must be to drag it, px
+const FOCUS_HIT_PX = 8;
+
 // samples along an animated camera's path
 const PATH_SAMPLES = 240;
 
@@ -154,6 +170,26 @@ const segmentDistance = (px: number, py: number, a: Vec3, b: Vec3) => {
     return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
 };
 
+// The engine's camera gizmo, for a v3 camera, which has no clipping planes: no near or far
+// handle, the frustum a small widget of its own size. A patch until the engine's gizmo takes an
+// option for it
+class FocusGizmo extends CameraGizmo {
+    protected _handle(...args: Parameters<CameraGizmo['_handle']>) {
+        return args[3] === 'nearClip' || args[3] === 'farClip' ? false : super._handle(...args);
+    }
+}
+
+// whether a point is inside a triangle, on the screen; one too small to see (a far camera's) has
+// no inside
+const inTriangle = (px: number, py: number, a: Vec3, b: Vec3, c: Vec3) => {
+    if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 4) return false;
+    const side = (p: Vec3, q: Vec3) => (q.x - p.x) * (py - p.y) - (q.y - p.y) * (px - p.x);
+    const ab = side(a, b);
+    const bc = side(b, c);
+    const ca = side(c, a);
+    return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
+};
+
 const COLORS = {
     grid: new Color(1, 1, 1, 0.08),
     axisX: new Color(0.9, 0.3, 0.3, 0.5),
@@ -162,7 +198,9 @@ const COLORS = {
     pathSelected: new Color(1, 0.6, 0.1, 1),
     key: new Color(1, 1, 1, 0.9),
     camera: new Color(0.8, 0.85, 0.9, 1),
-    start: new Color(0.35, 0.9, 0.55, 1),
+    focus: new Color(0.8, 0.85, 0.9, 0.45),
+    // the selected camera, as its path
+    cameraSelected: new Color(1, 0.6, 0.1, 1),
     volume: new Color(0.35, 0.8, 1, 0.45)
 };
 
@@ -223,7 +261,7 @@ class Editor {
 
     private frustums: CameraGizmo;
 
-    private startFrustum: CameraGizmo;
+    private selectedFrustum: CameraGizmo;
 
     private translate: TranslateGizmo;
 
@@ -236,7 +274,18 @@ class Editor {
     private sizing = false;
 
     // whether the volumes' outlines show
-    private showVolumes = true;
+    private shown: Shown = SHOW_ALL;
+
+    // the nodes hidden in the view, with what's under them
+    private hiddenNodes: readonly number[] = [];
+
+    // the selected camera's keys, drawn as small frustums, each with its animation and time
+    private keyFrustums: { animation: number; time: number; points: Vec3[] }[] = [];
+
+    // each camera's focus, how far ahead of its eye in world units; and the focus being dragged
+    private focusDistances: number[] = [];
+
+    private focusDrag: { index: number; id: number; distance: number } | null = null;
 
     /** Showing the scene with no widgets, as a visitor sees it. */
     private visitorView = false;
@@ -267,6 +316,10 @@ class Editor {
 
     // the last press a widget took, so a double-click on it isn't taken as one on the scene
     private widgetPress: { at: number; kind: 'icon' | 'handle' } | null = null;
+
+    // the last camera icon pressed, and when: a double-click on it frames it, though the move
+    // gizmo the first click put on the camera takes the second press
+    private iconPress: { at: number; camera: number } | null = null;
 
     private canvas: HTMLCanvasElement;
 
@@ -318,16 +371,17 @@ class Editor {
         this.proxyRoot = new Entity('studio cameras');
         app.root.addChild(this.proxyRoot);
 
-        this.frustums = new CameraGizmo(cameraComponent, this.layer);
+        this.frustums = new FocusGizmo(cameraComponent, this.layer);
         this.frustums.setTheme({ base: COLORS.camera });
-        this.startFrustum = new CameraGizmo(cameraComponent, this.layer);
-        this.startFrustum.setTheme({ base: COLORS.start });
-        for (const gizmo of [this.frustums, this.startFrustum]) {
+        this.selectedFrustum = new FocusGizmo(cameraComponent, this.layer);
+        this.selectedFrustum.setTheme({ base: COLORS.cameraSelected });
+        for (const gizmo of [this.frustums, this.selectedFrustum]) {
             gizmo.on('icon:select', (entity: Entity) => {
                 // looking through a camera, its icon is at the eye, under every click
                 if (entity.getPosition().distance(this.camera.position) < this.camera.sceneRadius * 1e-4) return;
-                this.widgetPress = { at: performance.now(), kind: 'icon' };
                 const index = this.proxies.indexOf(entity);
+                this.widgetPress = { at: performance.now(), kind: 'icon' };
+                this.iconPress = { at: performance.now(), camera: index };
                 if (index >= 0) callbacks.select({ kind: 'camera', index });
             });
             gizmo.on('handle:start', () => {
@@ -392,6 +446,8 @@ class Editor {
             app.on('prerender', () => this.drawLines())
         );
 
+        // a press on a camera's focus point, before the editor camera and the gizmos
+        window.addEventListener('pointerdown', this.onFocusDown, true);
         // after the gizmos' own listeners, so a press one of them takes shows as taken
         this.canvas.addEventListener('pointerdown', this.onPointerDown);
         this.canvas.addEventListener('pointerup', this.onPointerUp);
@@ -422,6 +478,7 @@ class Editor {
         this.selection = selection;
         // placing ends when what it places isn't the selection any more: the volume, or the shape's node
         if (this.placing && !this.placedSelected(selection)) this.endPlace(true);
+        this.attachProxies(true);
         this.attachGizmo();
         this.buildLines();
     }
@@ -450,10 +507,41 @@ class Editor {
         this.app.renderNextFrame = true;
     }
 
-    /** Shows or hides the volumes' outlines; a selected volume always shows its gizmo. */
-    setShowVolumes(show: boolean) {
-        this.showVolumes = show;
+    /**
+     * Says what the view shows, by kind: splats, cameras, camera paths, volumes' outlines,
+     * annotations and the grid. A selected volume always shows its gizmo.
+     *
+     * @param shown - Each kind, shown or not.
+     */
+    setShown(shown: Shown) {
+        this.shown = shown;
+        this.showHidden();
+    }
+
+    /**
+     * Hides nodes in the view, with everything under them: their splats, cameras, paths, volumes
+     * and annotations.
+     *
+     * @param nodes - The nodes.
+     */
+    setHidden(nodes: readonly number[]) {
+        this.hiddenNodes = nodes;
+        this.showHidden();
+    }
+
+    // What the view hides, in the viewer and in the widgets
+    private showHidden() {
+        if (this.destroyed) return;
+        const { splats, annotations } = this.shown;
+        setEditHidden(this.viewer, { nodes: this.hiddenNodes, splats: !splats, annotations: !annotations });
+        this.attachProxies(true);
+        this.buildLines();
         this.app.renderNextFrame = true;
+    }
+
+    // Whether a node shows in the view: neither it nor a node above it hidden
+    private nodeShown(node: number) {
+        return node < (this.doc?.nodes.length ?? 0) && this.scene.nodeEntity(node).enabled;
     }
 
     /**
@@ -748,12 +836,24 @@ class Editor {
         }
     }
 
+    // Frames a camera, as focus frames a selected one
+    private frameCamera(index: number) {
+        const proxy = this.proxies[index];
+        if (!proxy) return;
+        const bounds = this.viewer.sceneBounds;
+        const radius = bounds ? Math.hypot(...bounds.halfExtents) : 1;
+        this.camera.frame(proxy.getPosition(), radius * 0.25);
+    }
+
     destroy() {
         this.destroyed = true;
         this.handles.forEach((h) => h.off());
         this.canvas.removeEventListener('dblclick', this.onDoubleClick);
         this.canvas.removeEventListener('pointerdown', this.onPointerDown);
         this.canvas.removeEventListener('pointerup', this.onPointerUp);
+        window.removeEventListener('pointerdown', this.onFocusDown, true);
+        window.removeEventListener('pointermove', this.onFocusMove, true);
+        window.removeEventListener('pointerup', this.onFocusUp, true);
         this.endPlace(true);
         this.endPlaceAnnotation();
         this.camera.detach();
@@ -766,6 +866,11 @@ class Editor {
     // pointer, else nothing
     private async click(e: MouseEvent) {
         const clicked = ++this.clicks;
+        const key = this.keyAt(e);
+        if (key) {
+            this.callbacks.seek?.(key.animation, key.time);
+            return;
+        }
         const camera = this.cameraAt(e);
         if (camera >= 0) {
             this.callbacks.select({ kind: 'camera', index: camera });
@@ -788,13 +893,17 @@ class Editor {
     // the pointer, keeping its distance, or stays where it is if there are none there
     private async doubleClick(e: MouseEvent) {
         if (!this.editing || e.button !== 0) return;
-        const press = this.widgetPress;
-        if (press && performance.now() - press.at < WIDGET_PRESS_MS) {
-            if (press.kind === 'icon') this.focus();
+        // the camera pressed, not the selection, which reaches the editor after the first click
+        const icon = this.iconPress;
+        if (icon && performance.now() - icon.at < WIDGET_PRESS_MS) {
+            this.frameCamera(icon.camera);
             return;
         }
-        if (this.cameraAt(e) >= 0) {
-            this.focus();
+        const press = this.widgetPress;
+        if (press && performance.now() - press.at < WIDGET_PRESS_MS) return;
+        const camera = this.cameraAt(e);
+        if (camera >= 0) {
+            this.frameCamera(camera);
             return;
         }
         const point = await this.pickAt(e);
@@ -900,11 +1009,27 @@ class Editor {
         let best = -1;
         let bestDistance = LINE_HIT_PX;
         this.proxies.forEach((proxy, index) => {
+            if (!this.cameraShown(index)) return;
             transform.setTRS(proxy.getPosition(), proxy.getRotation(), Vec3.ONE);
-            const screen = proxy.camera!.camera.getFrustumCorners().map((corner) => {
-                const world = transform.transformPoint(corner, new Vec3());
-                return view.worldToScreen(world, new Vec3());
-            });
+            const toScreen = (local: Vec3) => view.worldToScreen(transform.transformPoint(local, new Vec3()), new Vec3());
+            const corners = proxy.camera!.camera.getFrustumCorners();
+            const screen = corners.map(toScreen);
+            // the up triangle on the near plane's top edge, as the gizmo draws it: a press in it
+            // chooses the camera too
+            const [c0, c1, c2] = corners;
+            const halfWidth = 0.5 * (c2.x - c1.x);
+            const height = 0.5 * (c1.y - c0.y);
+            const mid = new Vec3().add2(c1, c2).mulScalar(0.5);
+            const triangle = [
+                new Vec3(mid.x - 0.4 * halfWidth, mid.y, mid.z),
+                new Vec3(mid.x + 0.4 * halfWidth, mid.y, mid.z),
+                new Vec3(mid.x, mid.y + 0.6 * height, mid.z)
+            ].map(toScreen);
+            if (triangle.every((p) => p.z > 0) && inTriangle(x, y, triangle[0], triangle[1], triangle[2])) {
+                bestDistance = 0;
+                best = index;
+                return;
+            }
             for (let i = 0; i < FRUSTUM_EDGES.length; i += 2) {
                 const a = screen[FRUSTUM_EDGES[i]];
                 const b = screen[FRUSTUM_EDGES[i + 1]];
@@ -917,6 +1042,107 @@ class Editor {
                 }
             }
         });
+        return best;
+    }
+
+    // A camera's focus point in world space, as it's dragged or as the document has it
+    private focusPoint(index: number) {
+        const proxy = this.proxies[index];
+        const distance = this.focusDrag?.index === index ? this.focusDrag.distance : (this.focusDistances[index] ?? 1);
+        return proxy.forward.clone().mulScalar(distance).add(proxy.getPosition());
+    }
+
+    // The selected camera, when its focus point is under the pointer, within a few pixels, or -1.
+    // Only the selected camera's: cameras focus on what they look at, where clicks select splats
+    private focusAt(e: PointerEvent) {
+        const index = this.selection?.kind === 'camera' ? this.selection.index : -1;
+        if (index < 0 || !this.proxies[index] || !this.cameraShown(index)) return -1;
+        const view = this.scene.camera.camera!;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const at = (p: Vec3) => {
+            const s = view.worldToScreen(p, new Vec3());
+            return s.z > 0 ? Math.hypot(s.x - x, s.y - y) : Infinity;
+        };
+        // seen along its view, the point sits on the camera's icon, which keeps the press
+        const onIcon = at(this.proxies[index].getPosition()) < FOCUS_HIT_PX * 3;
+        return at(this.focusPoint(index)) < FOCUS_HIT_PX && !onIcon ? index : -1;
+    }
+
+    // Dragging the selected camera's focus: a press on its point, taken before the editor camera
+    // sees it, slides the point along its view to where the pointer's ray passes nearest; letting
+    // go commits it
+    private onFocusDown = (e: PointerEvent) => {
+        if (e.target !== this.canvas || e.button !== 0 || !this.editing || this.visitorView) return;
+        if (this.placing || this.placingAnnotation) return;
+        const index = this.focusAt(e);
+        if (index < 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.camera.release();
+        this.focusDrag = { index, id: e.pointerId, distance: this.focusDistances[index] };
+        window.addEventListener('pointermove', this.onFocusMove, true);
+        window.addEventListener('pointerup', this.onFocusUp, true);
+    };
+
+    private onFocusMove = (e: PointerEvent) => {
+        const drag = this.focusDrag;
+        if (!drag || e.pointerId !== drag.id) return;
+        e.stopImmediatePropagation();
+        const rect = this.canvas.getBoundingClientRect();
+        const view = this.scene.camera.camera!;
+        const near = view.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, view.nearClip, new Vec3());
+        const far = view.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, view.farClip, new Vec3());
+        // the point on the camera's view nearest the pointer's ray
+        const proxy = this.proxies[drag.index];
+        const origin = proxy.getPosition();
+        const dir = proxy.forward;
+        const ray = far.sub(near).normalize();
+        const w = origin.clone().sub(near);
+        const b = dir.dot(ray);
+        const denom = 1 - b * b;
+        if (denom < 1e-6) return;
+        const t = (b * ray.dot(w) - dir.dot(w)) / denom;
+        drag.distance = Math.max(t, this.camera.sceneRadius * 1e-3);
+        this.app.renderNextFrame = true;
+    };
+
+    private onFocusUp = (e: PointerEvent) => {
+        const drag = this.focusDrag;
+        if (!drag || e.pointerId !== drag.id) return;
+        e.stopImmediatePropagation();
+        window.removeEventListener('pointermove', this.onFocusMove, true);
+        window.removeEventListener('pointerup', this.onFocusUp, true);
+        this.focusDrag = null;
+        if (Math.abs(drag.distance - this.focusDistances[drag.index]) > 1e-6) {
+            this.focusDistances[drag.index] = drag.distance;
+            this.commitCamera(this.proxies[drag.index], 'focus', drag.distance);
+        }
+        this.app.renderNextFrame = true;
+    };
+
+    // The camera key whose frustum passes nearest the pointer, within a few pixels, or null
+    private keyAt(e: MouseEvent) {
+        const view = this.scene.camera.camera!;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        let best: { animation: number; time: number } | null = null;
+        let bestDistance = LINE_HIT_PX;
+        for (const key of this.keyFrustums) {
+            const screen = key.points.map((p) => view.worldToScreen(p, new Vec3()));
+            for (let i = 0; i < screen.length; i += 2) {
+                const a = screen[i];
+                const b = screen[i + 1];
+                if (a.z <= 0 || b.z <= 0) continue;
+                const distance = segmentDistance(x, y, a, b);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = key;
+                }
+            }
+        }
         return best;
     }
 
@@ -960,9 +1186,9 @@ class Editor {
     private volumeOutlines() {
         const sized = this.sizedShape();
         return (this.doc?.elements?.volume ?? []).flatMap((volume, index) =>
-            this.showVolumes
+            this.shown.volumes
                 ? volume.shapes.flatMap((shape, j) =>
-                      sized?.volume === index && sized.shape === j
+                      (sized?.volume === index && sized.shape === j) || !this.nodeShown(shape.node)
                           ? []
                           : [
                                 {
@@ -1177,7 +1403,7 @@ class Editor {
 
     // every gizmo the editor made
     private gizmos(): Gizmo[] {
-        return [this.frustums, this.startFrustum, this.translate, this.rotate, ...Object.values(this.shapes)];
+        return [this.frustums, this.selectedFrustum, this.translate, this.rotate, ...Object.values(this.shapes)];
     }
 
     // The view goes to the viewer, with the clipping planes reaching every widget
@@ -1235,13 +1461,22 @@ class Editor {
             const component = entity.camera!;
             component.fov = pose.fov;
             component.horizontalFov = horizontal;
-            component.nearClip = radius * 0.01;
-            component.farClip = radius * 0.2;
+            // a small frustum of its own size; the focus, the point it looks at and orbits, apart
+            // the near plane well out, so the up triangle on its top edge shows, and takes a press
+            component.nearClip = radius * FRUSTUM_DEPTH * 0.4;
+            component.farClip = radius * FRUSTUM_DEPTH;
+            this.focusDistances[i] = Math.max(eye.distance(at), radius * 1e-3);
         });
         this.attachProxies(true);
     }
 
-    // The cameras on the frustum gizmos, the start camera on its own. One at the eye (looked
+    // Whether a camera shows: cameras shown, and its node
+    private cameraShown(index: number) {
+        const camera = this.doc?.elements?.camera?.[index];
+        return this.shown.cameras && !!camera && this.nodeShown(camera.node);
+    }
+
+    // The cameras on the frustum gizmos, the selected one on its own. One at the eye (looked
     // through, or resting where the one looked through is) is left out: its icon would cover the
     // view and take every press
     private attachProxies(always = false) {
@@ -1250,12 +1485,14 @@ class Editor {
         const near = this.camera.sceneRadius * 1e-3;
         const shown = this.visitorView
             ? []
-            : this.proxies.filter((p) => p.getPosition().distance(this.camera.position) >= near);
+            : this.proxies.filter(
+                  (p, i) => this.cameraShown(i) && p.getPosition().distance(this.camera.position) >= near
+              );
         const key = shown.map((p) => this.proxies.indexOf(p)).join();
         if (!always && key === this.attached) return;
         this.attached = key;
-        const start = this.doc?.start?.camera;
-        const startProxy = start === undefined ? undefined : this.proxies[start];
+        const selected = this.selection?.kind === 'camera' ? this.selection.index : -1;
+        const selectedProxy = this.proxies[selected];
         // attaching none keeps what was attached, so none detaches
         const place = (gizmo: CameraGizmo, nodes: Entity[]) => {
             if (!nodes.length) {
@@ -1267,9 +1504,9 @@ class Editor {
         };
         place(
             this.frustums,
-            shown.filter((p) => p !== startProxy)
+            shown.filter((p) => p !== selectedProxy)
         );
-        place(this.startFrustum, startProxy && shown.includes(startProxy) ? [startProxy] : []);
+        place(this.selectedFrustum, selectedProxy && shown.includes(selectedProxy) ? [selectedProxy] : []);
     }
 
     // The proxies on the gizmos last, by index, so a view move re-attaches only on a change
@@ -1319,12 +1556,11 @@ class Editor {
     }
 
     // A camera proxy's pose, back in its node's parent's space: the look-at point keeps its distance
-    private commitCamera(entity: Entity, handle: string) {
+    private commitCamera(entity: Entity, handle: string, focus?: number) {
         const index = this.proxies.indexOf(entity);
         const camera = this.doc && cameraPose(this.doc, index);
         if (!camera) return;
-        if (handle !== 'pose' && handle !== 'fov') {
-            // near and far are the widget's own, not the document's
+        if (handle !== 'pose' && handle !== 'fov' && handle !== 'focus') {
             this.syncProxies();
             return;
         }
@@ -1337,7 +1573,9 @@ class Editor {
                 ? new Mat4()
                 : new Mat4().copy(this.scene.nodeEntity(space).getWorldTransform()).invert();
         const eye = entity.getPosition().clone();
-        const distance = this.scene.toWorld(space, from.lookAt).distance(this.scene.toWorld(space, from.position));
+        // dragging the focus moves the point it looks at along the view
+        const distance =
+            focus ?? this.scene.toWorld(space, from.lookAt).distance(this.scene.toWorld(space, from.position));
         const at = entity.forward.clone().mulScalar(distance).add(eye);
         toLocal.transformPoint(eye, eye);
         toLocal.transformPoint(at, at);
@@ -1375,7 +1613,7 @@ class Editor {
             });
         });
 
-        if (bounds) {
+        if (bounds && this.shown.grid) {
             const [cx, cz] = [bounds.center[0], bounds.center[2]];
             const [hx, hz] = [bounds.halfExtents[0], bounds.halfExtents[2]];
 
@@ -1395,42 +1633,66 @@ class Editor {
             lines.push({ points: [new Vec3(0, 0, z0 - half), new Vec3(0, 0, z0 + half)], color: COLORS.axisZ });
         }
 
-        // the position of each track moving the selected camera's node, over its duration, with
-        // its keys marked
+        // the position of each track moving the selected camera's node (the camera selected, or
+        // its node), over its duration, with its keys marked
         const radius = this.camera.sceneRadius;
-        const selectedCamera = this.selection?.kind === 'camera' ? this.selection.index : -1;
+        const selection = this.selection;
         const cameras = doc?.elements?.camera ?? [];
-        for (const animation of doc?.animations ?? []) {
+        const selectedCamera =
+            selection?.kind === 'camera'
+                ? selection.index
+                : selection?.kind === 'node'
+                  ? cameras.findIndex((c) => c.node === selection.index)
+                  : -1;
+        const keyFrustums: { animation: number; time: number; points: Vec3[] }[] = [];
+        (this.shown.paths ? (doc?.animations ?? []) : []).forEach((animation, animationIndex) => {
             for (const track of animation.tracks) {
                 if (!('node' in track.target) || !track.keyframes.values.position) continue;
                 const moved = track.target.node;
                 const cameraIndex = cameras.findIndex((c) => c.node === moved);
-                if (cameraIndex < 0 || cameraIndex !== selectedCamera) continue;
+                if (cameraIndex < 0 || cameraIndex !== selectedCamera || !this.nodeShown(moved)) continue;
                 const node = this.poseNode(cameraIndex);
                 const times = Array.from({ length: PATH_SAMPLES + 1 }, (_, i) => (track.duration * i) / PATH_SAMPLES);
                 const samples = sampleTrack(track, times).map((s) => this.scene.toWorld(node, s.position));
                 const path: Vec3[] = [];
                 for (let i = 1; i < samples.length; i++) path.push(samples[i - 1], samples[i]);
                 lines.push({ points: path, color: COLORS.pathSelected });
-                // a small cross at each key
-                const size = radius * 0.01;
-                const keys: Vec3[] = [];
-                const values = track.keyframes.values.position;
-                track.keyframes.times.forEach((_, k) => {
-                    const p = this.scene.toWorld(node, values.slice(k * 3, k * 3 + 3));
-                    keys.push(
-                        new Vec3(p.x - size, p.y, p.z),
-                        new Vec3(p.x + size, p.y, p.z),
-                        new Vec3(p.x, p.y - size, p.z),
-                        new Vec3(p.x, p.y + size, p.z),
-                        new Vec3(p.x, p.y, p.z - size),
-                        new Vec3(p.x, p.y, p.z + size)
-                    );
+                // a small frustum at each key, as the camera is there: a click on one goes to it
+                const fov = cameras[cameraIndex].fov;
+                const size = radius * 0.07;
+                const half = size * Math.tan((fov * Math.PI) / 360);
+                const corners = [
+                    [-1.5, -1],
+                    [1.5, -1],
+                    [1.5, 1],
+                    [-1.5, 1]
+                ].map(([x, y]) => new Vec3(x * half, y * half, -size));
+                const look = new Mat4();
+                sampleTrack(track, track.keyframes.times).forEach((values, k) => {
+                    const eye = this.scene.toWorld(node, values.position);
+                    if (values.lookAt) {
+                        look.setLookAt(eye, this.scene.toWorld(node, values.lookAt), Vec3.UP);
+                    } else {
+                        // a rotation key, or the node's own turn
+                        const entity = this.scene.nodeEntity(moved);
+                        const rotation = values.rotation
+                            ? new Quat(values.rotation[0], values.rotation[1], values.rotation[2], values.rotation[3])
+                            : entity.getLocalRotation();
+                        const parentRotation = entity.parent?.getRotation() ?? Quat.IDENTITY;
+                        look.setTRS(eye, new Quat().mul2(parentRotation, rotation), Vec3.ONE);
+                    }
+                    const at = corners.map((c) => look.transformPoint(c, new Vec3()));
+                    const points = [
+                        eye, at[0], eye, at[1], eye, at[2], eye, at[3],
+                        at[0], at[1], at[1], at[2], at[2], at[3], at[3], at[0]
+                    ];
+                    keyFrustums.push({ animation: animationIndex, time: track.keyframes.times[k], points });
+                    lines.push({ points, color: COLORS.key });
                 });
-                lines.push({ points: keys, color: COLORS.key });
             }
-        }
+        });
         this.lines = lines;
+        this.keyFrustums = keyFrustums;
 
         // the clipping planes keep every line and camera in view
         if (bounds) {
@@ -1451,10 +1713,32 @@ class Editor {
         for (const { points, color } of this.lines) {
             if (points.length) this.app.drawLines(points, color, false, this.layer);
         }
+        // each camera's line out to its focus, with a cross there, following its proxy as it moves
+        if (!this.visitorView) {
+            const selected = this.selection?.kind === 'camera' ? this.selection.index : -1;
+            const size = this.camera.sceneRadius * 0.008;
+            this.proxies.forEach((proxy, i) => {
+                if (!this.cameraShown(i)) return;
+                const eye = proxy.getPosition();
+                const at = this.focusPoint(i);
+                const color = i === selected ? COLORS.cameraSelected : COLORS.focus;
+                this.app.drawLines(
+                    [
+                        eye, at,
+                        new Vec3(at.x - size, at.y, at.z), new Vec3(at.x + size, at.y, at.z),
+                        new Vec3(at.x, at.y - size, at.z), new Vec3(at.x, at.y + size, at.z),
+                        new Vec3(at.x, at.y, at.z - size), new Vec3(at.x, at.y, at.z + size)
+                    ],
+                    color,
+                    false,
+                    this.layer
+                );
+            });
+        }
         // the volumes' outlines each frame, as their nodes move, are animated or are placed
         for (const { points } of this.volumeOutlines()) this.app.drawLines(points, COLORS.volume, false, this.layer);
     }
 }
 
-export type { AnnotationPlace, EditorTarget, PlaceTarget, Tool, ViewportEdit };
-export { Editor };
+export type { AnnotationPlace, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit };
+export { Editor, SHOW_ALL };

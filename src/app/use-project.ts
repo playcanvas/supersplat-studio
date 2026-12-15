@@ -21,7 +21,7 @@ import {
     writeProxy,
     writeStudio
 } from '../scene/project';
-import type { Compression, OpenScene, SourceRecord, Stat, StudioFile } from '../scene/project';
+import type { Compression, OpenScene, SourceRecord, Stat, StudioFile, StudioMetadata } from '../scene/project';
 import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
 import type { DocumentStore } from '../scene/store';
 
@@ -170,6 +170,9 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     };
     const updateRecord = (id: string, change: Partial<SourceRecord>) =>
         updateStudio((s) => ({ ...s, sources: s.sources.map((r) => (r.id === id ? { ...r, ...change } : r)) }));
+    // how the project is edited, which the experience doesn't hold
+    const updateMetadata = (change: Partial<StudioMetadata>) =>
+        updateStudio((s) => ({ ...s, metadata: { ...s.metadata, ...change } }));
 
     // the document as the viewer shows it: a splat not built from its source as it is, its proxy
     const shownInitial = useMemo(() => opened && withProxies(opened.document, opened.studio), [opened]);
@@ -562,6 +565,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         load,
         unload,
         updateRecord,
+        updateMetadata,
         addFiles,
         pickAndAdd,
         finish,

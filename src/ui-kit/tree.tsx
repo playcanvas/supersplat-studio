@@ -5,8 +5,8 @@ import { Icon } from './icon';
 
 // The editor's scene tree (scene-tree.ts on PCUI's TreeView), as a React component over a flat
 // list of the rows on show: 30px rows, 18px a level with a guide line down each node's children,
-// a chevron only on rows with children, a type icon, the name, a delete button; the selected row
-// darker with an accent edge. It handles selection, the keyboard, renaming in place and the
+// a chevron only on rows with children, a type icon, the name, an eye showing or hiding it; the
+// selected row darker with an accent edge. Delete is the keyboard's and its owner's menus'. It handles selection, the keyboard, renaming in place and the
 // drag-and-drop markers; what may be dropped where, and what a drop does, are its owner's.
 
 type TreeItem = {
@@ -28,6 +28,8 @@ type TreeItem = {
     deletable?: boolean;
     /** Shown dimmed, as a node hidden by a group above it. */
     dimmed?: boolean;
+    /** Whether it shows, its eye open; no eye when absent. */
+    visible?: boolean;
 };
 
 type Where = 'before' | 'into' | 'after';
@@ -43,6 +45,8 @@ type TreeViewProps = {
     /** A new name, or undefined to clear it. */
     onRename?: (key: string, name: string | undefined) => void;
     onDelete?: (key: string) => void;
+    /** Its eye clicked: show it, or hide it. */
+    onVisible?: (key: string, visible: boolean) => void;
     /** The row being renamed, when its owner starts renaming (as from a menu). */
     renaming?: string | null;
     onRenamingChange?: (key: string | null) => void;
@@ -98,6 +102,7 @@ const TreeView = ({
     onToggle,
     onRename,
     onDelete,
+    onVisible,
     renaming: renamingProp,
     onRenamingChange,
     dropAt,
@@ -328,20 +333,21 @@ const TreeView = ({
                     <span className="kit-tree-label tree-label">{item.label}</span>
                 )}
                 {item.badge && <span className="kit-tree-badge">{item.badge}</span>}
-                {item.deletable && onDelete && renaming !== item.key && (
+                {item.visible !== undefined && onVisible && renaming !== item.key && (
                     <button
                         type="button"
                         tabIndex={-1}
-                        className="kit-tree-delete"
-                        aria-label={`Delete ${item.label}`}
-                        data-tooltip="Delete"
+                        className={item.visible ? 'kit-tree-eye' : 'kit-tree-eye off'}
+                        aria-label={`${item.visible ? 'Hide' : 'Show'} ${item.label}`}
+                        aria-pressed={!item.visible}
+                        data-tooltip={item.visible ? 'Hide in the view' : 'Show in the view'}
                         onClick={(e) => {
                             e.stopPropagation();
-                            onDelete(item.key);
+                            onVisible(item.key, !item.visible);
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
                     >
-                        <Icon name="delete" size={16} />
+                        <Icon name={item.visible ? 'shown' : 'hidden'} size={16} />
                     </button>
                 )}
             </div>

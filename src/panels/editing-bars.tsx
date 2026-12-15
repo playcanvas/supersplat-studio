@@ -1,6 +1,10 @@
-import type { Tool } from '../editor/editor';
+import { useEffect, useRef, useState } from 'react';
+
+import type { Shown, Tool } from '../editor/editor';
 import type { SourceRecord } from '../scene/project';
 import {
+    Panel,
+    PanelHeader,
     StatusBar,
     StatusButton,
     StatusSpacer,
@@ -8,7 +12,8 @@ import {
     ToolbarButton,
     ToolbarSeparator,
     ToolbarTool,
-    ToolbarWell
+    ToolbarWell,
+    ToggleRow
 } from '../ui-kit';
 
 type EditToolbarProps = {
@@ -20,17 +25,64 @@ type EditToolbarProps = {
     onTool: (tool: Tool) => void;
     canPlay: boolean;
     onPlay: () => void;
-    /** Whether the volumes' outlines show, and what shows or hides them. */
-    showVolumes: boolean;
-    onShowVolumes: (show: boolean) => void;
+    /** What the view shows, by kind, and what changes it. */
+    shown: Shown;
+    onShown: (shown: Shown) => void;
     /** Whether the view shows the scene with no widgets, and what switches it. */
     preview: boolean;
     onPreview: (preview: boolean) => void;
 };
 
+// the kinds the view shows or hides, in the Show panel's order
+const SHOWN: { key: keyof Shown; label: string }[] = [
+    { key: 'splats', label: 'Splats' },
+    { key: 'cameras', label: 'Cameras' },
+    { key: 'paths', label: 'Camera paths' },
+    { key: 'volumes', label: 'Volumes' },
+    { key: 'annotations', label: 'Annotations' },
+    { key: 'grid', label: 'Grid' }
+];
+
+// Show: what the view shows, by kind, in a panel over the button that stays open while toggling,
+// as Blender's viewport visibility; a press elsewhere closes it
+const ShowButton = ({ shown, onShown, disabled }: { shown: Shown; onShown: (shown: Shown) => void; disabled: boolean }) => {
+    const [open, setOpen] = useState(false);
+    const box = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const close = (e: PointerEvent) => {
+            if (!box.current?.contains(e.target as Node)) setOpen(false);
+        };
+        window.addEventListener('pointerdown', close, true);
+        return () => window.removeEventListener('pointerdown', close, true);
+    }, [open]);
+    const hiding = SHOWN.some(({ key }) => !shown[key]);
+    return (
+        <span ref={box} className="show-button">
+            <ToolbarTool
+                icon="overlays"
+                label="Show"
+                title="What the view shows"
+                className="show"
+                active={open || hiding}
+                disabled={disabled}
+                onClick={() => setOpen(!open)}
+            />
+            {open && !disabled && (
+                <Panel island className="show-panel">
+                    <PanelHeader icon="overlays" title="Show" />
+                    {SHOWN.map(({ key, label }) => (
+                        <ToggleRow key={key} label={label} value={shown[key]} onChange={(v) => onShown({ ...shown, [key]: v })} />
+                    ))}
+                </Panel>
+            )}
+        </span>
+    );
+};
+
 /**
  * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
- * move and rotate, the volumes' outlines, preview, and play.
+ * move and rotate, what the view shows, preview, and play.
  *
  * @param props - What can be done, the tool chosen, and what each does.
  * @returns The toolbar.
@@ -44,8 +96,8 @@ const EditToolbar = ({
     onTool,
     canPlay,
     onPlay,
-    showVolumes,
-    onShowVolumes,
+    shown,
+    onShown,
     preview,
     onPreview
 }: EditToolbarProps) => (
@@ -70,17 +122,9 @@ const EditToolbar = ({
             />
         </ToolbarWell>
         <ToolbarSeparator />
+        <ShowButton shown={shown} onShown={onShown} disabled={preview} />
         <ToolbarTool
-            icon="volume"
-            label="Volumes"
-            title={showVolumes ? 'Hide the volumes’ outlines' : 'Show the volumes’ outlines'}
-            className="show-volumes"
-            active={showVolumes}
-            disabled={preview}
-            onClick={() => onShowVolumes(!showVolumes)}
-        />
-        <ToolbarTool
-            icon="shown"
+            icon="rendering"
             label="Preview"
             title={preview ? 'Show the editing widgets (P)' : 'Preview: the scene as a visitor sees it, with no widgets (P)'}
             className="preview"
