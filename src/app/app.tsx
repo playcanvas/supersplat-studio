@@ -78,6 +78,7 @@ const App = () => {
     const [tool, setTool] = useState<Tool>('translate');
     // whether the volumes' outlines show, and the volume Place is armed on
     const [showVolumes, setShowVolumes] = useState(true);
+    const [preview, setPreview] = useState(false);
     const [placing, setPlacing] = useState<PlaceTarget | null>(null);
     // a volume, or a shape's node, just added (by id), whose Place joins the step that added it
     const justAdded = useRef<string | null>(null);
@@ -499,7 +500,8 @@ const App = () => {
         undo,
         redo,
         setTool,
-        toggleTimeline
+        toggleTimeline,
+        togglePreview: () => setPreview((on) => !on)
     });
 
     // Splat files dropped on the window go to the project, or to Convert, which keeps their
@@ -1052,6 +1054,7 @@ const App = () => {
                                 onCommit={onViewportCommit}
                                 onPlacing={onPlacing}
                                 showVolumes={showVolumes}
+                                preview={preview}
                                 onViewer={onViewer}
                             />
                         ) : reopenTarget ? (
@@ -1093,6 +1096,8 @@ const App = () => {
                                 onPlay={() => setPlaying(true)}
                                 showVolumes={showVolumes}
                                 onShowVolumes={setShowVolumes}
+                                preview={preview}
+                                onPreview={setPreview}
                             />
                         )}
                     </div>

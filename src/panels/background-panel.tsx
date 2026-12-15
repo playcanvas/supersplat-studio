@@ -57,7 +57,8 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
 
     return (
         <>
-            <PanelSection title="Background" icon="image">
+            {/* under the panel's own Background header */}
+            <div className="kit-panel-section-content">
                 <ColorRow label="Colour" value={background.color} onChange={(v) => edit(['background', 'color'], v)} />
                 <SelectRow label="Skybox" value={skybox?.type ?? 'none'} options={skyOptions} onChange={chooseSky} />
                 <ToggleRow
@@ -66,7 +67,7 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
                     value={rendering.highPrecisionRendering}
                     onChange={(v) => edit(rp('highPrecisionRendering'), v)}
                 />
-            </PanelSection>
+            </div>
 
             <PanelSection
                 title="Fog"

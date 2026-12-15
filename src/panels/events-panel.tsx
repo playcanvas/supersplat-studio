@@ -9,10 +9,11 @@ import {
     setActions,
     sourceKind,
     sourcePath,
+    sourceTarget,
     whenKey,
-    whenLabel
+    whenParts
 } from '../scene/events';
-import type { When } from '../scene/events';
+import type { ActionTarget, When } from '../scene/events';
 import type { Scene, Selection } from '../scene/ops';
 import { selectionOf } from '../scene/select';
 import { Icon, SourcePicker, TextInput } from '../ui-kit';
@@ -36,8 +37,9 @@ const PAGE_ACTIONS: { label: string; action: Action }[] = [
 
 /**
  * Every event in the experience and what it does, beside the timeline: each source's event, its
- * actions in order (each selecting what it acts on), moved up or removed. Telling the page and
- * opening another scene, which act on nothing in the scene, are added and named here.
+ * actions in order, moved up or removed, each name in them a link selecting what it names.
+ * Telling the page and opening another scene, which act on nothing in the scene, are added and
+ * named here.
  *
  * @param props - The scene, what a change does, and selecting.
  * @returns The panel.
@@ -46,6 +48,17 @@ const EventsPanel = ({ scene, onChange, edit, onSelect }: EventsPanelProps) => {
     const { doc } = scene;
     const lists = eventLists(doc);
     const write = (when: When, list: Action[]) => onChange({ ...scene, doc: setActions(doc, when, list) });
+    // a name, as a link to what it names when that can be selected
+    const link = (name: string, target?: ActionTarget) => {
+        const selection = target ? selectionOf(scene, target) : null;
+        return selection ? (
+            <button type="button" className="events-link" onClick={() => onSelect(selection)}>
+                {name}
+            </button>
+        ) : (
+            name
+        );
+    };
 
     return (
         <div className="events-panel">
@@ -53,7 +66,7 @@ const EventsPanel = ({ scene, onChange, edit, onSelect }: EventsPanelProps) => {
                 {!lists.length && (
                     <p className="events-empty">
                         Nothing happens on events yet. Add them on what they act on: an animation&apos;s Plays when, a
-                        camera&apos;s Becomes current when, a value&apos;s Change when… in its right-click menu. Or tell
+                        camera&apos;s Becomes live when, a value&apos;s Change when… in its right-click menu. Or tell
                         the page, or open another scene, from here.
                     </p>
                 )}
@@ -61,11 +74,14 @@ const EventsPanel = ({ scene, onChange, edit, onSelect }: EventsPanelProps) => {
                     <section key={whenKey(when)} className="events-source" data-when={whenKey(when)}>
                         <h3 className="events-when">
                             <Icon name={KIND_ICONS[sourceKind(when.source)]} size={13} />
-                            When {whenLabel(doc, when)}
+                            <span>
+                                When {whenParts(doc, when).before}
+                                {link(whenParts(doc, when).name, sourceTarget(when.source))}
+                                {whenParts(doc, when).after}
+                            </span>
                         </h3>
                         {actions.map((action, i) => {
-                            const { text, target } = describeAction(doc, action);
-                            const selection = target ? selectionOf(scene, target) : null;
+                            const { text, before, name, after, target } = describeAction(doc, action);
                             // a field of the action, edited in place
                             const field = (key: string, value: string) => {
                                 if (value) edit([...sourcePath(when.source), 'on', when.event, i, key], value);
@@ -90,16 +106,12 @@ const EventsPanel = ({ scene, onChange, edit, onSelect }: EventsPanelProps) => {
                                                 onChange={(id) => field('scene', id)}
                                             />
                                         </>
-                                    ) : selection ? (
-                                        <button
-                                            type="button"
-                                            className="events-link"
-                                            onClick={() => onSelect(selection)}
-                                        >
-                                            {text}
-                                        </button>
                                     ) : (
-                                        <span>{text}</span>
+                                        <span>
+                                            {before}
+                                            {link(name, target)}
+                                            {after}
+                                        </span>
                                     )}
                                     <span className="events-action-tools">
                                         {i > 0 && (

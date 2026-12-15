@@ -143,18 +143,7 @@ const Outliner = ({
     const isOpen = (index: number) => open.has(ids.nodes[index]) || !collapsed.has(ids.nodes[index]);
 
     // the rows as shown
-    const rows: Row[] = [
-        {
-            key: 'scene',
-            depth: 0,
-            target: { kind: 'scene' },
-            label: 'Look and background',
-            placeholder: '',
-            kind: 'scene',
-            owner: -1,
-            branch: false
-        }
-    ];
+    const rows: Row[] = [];
     const elementRow = (type: string, i: number, depth: number, owner: number) => {
         const element = elements![type][i];
         const id = ids.elements[type]?.[i];
@@ -322,13 +311,9 @@ const Outliner = ({
         branch: row.branch,
         open: row.node !== undefined ? isOpen(row.node) : undefined,
         // a volume stays on its node, its shapes being on that node's children
-        draggable:
-            row.kind !== 'scene' &&
-            row.kind !== 'animation' &&
-            row.kind !== 'volume' &&
-            !(row.element && row.owner < 0),
-        renamable: row.kind !== 'scene',
-        deletable: row.kind !== 'scene'
+        draggable: row.kind !== 'animation' && row.kind !== 'volume' && !(row.element && row.owner < 0),
+        renamable: true,
+        deletable: true
     }));
 
     return (
@@ -401,7 +386,6 @@ const Outliner = ({
                 }}
                 wrapRow={(item, view) => {
                     const row = byKey.get(item.key)!;
-                    if (row.kind === 'scene') return view;
                     const node = row.node;
                     const animation = row.animation;
                     return (

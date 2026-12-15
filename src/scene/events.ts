@@ -65,11 +65,21 @@ const sourceName = (doc: ExperienceSettingsV3, source: EventSource) => {
     return entry?.name ?? `Animation ${indexOf(source)}`;
 };
 
+/** A row in words around its source's name, as "the camera enters " "Doorway" "". */
+const whenParts = (doc: ExperienceSettingsV3, when: When) => {
+    const said = SOURCE_EVENTS[kindOf(when.source)].find((e) => e.event === when.event)?.label ?? `{} ${when.event}`;
+    const [before, after] = said.split('{}');
+    return { before, name: sourceName(doc, when.source), after };
+};
+
 /** A row in words, as "the camera enters Doorway". */
 const whenLabel = (doc: ExperienceSettingsV3, when: When) => {
-    const said = SOURCE_EVENTS[kindOf(when.source)].find((e) => e.event === when.event)?.label ?? `{} ${when.event}`;
-    return said.replace('{}', sourceName(doc, when.source));
+    const { before, name, after } = whenParts(doc, when);
+    return `${before}${name}${after}`;
 };
+
+/** A source as something to select. */
+const sourceTarget = (source: EventSource): ActionTarget => ({ kind: kindOf(source), index: indexOf(source) });
 
 /** Every source in the document, by kind, for a picker. */
 const allSources = (doc: ExperienceSettingsV3): { kind: Kind; sources: EventSource[] }[] =>
@@ -280,7 +290,10 @@ const removeSet = (doc: ExperienceSettingsV3, when: When, target: TrackTarget, n
 // --- actions in words ---
 
 /** Something an action names, for a tool to select. */
-type ActionTarget = { kind: 'animation' | 'camera' | 'annotation' | 'effect' | 'splat' | 'node'; index: number };
+type ActionTarget = {
+    kind: 'animation' | 'camera' | 'annotation' | 'effect' | 'splat' | 'node' | 'volume';
+    index: number;
+};
 
 // A table entry's name, or its kind and index
 const nameOf = (list: readonly { name?: string; title?: string }[] | undefined, index: number, kind: string) => {
@@ -302,57 +315,78 @@ const targetName = (doc: ExperienceSettingsV3, target: TrackTarget) => {
           : target.setting;
 };
 
+// Words around a name, and what the name selects
+const phrase = (before: string, name: string, after = '', target?: ActionTarget) => ({
+    text: `${before}${name}${after}`,
+    before,
+    name,
+    after,
+    target
+});
+
 /**
- * An action in words, as "plays Tour", and what it names to select.
+ * An action in words, as "plays Tour": its whole text, the text around the name it acts on, and
+ * what the name selects.
  *
  * @param doc - The document.
  * @param action - The action.
  * @returns Its words, and what it names.
  */
-const describeAction = (doc: ExperienceSettingsV3, action: Action): { text: string; target?: ActionTarget } => {
+const describeAction = (
+    doc: ExperienceSettingsV3,
+    action: Action
+): { text: string; before: string; name: string; after: string; target?: ActionTarget } => {
     switch (action.action) {
         case 'playAnimation':
         case 'stopAnimation':
-            return {
-                text: `${action.action === 'playAnimation' ? 'plays' : 'stops'} ${nameOf(doc.animations, action.animation, 'Animation')}`,
-                target: { kind: 'animation', index: action.animation }
-            };
+            return phrase(
+                action.action === 'playAnimation' ? 'plays ' : 'stops ',
+                nameOf(doc.animations, action.animation, 'Animation'),
+                '',
+                { kind: 'animation', index: action.animation }
+            );
         case 'setCamera':
-            return {
-                text: `makes ${elementLabel(doc, 'camera', action.camera)} live`,
-                target: { kind: 'camera', index: action.camera }
-            };
+            return phrase('makes ', elementLabel(doc, 'camera', action.camera), ' live', {
+                kind: 'camera',
+                index: action.camera
+            });
         case 'selectAnnotation':
-            return {
-                text: `opens ${elementLabel(doc, 'annotation', action.annotation)}`,
-                target: { kind: 'annotation', index: action.annotation }
-            };
+            return phrase('opens ', elementLabel(doc, 'annotation', action.annotation), '', {
+                kind: 'annotation',
+                index: action.annotation
+            });
         case 'set': {
-            const values = Object.entries(action.values)
-                .map(([name, value]) => `${name} to ${typeof value === 'number' ? value : value.join(', ')}`)
-                .join(', ');
-            const over = action.duration ? ` over ${action.duration} s` : '';
             const { target } = action;
             const kind = Object.keys(target)[0];
-            return {
-                text: `sets ${targetName(doc, target)} ${values}${over}`,
-                target:
-                    kind === 'splat' || kind === 'camera' || kind === 'node' || kind === 'effect'
-                        ? { kind, index: (target as Record<string, number>)[kind] }
-                        : undefined
-            };
+            const selects: ActionTarget | undefined =
+                kind === 'splat' || kind === 'camera' || kind === 'node' || kind === 'effect'
+                    ? { kind, index: (target as Record<string, number>)[kind] }
+                    : undefined;
+            const name = targetName(doc, target);
+            const names = Object.keys(action.values);
+            const switched = names.length === 1 ? Number(action.values[names[0]]) >= 0.5 : false;
+            // a splat shown or hidden, an effect switched, in words
+            if (names.length === 1 && kind === 'splat' && names[0] === 'visible') {
+                return phrase(switched ? 'shows ' : 'hides ', name, '', selects);
+            }
+            if (names.length === 1 && kind === 'effect' && names[0] === 'enabled') {
+                return phrase(switched ? 'switches on ' : 'switches off ', name, '', selects);
+            }
+            const values = Object.entries(action.values)
+                .map(([n, value]) => `${n} to ${typeof value === 'number' ? value : value.join(', ')}`)
+                .join(', ');
+            const over = action.duration ? ` over ${action.duration} s` : '';
+            return phrase('sets ', name, ` ${values}${over}`, selects);
         }
         case 'playSound':
         case 'stopSound':
-            return {
-                text: `${action.action === 'playSound' ? 'plays' : 'stops'} ${elementLabel(doc, 'sound', action.sound)}`
-            };
+            return phrase(action.action === 'playSound' ? 'plays ' : 'stops ', elementLabel(doc, 'sound', action.sound));
         case 'openScene':
-            return { text: `opens the scene ${action.scene}` };
+            return phrase('opens the scene ', action.scene);
         case 'custom':
-            return { text: `tells the page "${action.name}"` };
+            return phrase('tells the page ', `"${action.name}"`);
         default:
-            return { text: (action as { action: string }).action };
+            return phrase('', (action as { action: string }).action);
     }
 };
 
@@ -396,8 +430,10 @@ export {
     sourceKey,
     sourceName,
     sourcePath,
+    sourceTarget,
     takesCamera,
     whenKey,
     whenLabel,
+    whenParts,
     whensOf
 };

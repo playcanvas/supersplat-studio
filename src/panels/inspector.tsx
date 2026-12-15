@@ -294,13 +294,14 @@ const InspectorBody = ({
         );
     }
 
+    // the look panel's header chooses the look it edits, so it is the panel's own
+    if (tab === 'look') return <LookPanel scene={scene} edit={edit} apply={apply} />;
     const panel = SCENE_PANELS.find((p) => p.id === tab)!;
     return (
         <>
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
-                {tab === 'look' && <LookPanel scene={scene} edit={edit} apply={apply} />}
-                {tab === 'background' && <BackgroundPanel doc={doc} edit={edit} />}
+                <BackgroundPanel doc={doc} edit={edit} />
             </div>
         </>
     );

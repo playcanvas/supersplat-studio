@@ -5,7 +5,17 @@ import type { Path } from '../scene/edit';
 import { deleteLook, duplicateLook, lookCameras, lookName } from '../scene/looks';
 import { elementLabel } from '../scene/names';
 import type { Scene } from '../scene/ops';
-import { ColorRow, PanelHeaderButton, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
+import {
+    ColorRow,
+    PanelHeader,
+    PanelHeaderButton,
+    PanelSection,
+    PropertyRow,
+    SelectInput,
+    SelectRow,
+    SliderRow,
+    TextRow
+} from '../ui-kit';
 
 type Edit = (path: Path, value: unknown) => void;
 
@@ -27,7 +37,8 @@ type LookPanelProps = {
 
 /**
  * The scene's looks, one shown at a time: its name, tone mapping and post effects, and which
- * cameras take it. A look is copied to make another, and removed unless it is the only one.
+ * cameras take it. Which look the panel edits is chosen in its header, apart from the look's own
+ * rows. A look is copied to make another, and removed unless it is the only one.
  */
 const LookPanel = ({ scene, edit, apply }: LookPanelProps) => {
     const { doc } = scene;
@@ -43,183 +54,180 @@ const LookPanel = ({ scene, edit, apply }: LookPanelProps) => {
 
     return (
         <>
-            <PanelSection
-                title="Look"
-                icon="colors"
-                actions={
-                    <>
-                        <PanelHeaderButton
-                            icon="copy"
-                            label="Duplicate look"
-                            title="A copy of this look, for a camera to take"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                const added = duplicateLook(scene, index);
-                                apply(added.scene);
-                                setChosen(added.index);
-                            }}
-                        />
-                        {several && (
-                            <PanelHeaderButton
-                                icon="delete"
-                                label="Delete look"
-                                title="Its cameras take the first look"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    apply(deleteLook(scene, index));
-                                    setChosen(Math.max(0, index - 1));
-                                }}
-                            />
-                        )}
-                    </>
-                }
-            >
+            <PanelHeader icon="colors" title="Look">
                 {several && (
-                    <SelectRow
-                        label="Look"
-                        value={String(index)}
-                        options={doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) }))}
-                        onChange={(v) => setChosen(Number(v))}
+                    <span className="look-picker">
+                        <SelectInput
+                            label="Look to edit"
+                            value={String(index)}
+                            options={doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) }))}
+                            onChange={(v) => setChosen(Number(v))}
+                        />
+                    </span>
+                )}
+                <PanelHeaderButton
+                    icon="copy"
+                    label="Duplicate look"
+                    title="A copy of this look, for a camera to take"
+                    onClick={() => {
+                        const added = duplicateLook(scene, index);
+                        apply(added.scene);
+                        setChosen(added.index);
+                    }}
+                />
+                {several && (
+                    <PanelHeaderButton
+                        icon="delete"
+                        label="Delete look"
+                        title="Its cameras take the first look"
+                        onClick={() => {
+                            apply(deleteLook(scene, index));
+                            setChosen(Math.max(0, index - 1));
+                        }}
                     />
                 )}
-                <TextRow
-                    label="Name"
-                    value={look.name ?? ''}
-                    placeholder={`Look ${index}`}
-                    onChange={(v) => edit(p('name'), v || undefined)}
-                />
-                <SelectRow
-                    label="Tone mapping"
-                    value={look.tonemapping}
-                    options={TONEMAPPING}
-                    onChange={(v) => edit(p('tonemapping'), v)}
-                />
-                {several && (
-                    <PropertyRow label="Cameras" title="The cameras that take this look">
-                        <span className="truncate text-kit-secondary">{cameras.join(', ') || 'None'}</span>
-                    </PropertyRow>
-                )}
-            </PanelSection>
+            </PanelHeader>
+            <div className="panel">
+                <div className="kit-panel-section-content">
+                    <TextRow
+                        label="Name"
+                        value={look.name ?? ''}
+                        placeholder={`Look ${index}`}
+                        onChange={(v) => edit(p('name'), v || undefined)}
+                    />
+                    <SelectRow
+                        label="Tone mapping"
+                        value={look.tonemapping}
+                        options={TONEMAPPING}
+                        onChange={(v) => edit(p('tonemapping'), v)}
+                    />
+                    {several && (
+                        <PropertyRow label="Cameras" title="The cameras that take this look">
+                            <span className="truncate text-kit-secondary">{cameras.join(', ') || 'None'}</span>
+                        </PropertyRow>
+                    )}
+                </div>
 
-            <PanelSection
-                title="Sharpness"
-                icon="sharpness"
-                enabled={fx.sharpness.enabled}
-                onEnabledChange={(v) => edit(fxp('sharpness', 'enabled'), v)}
-            >
-                <SliderRow
-                    label="Amount"
-                    value={fx.sharpness.amount}
-                    min={0}
-                    max={1}
-                    onChange={(v) => edit(fxp('sharpness', 'amount'), v)}
-                />
-            </PanelSection>
+                <PanelSection
+                    title="Sharpness"
+                    icon="sharpness"
+                    enabled={fx.sharpness.enabled}
+                    onEnabledChange={(v) => edit(fxp('sharpness', 'enabled'), v)}
+                >
+                    <SliderRow
+                        label="Amount"
+                        value={fx.sharpness.amount}
+                        min={0}
+                        max={1}
+                        onChange={(v) => edit(fxp('sharpness', 'amount'), v)}
+                    />
+                </PanelSection>
 
-            <PanelSection
-                title="Bloom"
-                icon="bloom"
-                enabled={fx.bloom.enabled}
-                onEnabledChange={(v) => edit(fxp('bloom', 'enabled'), v)}
-            >
-                <SliderRow
-                    label="Intensity"
-                    value={fx.bloom.intensity}
-                    min={0}
-                    max={0.5}
-                    onChange={(v) => edit(fxp('bloom', 'intensity'), v)}
-                />
-                <SliderRow
-                    label="Blur level"
-                    value={fx.bloom.blurLevel}
-                    min={1}
-                    max={16}
-                    step={1}
-                    onChange={(v) => edit(fxp('bloom', 'blurLevel'), v)}
-                />
-            </PanelSection>
+                <PanelSection
+                    title="Bloom"
+                    icon="bloom"
+                    enabled={fx.bloom.enabled}
+                    onEnabledChange={(v) => edit(fxp('bloom', 'enabled'), v)}
+                >
+                    <SliderRow
+                        label="Intensity"
+                        value={fx.bloom.intensity}
+                        min={0}
+                        max={0.5}
+                        onChange={(v) => edit(fxp('bloom', 'intensity'), v)}
+                    />
+                    <SliderRow
+                        label="Blur level"
+                        value={fx.bloom.blurLevel}
+                        min={1}
+                        max={16}
+                        step={1}
+                        onChange={(v) => edit(fxp('bloom', 'blurLevel'), v)}
+                    />
+                </PanelSection>
 
-            <PanelSection
-                title="Grading"
-                icon="grading"
-                enabled={fx.grading.enabled}
-                onEnabledChange={(v) => edit(fxp('grading', 'enabled'), v)}
-            >
-                <SliderRow
-                    label="Brightness"
-                    value={fx.grading.brightness}
-                    min={0}
-                    max={3}
-                    onChange={(v) => edit(fxp('grading', 'brightness'), v)}
-                />
-                <SliderRow
-                    label="Contrast"
-                    value={fx.grading.contrast}
-                    min={0}
-                    max={3}
-                    onChange={(v) => edit(fxp('grading', 'contrast'), v)}
-                />
-                <SliderRow
-                    label="Saturation"
-                    value={fx.grading.saturation}
-                    min={0}
-                    max={3}
-                    onChange={(v) => edit(fxp('grading', 'saturation'), v)}
-                />
-                <ColorRow label="Tint" value={fx.grading.tint} onChange={(v) => edit(fxp('grading', 'tint'), v)} />
-            </PanelSection>
+                <PanelSection
+                    title="Grading"
+                    icon="grading"
+                    enabled={fx.grading.enabled}
+                    onEnabledChange={(v) => edit(fxp('grading', 'enabled'), v)}
+                >
+                    <SliderRow
+                        label="Brightness"
+                        value={fx.grading.brightness}
+                        min={0}
+                        max={3}
+                        onChange={(v) => edit(fxp('grading', 'brightness'), v)}
+                    />
+                    <SliderRow
+                        label="Contrast"
+                        value={fx.grading.contrast}
+                        min={0}
+                        max={3}
+                        onChange={(v) => edit(fxp('grading', 'contrast'), v)}
+                    />
+                    <SliderRow
+                        label="Saturation"
+                        value={fx.grading.saturation}
+                        min={0}
+                        max={3}
+                        onChange={(v) => edit(fxp('grading', 'saturation'), v)}
+                    />
+                    <ColorRow label="Tint" value={fx.grading.tint} onChange={(v) => edit(fxp('grading', 'tint'), v)} />
+                </PanelSection>
 
-            <PanelSection
-                title="Vignette"
-                icon="vignette"
-                enabled={fx.vignette.enabled}
-                onEnabledChange={(v) => edit(fxp('vignette', 'enabled'), v)}
-            >
-                <SliderRow
-                    label="Intensity"
-                    value={fx.vignette.intensity}
-                    min={0}
-                    max={1}
-                    onChange={(v) => edit(fxp('vignette', 'intensity'), v)}
-                />
-                <SliderRow
-                    label="Inner"
-                    value={fx.vignette.inner}
-                    min={0}
-                    max={3}
-                    onChange={(v) => edit(fxp('vignette', 'inner'), v)}
-                />
-                <SliderRow
-                    label="Outer"
-                    value={fx.vignette.outer}
-                    min={0}
-                    max={3}
-                    onChange={(v) => edit(fxp('vignette', 'outer'), v)}
-                />
-                <SliderRow
-                    label="Curvature"
-                    value={fx.vignette.curvature}
-                    min={0.01}
-                    max={10}
-                    onChange={(v) => edit(fxp('vignette', 'curvature'), v)}
-                />
-            </PanelSection>
+                <PanelSection
+                    title="Vignette"
+                    icon="vignette"
+                    enabled={fx.vignette.enabled}
+                    onEnabledChange={(v) => edit(fxp('vignette', 'enabled'), v)}
+                >
+                    <SliderRow
+                        label="Intensity"
+                        value={fx.vignette.intensity}
+                        min={0}
+                        max={1}
+                        onChange={(v) => edit(fxp('vignette', 'intensity'), v)}
+                    />
+                    <SliderRow
+                        label="Inner"
+                        value={fx.vignette.inner}
+                        min={0}
+                        max={3}
+                        onChange={(v) => edit(fxp('vignette', 'inner'), v)}
+                    />
+                    <SliderRow
+                        label="Outer"
+                        value={fx.vignette.outer}
+                        min={0}
+                        max={3}
+                        onChange={(v) => edit(fxp('vignette', 'outer'), v)}
+                    />
+                    <SliderRow
+                        label="Curvature"
+                        value={fx.vignette.curvature}
+                        min={0.01}
+                        max={10}
+                        onChange={(v) => edit(fxp('vignette', 'curvature'), v)}
+                    />
+                </PanelSection>
 
-            <PanelSection
-                title="Fringing"
-                icon="fringing"
-                enabled={fx.fringing.enabled}
-                onEnabledChange={(v) => edit(fxp('fringing', 'enabled'), v)}
-            >
-                <SliderRow
-                    label="Intensity"
-                    value={fx.fringing.intensity}
-                    min={0}
-                    max={100}
-                    step={0.5}
-                    onChange={(v) => edit(fxp('fringing', 'intensity'), v)}
-                />
-            </PanelSection>
+                <PanelSection
+                    title="Fringing"
+                    icon="fringing"
+                    enabled={fx.fringing.enabled}
+                    onEnabledChange={(v) => edit(fxp('fringing', 'enabled'), v)}
+                >
+                    <SliderRow
+                        label="Intensity"
+                        value={fx.fringing.intensity}
+                        min={0}
+                        max={100}
+                        step={0.5}
+                        onChange={(v) => edit(fxp('fringing', 'intensity'), v)}
+                    />
+                </PanelSection>
+            </div>
         </>
     );
 };

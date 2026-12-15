@@ -106,6 +106,17 @@
         font-size: var(--kit-font-size);
     }
 
+    /* the look panel's header: which look it edits */
+    .look-picker {
+        flex: 0 1 150px;
+        min-width: 0;
+        margin-right: 2px;
+    }
+
+    .look-picker .kit-select-trigger {
+        width: 100%;
+    }
+
     /* beside a value events change: opens its Change when… rows */
     .value-events-marker {
         @apply flex cursor-pointer border-0 bg-transparent p-0.5 text-kit-accent outline-none hover:text-kit-text;
@@ -153,8 +164,9 @@
         @apply w-40;
     }
 
+    /* a name in an event's words, selecting what it names */
     .events-link {
-        @apply cursor-pointer border-0 bg-transparent p-0 text-left text-kit-secondary outline-none hover:text-kit-text focus-visible:text-kit-text;
+        @apply cursor-pointer border-0 bg-transparent p-0 text-left text-kit-accent outline-none hover:underline focus-visible:underline;
         font: inherit;
     }
 

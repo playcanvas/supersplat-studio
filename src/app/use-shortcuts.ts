@@ -15,6 +15,7 @@ type Shortcuts = {
     redo: () => void;
     setTool: (tool: Tool) => void;
     toggleTimeline: () => void;
+    togglePreview: () => void;
 };
 
 // a keydown in a text field undoes the text, not the document
@@ -25,7 +26,7 @@ const typingIn = (target: EventTarget | null) =>
 
 /**
  * Studio's keyboard: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing W move, E rotate, F frame
- * the selection and T show or hide the timeline. None while typing, flying, or with Alt held.
+ * the selection, T show or hide the timeline and P preview. None while typing, flying, or with Alt held.
  *
  * @param shortcuts - Whether a dialog is up or editing, and what the keys do.
  */
@@ -38,7 +39,8 @@ const useShortcuts = ({
     undo,
     redo,
     setTool,
-    toggleTimeline
+    toggleTimeline,
+    togglePreview
 }: Shortcuts) => {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -62,6 +64,8 @@ const useShortcuts = ({
                 editor?.focus(splat ?? undefined);
             } else if (key === 't') {
                 toggleTimeline();
+            } else if (key === 'p') {
+                togglePreview();
             } else {
                 return;
             }
@@ -69,7 +73,7 @@ const useShortcuts = ({
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [dialog, onCancelDialog, editing, editor, splat, undo, redo, setTool, toggleTimeline]);
+    }, [dialog, onCancelDialog, editing, editor, splat, undo, redo, setTool, toggleTimeline, togglePreview]);
 };
 
 export { useShortcuts };

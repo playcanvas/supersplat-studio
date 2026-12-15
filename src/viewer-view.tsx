@@ -26,6 +26,8 @@ type ViewerViewProps = {
     onPlacing?: (placing: PlaceTarget | null) => void;
     /** Whether the volumes' outlines show. */
     showVolumes: boolean;
+    /** Whether the view shows the scene with no widgets, as a visitor sees it. */
+    preview: boolean;
     onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
 };
 
@@ -46,6 +48,7 @@ const ViewerView = ({
     onCommit,
     onPlacing,
     showVolumes,
+    preview,
     onViewer
 }: ViewerViewProps) => {
     const container = useRef<HTMLDivElement>(null);
@@ -130,6 +133,9 @@ const ViewerView = ({
     useEffect(() => {
         if (editor === live.current) editor?.setShowVolumes(showVolumes);
     }, [editor, showVolumes]);
+    useEffect(() => {
+        if (editor === live.current) editor?.setVisitorView(preview);
+    }, [editor, preview]);
 
     // play starts the experience over; stop comes back to editing where it was left
     useEffect(() => {

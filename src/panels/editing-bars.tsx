@@ -23,11 +23,14 @@ type EditToolbarProps = {
     /** Whether the volumes' outlines show, and what shows or hides them. */
     showVolumes: boolean;
     onShowVolumes: (show: boolean) => void;
+    /** Whether the view shows the scene with no widgets, and what switches it. */
+    preview: boolean;
+    onPreview: (preview: boolean) => void;
 };
 
 /**
  * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
- * move and rotate, the volumes' outlines, and play.
+ * move and rotate, the volumes' outlines, preview, and play.
  *
  * @param props - What can be done, the tool chosen, and what each does.
  * @returns The toolbar.
@@ -42,7 +45,9 @@ const EditToolbar = ({
     canPlay,
     onPlay,
     showVolumes,
-    onShowVolumes
+    onShowVolumes,
+    preview,
+    onPreview
 }: EditToolbarProps) => (
     <Toolbar label="Tools" tooltipSide="top" className="bottom-toolbar">
         <ToolbarButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo} />
@@ -71,7 +76,16 @@ const EditToolbar = ({
             title={showVolumes ? 'Hide the volumes’ outlines' : 'Show the volumes’ outlines'}
             className="show-volumes"
             active={showVolumes}
+            disabled={preview}
             onClick={() => onShowVolumes(!showVolumes)}
+        />
+        <ToolbarTool
+            icon="shown"
+            label="Preview"
+            title={preview ? 'Show the editing widgets (P)' : 'Preview: the scene as a visitor sees it, with no widgets (P)'}
+            className="preview"
+            active={preview}
+            onClick={() => onPreview(!preview)}
         />
         <ToolbarSeparator />
         <ToolbarButton

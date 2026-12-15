@@ -4,7 +4,8 @@
 // size it. Studio's editor camera places the view. A click selects what's under the pointer (a
 // camera's frustum, else a volume's outline, else the node of the splat there), and a double-click
 // focuses on it. Place puts a volume where the user clicks and sizes it by dragging out. None of
-// it shows while the experience plays.
+// it shows while the experience plays, or in preview, which shows the scene as a visitor sees it
+// from wherever the view is. A splat's bounds and a camera's path show only while it's selected.
 
 import {
     getEditorScene,
@@ -143,9 +144,7 @@ const COLORS = {
     grid: new Color(1, 1, 1, 0.08),
     axisX: new Color(0.9, 0.3, 0.3, 0.5),
     axisZ: new Color(0.3, 0.5, 0.9, 0.5),
-    bounds: new Color(1, 1, 1, 0.25),
     boundsSelected: new Color(1, 1, 1, 0.6),
-    path: new Color(1, 0.75, 0.2, 0.55),
     pathSelected: new Color(1, 0.6, 0.1, 1),
     key: new Color(1, 1, 1, 0.9),
     camera: new Color(0.8, 0.85, 0.9, 1),
@@ -224,6 +223,9 @@ class Editor {
 
     // whether the volumes' outlines show
     private showVolumes = true;
+
+    /** Showing the scene with no widgets, as a visitor sees it. */
+    private visitorView = false;
 
     private placing: Placing | null = null;
 
@@ -409,7 +411,7 @@ class Editor {
     setEditing(editing: boolean) {
         if (editing === this.editing) return;
         this.editing = editing;
-        this.layer.enabled = editing;
+        this.layer.enabled = editing && !this.visitorView;
         this.proxyRoot.enabled = editing;
         if (editing) {
             this.camera.attach();
@@ -426,6 +428,21 @@ class Editor {
     /** Shows or hides the volumes' outlines; a selected volume always shows its gizmo. */
     setShowVolumes(show: boolean) {
         this.showVolumes = show;
+        this.app.renderNextFrame = true;
+    }
+
+    /**
+     * Shows the scene as a visitor sees it, with no widgets: no grid, bounds, paths, camera
+     * frustums, outlines or gizmos. The view still moves, and clicks still select.
+     *
+     * @param preview - Whether to preview.
+     */
+    setVisitorView(preview: boolean) {
+        if (preview === this.visitorView) return;
+        this.visitorView = preview;
+        this.layer.enabled = this.editing && !preview;
+        this.attachProxies(true);
+        this.attachGizmo();
         this.app.renderNextFrame = true;
     }
 
@@ -848,7 +865,7 @@ class Editor {
                 ? this.placing.volume
                 : (this.doc?.elements?.volume?.[sized?.volume ?? -1] ?? null);
         const shape = sized && volume ? volume.shapes[sized.shape] : null;
-        const shown = this.editing && shape ? shape.shape : null;
+        const shown = this.editing && !this.visitorView && shape ? shape.shape : null;
         for (const [kind, gizmo] of Object.entries(this.shapes)) gizmo.enabled = kind === shown;
         if (!shape || !shown || this.sizing) return;
         const entity = this.scene.nodeEntity(shape.node);
@@ -1112,7 +1129,9 @@ class Editor {
         // the view is placed once before the gizmos exist
         if (!this.frustums) return;
         const near = this.camera.sceneRadius * 1e-3;
-        const shown = this.proxies.filter((p) => p.getPosition().distance(this.camera.position) >= near);
+        const shown = this.visitorView
+            ? []
+            : this.proxies.filter((p) => p.getPosition().distance(this.camera.position) >= near);
         const key = shown.map((p) => this.proxies.indexOf(p)).join();
         if (!always && key === this.attached) return;
         this.attached = key;
@@ -1147,7 +1166,7 @@ class Editor {
     }
 
     private attachGizmo() {
-        const entity = this.editing ? this.selectedEntity() : null;
+        const entity = this.editing && !this.visitorView ? this.selectedEntity() : null;
         const active = this.tool === 'translate' ? this.translate : this.rotate;
         const idle = this.tool === 'translate' ? this.rotate : this.translate;
         idle.detach();
@@ -1216,7 +1235,7 @@ class Editor {
         const lines: { points: Vec3[]; color: Color }[] = [];
         const bounds = this.viewer.sceneBounds;
         const doc = this.doc;
-        // a box for each splat, brighter on the selected node's
+        // a box for the selected node's splats
         const edges = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
         const boxLines = (center: ArrayLike<number>, half: ArrayLike<number>) =>
             edges.map(
@@ -1229,11 +1248,11 @@ class Editor {
             );
         const selectedNode = this.selection?.kind === 'node' ? this.selection.index : -1;
         this.splatBoxes().forEach((box, index) => {
-            if (!box) return;
+            if (!box || doc?.elements?.splat?.[index]?.node !== selectedNode) return;
             const { center, halfExtents } = box;
             lines.push({
                 points: boxLines([center.x, center.y, center.z], [halfExtents.x, halfExtents.y, halfExtents.z]),
-                color: doc?.elements?.splat?.[index]?.node === selectedNode ? COLORS.boundsSelected : COLORS.bounds
+                color: COLORS.boundsSelected
             });
         });
 
@@ -1257,7 +1276,8 @@ class Editor {
             lines.push({ points: [new Vec3(0, 0, z0 - half), new Vec3(0, 0, z0 + half)], color: COLORS.axisZ });
         }
 
-        // the position of each track moving a camera's node, over its duration, with its keys marked
+        // the position of each track moving the selected camera's node, over its duration, with
+        // its keys marked
         const radius = this.camera.sceneRadius;
         const selectedCamera = this.selection?.kind === 'camera' ? this.selection.index : -1;
         const cameras = doc?.elements?.camera ?? [];
@@ -1266,16 +1286,13 @@ class Editor {
                 if (!('node' in track.target) || !track.keyframes.values.position) continue;
                 const moved = track.target.node;
                 const cameraIndex = cameras.findIndex((c) => c.node === moved);
-                if (cameraIndex < 0) continue;
+                if (cameraIndex < 0 || cameraIndex !== selectedCamera) continue;
                 const node = this.poseNode(cameraIndex);
                 const times = Array.from({ length: PATH_SAMPLES + 1 }, (_, i) => (track.duration * i) / PATH_SAMPLES);
                 const samples = sampleTrack(track, times).map((s) => this.scene.toWorld(node, s.position));
                 const path: Vec3[] = [];
                 for (let i = 1; i < samples.length; i++) path.push(samples[i - 1], samples[i]);
-                lines.push({
-                    points: path,
-                    color: cameraIndex === selectedCamera ? COLORS.pathSelected : COLORS.path
-                });
+                lines.push({ points: path, color: COLORS.pathSelected });
                 // a small cross at each key
                 const size = radius * 0.01;
                 const keys: Vec3[] = [];
