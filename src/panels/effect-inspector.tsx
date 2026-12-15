@@ -11,6 +11,65 @@ import { ValueToggleRow } from './value-events';
 
 type Edit = (path: Path, value: unknown) => void;
 
+// a wind's settings, with their defaults (as the viewer takes them) and the editor's ranges
+const WIND_ROWS: {
+    key: 'strength' | 'speed' | 'direction' | 'gust' | 'flutter' | 'flutterSpeed' | 'leafSize';
+    label: string;
+    title: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+}[] = [
+    {
+        key: 'strength',
+        label: 'Strength',
+        title: 'How far the gaussians sway at the top of the volume, in its node’s units',
+        value: 0.02,
+        min: 0,
+        max: 0.2,
+        step: 0.001
+    },
+    { key: 'speed', label: 'Speed', title: 'Sways per second', value: 0.5, min: 0, max: 3, step: 0.01 },
+    {
+        key: 'direction',
+        label: 'Direction (°)',
+        title: 'The heading it blows toward, around the up axis',
+        value: 0,
+        min: 0,
+        max: 360,
+        step: 1
+    },
+    { key: 'gust', label: 'Gust', title: 'How much gusts vary it', value: 0.5, min: 0, max: 1, step: 0.01 },
+    {
+        key: 'flutter',
+        label: 'Flutter (°)',
+        title: 'How far each leaf rocks; 0 for no leaves',
+        value: 12,
+        min: 0,
+        max: 45,
+        step: 0.5
+    },
+    {
+        key: 'flutterSpeed',
+        label: 'Flutter speed',
+        title: 'Leaf rocks per second',
+        value: 1.5,
+        min: 0,
+        max: 5,
+        step: 0.01
+    },
+    {
+        key: 'leafSize',
+        label: 'Leaf size',
+        title: 'The size of a leaf, the gaussians that rock together, in the volume node’s units',
+        value: 0.05,
+        min: 0.001,
+        max: 0.25,
+        step: 0.001
+    }
+];
+
 const HIDE_BY: { value: HideTransition['type']; label: string }[] = [
     { value: 'fade', label: 'Fade' },
     { value: 'dissolve', label: 'Dissolve' },
@@ -91,14 +150,16 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                     value={effect.invert ?? false}
                     onChange={(v) => edit(ep('invert'), v || undefined)}
                 />
-                <SelectRow
-                    label="Hide by"
-                    title="How it hides across the volume's falloff, from shown at its outer edge to gone inside: moving the volume plays it through the splat"
-                    value={transition.type}
-                    options={HIDE_BY}
-                    onChange={(type) => setTransition({ type })}
-                />
-                {transition.type === 'reveal' && (
+                {effect.type === 'hide' && (
+                    <SelectRow
+                        label="Hide by"
+                        title="How it hides across the volume's falloff, from shown at its outer edge to gone inside: moving the volume plays it through the splat"
+                        value={transition.type}
+                        options={HIDE_BY}
+                        onChange={(type) => setTransition({ type })}
+                    />
+                )}
+                {effect.type === 'hide' && transition.type === 'reveal' && (
                     <SliderRow
                         label="Softness"
                         title="How soft its edge is, as a share of the falloff"
@@ -109,7 +170,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                         onChange={(softness) => setTransition({ ...transition, softness })}
                     />
                 )}
-                {transition.type === 'scatter' && (
+                {effect.type === 'hide' && transition.type === 'scatter' && (
                     <SliderRow
                         label="Distance"
                         title="How far its gaussians fly, as a share of the falloff"
@@ -120,7 +181,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                         onChange={(distance) => setTransition({ ...transition, distance })}
                     />
                 )}
-                {transition.type === 'dissolve' && (
+                {effect.type === 'hide' && transition.type === 'dissolve' && (
                     <SliderRow
                         label="Grain"
                         title="The size of the patches that go together, as a share of the falloff; 0 takes each gaussian alone"
@@ -131,10 +192,27 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                         onChange={(grain) => setTransition({ ...transition, grain: grain || undefined })}
                     />
                 )}
-                {transition.type !== 'fade' && falloff === 0 && (
+                {effect.type === 'hide' && transition.type !== 'fade' && falloff === 0 && (
                     <p className="text-kit-secondary">Give the volume a falloff to see this: without one it cuts.</p>
                 )}
             </PanelSection>
+
+            {effect.type === 'wind' && (
+                <PanelSection title="Wind" icon="modifier-wind">
+                    {WIND_ROWS.map((r) => (
+                        <SliderRow
+                            key={r.key}
+                            label={r.label}
+                            title={r.title}
+                            value={effect[r.key] ?? r.value}
+                            min={r.min}
+                            max={r.max}
+                            step={r.step}
+                            onChange={(v) => edit(ep(r.key), v)}
+                        />
+                    ))}
+                </PanelSection>
+            )}
 
             <PanelSection title="Splats" icon="node-splat">
                 <ToggleRow

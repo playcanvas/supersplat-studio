@@ -534,6 +534,22 @@ const App = () => {
     // the selection, resolved to an index; an entry gone (deleted, or undone away) selects the scene
     const index = scene ? indexOf(scene.ids, selection) : -1;
     const current: Selection = index >= 0 ? selection : { kind: 'scene' };
+    // the effects that play while editing: every one in Preview, else the selected effect, or the
+    // selected volume's (a shape's node selects its volume)
+    const playingEffects = ((): number[] | null => {
+        if (preview) return null;
+        const elements = scene?.doc.elements;
+        if (current.kind === 'element' && current.type === 'effect') return [index];
+        const volume =
+            current.kind === 'element' && current.type === 'volume'
+                ? index
+                : current.kind === 'node'
+                  ? (elements?.volume ?? []).findIndex(
+                        (v) => v.node === index || v.shapes.some((shape) => shape.node === index)
+                    )
+                  : -1;
+        return (elements?.effect ?? []).flatMap((effect, i) => (effect.volume === volume ? [i] : []));
+    })();
     // keying while the timeline previews its animation; the viewport reads it after a drag
     const keying = useKeying({
         scene,
@@ -1055,6 +1071,7 @@ const App = () => {
                                 onPlacing={onPlacing}
                                 showVolumes={showVolumes}
                                 preview={preview}
+                                playingEffects={playingEffects}
                                 onViewer={onViewer}
                             />
                         ) : reopenTarget ? (

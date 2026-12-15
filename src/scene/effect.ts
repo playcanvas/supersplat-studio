@@ -7,7 +7,13 @@ type EffectType = Effect['type'];
 
 /** The types, with their icons and what each does. */
 const EFFECT_TYPES: { value: EffectType; label: string; icon: string; title: string }[] = [
-    { value: 'hide', label: 'Hide', icon: 'hidden', title: 'Fades out the gaussians in the volume' }
+    { value: 'hide', label: 'Hide', icon: 'hidden', title: 'Hides the gaussians in the volume' },
+    {
+        value: 'wind',
+        label: 'Wind',
+        icon: 'modifier-wind',
+        title: 'Sways the gaussians in the volume, more toward its top, and rocks them as leaves'
+    }
 ];
 
 export type { EffectType };

@@ -1,4 +1,4 @@
-import { setMode } from '@playcanvas/supersplat-viewer/authoring';
+import { setMode, setPlayingEffects } from '@playcanvas/supersplat-viewer/authoring';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { createViewer } from '@playcanvas/supersplat-viewer/viewer';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
@@ -28,6 +28,8 @@ type ViewerViewProps = {
     showVolumes: boolean;
     /** Whether the view shows the scene with no widgets, as a visitor sees it. */
     preview: boolean;
+    /** The effects that play while editing (those moving over time, a wind), or null for all. */
+    playingEffects: readonly number[] | null;
     onViewer?: (viewer: ViewerHandle | null, editor: Editor | null) => void;
 };
 
@@ -49,6 +51,7 @@ const ViewerView = ({
     onPlacing,
     showVolumes,
     preview,
+    playingEffects,
     onViewer
 }: ViewerViewProps) => {
     const container = useRef<HTMLDivElement>(null);
@@ -136,6 +139,11 @@ const ViewerView = ({
     useEffect(() => {
         if (editor === live.current) editor?.setVisitorView(preview);
     }, [editor, preview]);
+    // a list Studio makes anew as it renders, so compared by what it holds
+    const playingKey = playingEffects?.join() ?? 'all';
+    useEffect(() => {
+        if (viewer) setPlayingEffects(viewer, playingKey === 'all' ? null : playingKey ? playingKey.split(',').map(Number) : []);
+    }, [viewer, playingKey]);
 
     // play starts the experience over; stop comes back to editing where it was left
     useEffect(() => {
