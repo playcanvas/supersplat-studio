@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
+import { pickAudio } from '../scene/audio-files';
 import { entryBytes, removeEntry, writeText } from '../scene/folder';
 import { addSplat } from '../scene/ops';
 import type { Placement, Scene } from '../scene/ops';
@@ -295,6 +296,34 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
+    // Audio files copied into build/ under free names, for sounds: each's url and a name for its
+    // node. None when Studio couldn't (it says why)
+    const copyAudio = async (files: (FileSystemFileHandle | File)[]) => {
+        const source = opened?.source;
+        if (!source) return [];
+        const copied: { url: string; name: string }[] = [];
+        try {
+            for (const file of files) {
+                const url = await copyIn(source.handle, file);
+                setSession((s) => s && { ...s, created: [...s.created, url] });
+                copied.push({ url, name: file.name.replace(/\.[^.]+$/, '') });
+            }
+        } catch (err) {
+            fail(err);
+        }
+        return copied;
+    };
+
+    // Audio files picked, copied in as copyAudio does
+    const pickAudioFiles = async () => {
+        try {
+            return await copyAudio(await pickAudio());
+        } catch (err) {
+            fail(err);
+            return [];
+        }
+    };
+
     // Splat files picked, added as addFiles does
     const pickAndAdd = async (place?: Placement) => {
         try {
@@ -568,6 +597,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         updateMetadata,
         addFiles,
         pickAndAdd,
+        copyAudio,
+        pickAudioFiles,
         finish,
         discardList,
         discard,

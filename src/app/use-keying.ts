@@ -7,13 +7,14 @@ import {
     frameRate,
     keyFade,
     keyPose,
+    keySound,
     keyTransform,
     keyVisible,
     unkey,
     valueKeyState
 } from '../scene/anim-ops';
 import type { KeyEdit } from '../scene/anim-ops';
-import { cameraFade, cameraPoses, nodeTransforms, splatVisible, timelineIndex } from '../scene/animation';
+import { cameraFade, cameraPoses, nodeTransforms, soundValue, splatVisible, timelineIndex } from '../scene/animation';
 import type { NodeTransform } from '../scene/animation';
 import type { Scene } from '../scene/ops';
 import { createTimeSignal } from '../ui-kit';
@@ -39,7 +40,8 @@ type KeyingOptions = {
     amend: (scene: Scene) => void;
 };
 
-// Fade edits to one camera at one time this close together are one undo step: a slider drag
+// Edits to one camera's fade, or one sound's value, at one time this close together are one undo
+// step: a slider drag
 const FADE_COALESCE_MS = 800;
 
 const targetOf = ({ kind, index }: EditorTarget) => (kind === 'camera' ? { camera: index } : { node: index });
@@ -57,8 +59,8 @@ const targetOf = ({ kind, index }: EditorTarget) => (kind === 'camera' ? { camer
 const useKeying = ({ scene, open, animation: animationId, apply, amend }: KeyingOptions) => {
     const time = useMemo(() => createTimeSignal(0), []);
     const [pending, setPending] = useState<Pending | null>(null);
-    // the last fade keyed, for coalescing a drag; any other edit in between starts a new step
-    const lastFade = useRef<{ scene: Scene; camera: number; time: number; at: number } | null>(null);
+    // the last fade or sound value keyed, for coalescing a drag; any other edit in between starts a new step
+    const lastFade = useRef<{ scene: Scene; what: string; time: number; at: number } | null>(null);
     const [autoKey, setAutoKey] = useState(false);
     const index = scene ? timelineIndex(scene, animationId) : -1;
     const animation = open && index >= 0 ? scene?.doc.animations?.[index] : undefined;
@@ -71,6 +73,21 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
     const at = () => {
         const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
         return Math.round(time.get() * fps) / fps;
+    };
+    // A key set at the playhead; one on the same value at the same time just before is the same step
+    const coalesce = (what: string, key: (t: number) => KeyEdit | string) => {
+        const t = at();
+        const result = key(t);
+        if (typeof result === 'string') {
+            apply(result);
+            return;
+        }
+        const now = performance.now();
+        const last = lastFade.current;
+        const same = last && last.scene === scene && last.what === what && last.time === t;
+        if (same && now - last.at < FADE_COALESCE_MS) amend(result.scene);
+        else apply(result.scene);
+        lastFade.current = { scene: result.scene, what, time: t, at: now };
     };
     const commit = (result: KeyEdit | Scene | string) => {
         apply(typeof result === 'string' || !('selection' in result) ? result : result.scene);
@@ -225,19 +242,52 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
          * @param fade - The fade, 0 clear to 1 black.
          */
         keyFade: (camera: number, fade: number) => {
-            if (!scene || !animation) return;
-            const t = at();
-            const result = keyFade(scene, index, camera, t, fade);
-            if (typeof result === 'string') {
-                apply(result);
-                return;
-            }
-            const now = performance.now();
-            const last = lastFade.current;
-            const same = last && last.scene === scene && last.camera === camera && last.time === t;
-            if (same && now - last.at < FADE_COALESCE_MS) amend(result.scene);
-            else apply(result.scene);
-            lastFade.current = { scene: result.scene, camera, time: t, at: now };
+            if (scene && animation) coalesce(`camera ${camera}`, (t) => keyFade(scene, index, camera, t, fade));
+        },
+        /**
+         * A sound's gain or pitch at a time.
+         *
+         * @param sound - The sound's index.
+         * @param name - `gain` or `pitch`.
+         * @param t - Seconds.
+         * @returns The animation's, or the sound's own where the animation doesn't key it.
+         */
+        shownSound: (sound: number, name: 'gain' | 'pitch', t: number) => {
+            const own = scene?.doc.elements?.sound?.[sound];
+            return (
+                (animation ? soundValue(animation, sound, name, t) : undefined) ??
+                (name === 'gain' ? (own?.gain ?? 1) : (own?.pitch ?? 1))
+            );
+        },
+        /**
+         * How a sound's gain or pitch is keyed at a time.
+         *
+         * @param sound - The sound's index.
+         * @param name - `gain` or `pitch`.
+         * @param t - Seconds.
+         * @returns Its key state.
+         */
+        soundState: (sound: number, name: 'gain' | 'pitch', t: number): KeyState =>
+            animation ? valueKeyState(animation, { sound }, name, t) : 'none',
+        /**
+         * Keys a sound's gain or pitch at the playhead. Changes to it at one time in quick
+         * succession, as a slider drags, are one undo step.
+         *
+         * @param sound - The sound's index.
+         * @param name - `gain` or `pitch`.
+         * @param value - The value.
+         */
+        keySound: (sound: number, name: 'gain' | 'pitch', value: number) => {
+            if (scene && animation) coalesce(`sound ${sound} ${name}`, (t) => keySound(scene, index, sound, name, t, value));
+        },
+        /**
+         * Removes a sound's gain or pitch key at the playhead.
+         *
+         * @param sound - The sound's index.
+         * @param name - `gain` or `pitch`.
+         */
+        unkeySound: (sound: number, name: 'gain' | 'pitch') => {
+            if (scene && animation) commit(unkey(scene, index, { sound, name }, at()));
         },
         /**
          * Removes a camera's or node's keys at the playhead: a camera's pose keys, or its fade keys.

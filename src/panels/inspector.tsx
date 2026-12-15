@@ -23,6 +23,7 @@ import { ElementInspector } from './element-inspector';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
 import { ShapeSection } from './shape-section';
+import { SoundInspector } from './sound-inspector';
 import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
@@ -32,7 +33,8 @@ type SceneTab = 'look' | 'background';
 const REMOVE_TITLES: Record<string, string> = {
     volume: 'Remove the volume, with the effects acting in it and its shapes’ nodes',
     splat: 'Remove the splat, with the tracks animating it',
-    camera: 'Remove the camera, with the tracks animating it'
+    camera: 'Remove the camera, with the tracks animating it',
+    sound: 'Remove the sound, with the tracks animating it and the actions playing it'
 };
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */
@@ -74,6 +76,8 @@ type InspectorProps = {
     onDragComponent: (target: Selection | null) => void;
     /** The menu of components to add to a node. */
     componentItems: (node: number) => (MenuItem | null)[];
+    /** Where Studio reads an asset's file, for hearing a sound; null when it can't. */
+    assetUrl: ((url: string) => string) | null;
 };
 
 /**
@@ -110,7 +114,8 @@ const InspectorBody = ({
     placing,
     placingAnnotation,
     onDragComponent,
-    componentItems
+    componentItems,
+    assetUrl
 }: InspectorProps) => {
     const doc = scene.doc;
     const focused = useRef<HTMLDivElement>(null);
@@ -129,8 +134,25 @@ const InspectorBody = ({
               ? lists?.[selection.type]?.[index]?.node
               : undefined;
 
-    // a splat's or a node-less sound's own inspector, with its splat's source
+    // a splat's or a sound's own inspector, with its splat's source
     const elementInspector = (type: string, i: number, actions: ReactNode) => {
+        if (type === 'sound') {
+            return (
+                <SoundInspector
+                    doc={doc}
+                    index={i}
+                    edit={edit}
+                    keying={keying}
+                    onChange={(next) => apply({ ...scene, doc: next })}
+                    assetUrl={assetUrl}
+                    reach={() => {
+                        const node = doc.elements?.sound?.[i]?.node;
+                        return editor && loaded && node !== undefined ? editor.focusIn(node).radius : 1;
+                    }}
+                    actions={actions}
+                />
+            );
+        }
         const gsplat = type === 'splat' ? doc.elements?.splat?.[i]?.gsplat : undefined;
         const url = gsplat === undefined ? undefined : doc.assets.gsplat?.[gsplat]?.url;
         const record = studio?.sources.find((r) => r.url === url);

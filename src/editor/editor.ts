@@ -1,8 +1,9 @@
 // The edit viewport's widgets, drawn by the viewer's own engine over the scene: a frustum for each
-// camera, each animated camera's path, each splat's bounds, each volume's outline, a ground grid,
-// move and rotate gizmos on the selection, and the engine's shape gizmo on a selected volume to
-// size it. Studio's editor camera places the view. A click selects what's under the pointer (a
-// camera's frustum, else a volume's outline, else the node of the splat there), and a double-click
+// camera, each animated camera's path, each splat's bounds, each volume's outline, the sphere each
+// 3D sound is heard in, a ground grid, move and rotate gizmos on the selection, and the engine's
+// shape gizmo on a selected volume or 3D sound to size it. Studio's editor camera places the view.
+// A click selects what's under the pointer (a camera's frustum, else a volume's outline, else a
+// sound's sphere, else the node of the splat there), and a double-click
 // focuses on it. Place puts a volume where the user clicks and sizes it by dragging out, or an
 // annotation (its node) on the splat the user clicks. None of
 // it shows while the experience plays, or in preview, which shows the scene as a visitor sees it
@@ -67,9 +68,28 @@ type AnnotationPlace = 'new' | { index: number };
 type Tool = 'translate' | 'rotate';
 
 /** What the edit view shows, by kind; none of it is the experience's. */
-type Shown = { splats: boolean; cameras: boolean; paths: boolean; volumes: boolean; annotations: boolean; grid: boolean };
+type Shown = {
+    splats: boolean;
+    cameras: boolean;
+    paths: boolean;
+    volumes: boolean;
+    sounds: boolean;
+    annotations: boolean;
+    grid: boolean;
+};
 
-const SHOW_ALL: Shown = { splats: true, cameras: true, paths: true, volumes: true, annotations: true, grid: true };
+const SHOW_ALL: Shown = {
+    splats: true,
+    cameras: true,
+    paths: true,
+    volumes: true,
+    sounds: true,
+    annotations: true,
+    grid: true
+};
+
+/** What a click in the view chooses: what the editor selects, or a sound. */
+type Picked = EditorTarget | { kind: 'sound'; index: number };
 
 /** A change made in the viewport, for Studio to write to the document as one edit. */
 type ViewportEdit =
@@ -97,11 +117,13 @@ type ViewportEdit =
           size: VolumeSize;
           position?: [number, number, number];
           placed?: true;
-      };
+      }
+    /** A 3D sound's distance, sized by its sphere's handles, in its node's space. */
+    | { kind: 'sound'; index: number; distance: number };
 
 type EditorCallbacks = {
     /** A click in the viewport chose this, or nothing. */
-    select: (target: EditorTarget | null) => void;
+    select: (target: Picked | null) => void;
     commit: (edit: ViewportEdit) => void;
     /** Place was armed on a volume or one of its shapes, or ended (null). */
     placing?: (placing: PlaceTarget | null) => void;
@@ -225,8 +247,12 @@ const COLORS = {
     focus: new Color(0.8, 0.85, 0.9, 0.45),
     // the selected camera, as its path
     cameraSelected: new Color(1, 0.6, 0.1, 1),
-    volume: new Color(0.35, 0.8, 1, 0.45)
+    volume: new Color(0.35, 0.8, 1, 0.45),
+    sound: new Color(0.75, 0.55, 1, 0.45)
 };
+
+// a 3D sound's source: a cross this share of the room a widget is framed with
+const SOURCE_SHARE = 0.3;
 
 const worldScale = new Vec3();
 
@@ -296,6 +322,9 @@ class Editor {
 
     // the engine's shape gizmos, one shows on a selected volume
     private shapes: Record<ShapeType, ShapeGizmo>;
+
+    // the engine's sphere gizmo on a selected 3D sound, sizing how far it's heard
+    private soundSphere: SphereGizmo;
 
     // a shape handle being dragged
     private sizing = false;
@@ -430,7 +459,8 @@ class Editor {
             cylinder: new CylinderGizmo(cameraComponent, this.layer),
             cone: new ConeGizmo(cameraComponent, this.layer)
         };
-        for (const gizmo of Object.values(this.shapes)) {
+        this.soundSphere = new SphereGizmo(cameraComponent, this.layer);
+        for (const gizmo of [...Object.values(this.shapes), this.soundSphere]) {
             gizmo.enabled = false;
             gizmo.on('handle:start', () => {
                 this.widgetPress = { at: performance.now(), kind: 'handle' };
@@ -439,7 +469,8 @@ class Editor {
             });
             gizmo.on('handle:end', () => {
                 this.sizing = false;
-                this.commitShape();
+                if (gizmo === this.soundSphere) this.commitSound();
+                else this.commitShape();
             });
         }
         this.translate = new TranslateGizmo(cameraComponent, this.transformLayer);
@@ -453,6 +484,7 @@ class Editor {
             gizmo.on('transform:move', () => {
                 this.buildLines();
                 this.syncShape();
+                this.syncSound();
             });
             gizmo.on('transform:end', () => {
                 this.dragging = false;
@@ -544,8 +576,8 @@ class Editor {
     }
 
     /**
-     * Says what the view shows, by kind: splats, cameras, camera paths, volumes' outlines,
-     * annotations and the grid. A selected volume always shows its gizmo.
+     * Says what the view shows, by kind: splats, cameras, camera paths, volumes' outlines, sounds'
+     * spheres, annotations and the grid. A selected volume or sound always shows its gizmo.
      *
      * @param shown - Each kind, shown or not.
      */
@@ -922,8 +954,8 @@ class Editor {
         this.rotate.size = size;
     }
 
-    // A click chooses a camera whose frustum it is on, else the node of the splat under the
-    // pointer, else nothing
+    // A click chooses a camera whose frustum it is on, a shape or sound whose outline it is on,
+    // else the node of the splat under the pointer, else nothing
     private async click(e: MouseEvent) {
         const clicked = ++this.clicks;
         const key = this.keyAt(e);
@@ -939,6 +971,11 @@ class Editor {
         const shape = this.shapeAt(e);
         if (shape >= 0) {
             this.callbacks.select({ kind: 'node', index: shape });
+            return;
+        }
+        const sound = this.soundAt(e);
+        if (sound >= 0) {
+            this.callbacks.select({ kind: 'sound', index: sound });
             return;
         }
         const point = await this.pickAt(e);
@@ -1041,6 +1078,14 @@ class Editor {
                 ...on(doc.elements?.annotation).flatMap((i) => {
                     const at = this.scene.nodeEntity(doc.elements!.annotation![i].node).getPosition();
                     return [at.clone().subScalar(this.room()), at.clone().addScalar(this.room())];
+                }),
+                // a sound: a 3D one's sphere, another at its node with room around
+                ...(doc.elements?.sound ?? []).flatMap(({ node, distance }) => {
+                    if (node === undefined || !nodes.has(node)) return [];
+                    const entity = this.scene.nodeEntity(node);
+                    const at = entity.getPosition();
+                    const r = distance === undefined ? this.room() : distance * entity.getWorldTransform().getScale(worldScale).x;
+                    return [at.clone().subScalar(r), at.clone().addScalar(r)];
                 })
             ];
         }
@@ -1219,13 +1264,29 @@ class Editor {
     // The node of the shape whose outline passes nearest the pointer, within a few pixels, or -1.
     // A hidden outline can't be clicked
     private shapeAt(e: MouseEvent) {
+        return this.outlineAt(
+            e,
+            this.volumeOutlines().map(({ node, points }) => ({ at: node, points }))
+        );
+    }
+
+    // The sound whose sphere passes nearest the pointer, within a few pixels, or -1
+    private soundAt(e: MouseEvent) {
+        return this.outlineAt(
+            e,
+            this.soundOutlines().map(({ index, points }) => ({ at: index, points }))
+        );
+    }
+
+    // Of outlines, the one passing nearest the pointer, within a few pixels: what it stands for, or -1
+    private outlineAt(e: MouseEvent, outlines: { at: number; points: Vec3[] }[]) {
         const view = this.scene.camera.camera!;
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
         let best = -1;
         let bestDistance = LINE_HIT_PX;
-        this.volumeOutlines().forEach(({ node, points }) => {
+        outlines.forEach(({ at, points }) => {
             const screen = points.map((p) => view.worldToScreen(p, new Vec3()));
             for (let i = 0; i < screen.length; i += 2) {
                 const a = screen[i];
@@ -1234,11 +1295,63 @@ class Editor {
                 const distance = segmentDistance(x, y, a, b);
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = node;
+                    best = at;
                 }
             }
         });
         return best;
+    }
+
+    // The 3D sound the sphere gizmo sizes: the first on the selected node; -1 for none
+    private sizedSound() {
+        const s = this.selection;
+        if (s?.kind !== 'node') return -1;
+        return (this.doc?.elements?.sound ?? []).findIndex((sound) => sound.node === s.index && sound.distance !== undefined);
+    }
+
+    // Each 3D sound's sphere and the cross at its source, while sounds show: the one its gizmo
+    // draws has only the cross
+    private soundOutlines() {
+        const sized = this.sizedSound();
+        const size = this.room() * SOURCE_SHARE;
+        return (this.doc?.elements?.sound ?? []).flatMap((sound, index) => {
+            const { node, distance } = sound;
+            if (node === undefined || distance === undefined || !this.nodeShown(node)) return [];
+            if (!this.shown.sounds && index !== sized) return [];
+            const transform = this.scene.nodeEntity(node).getWorldTransform();
+            const c = transform.getTranslation(new Vec3());
+            const cross = [
+                new Vec3(c.x - size, c.y, c.z), new Vec3(c.x + size, c.y, c.z),
+                new Vec3(c.x, c.y - size, c.z), new Vec3(c.x, c.y + size, c.z),
+                new Vec3(c.x, c.y, c.z - size), new Vec3(c.x, c.y, c.z + size)
+            ];
+            const sphere = index === sized ? [] : volumeLines({ shape: 'sphere', radius: distance }, transform);
+            return [{ index, points: [...cross, ...sphere] }];
+        });
+    }
+
+    // The engine's sphere gizmo on the sized sound, at its node and its distance; none for another
+    // selection, or playing
+    private syncSound() {
+        const index = this.sizedSound();
+        const sound = this.doc?.elements?.sound?.[index];
+        this.soundSphere.enabled = this.editing && !this.visitorView && !!sound;
+        if (!sound || sound.node === undefined || this.sizing) return;
+        const entity = this.scene.nodeEntity(sound.node);
+        this.soundSphere.position.copy(entity.getPosition());
+        this.soundSphere.rotation.copy(entity.getRotation());
+        this.soundSphere.radius = sound.distance! * entity.getWorldTransform().getScale(worldScale).x;
+        this.app.renderNextFrame = true;
+    }
+
+    // The sound's sphere let go: its distance, back in its node's space
+    private commitSound() {
+        const index = this.sizedSound();
+        const sound = this.doc?.elements?.sound?.[index];
+        if (!sound || sound.node === undefined) return;
+        const s = this.scene.nodeEntity(sound.node).getWorldTransform().getScale(worldScale).x || 1;
+        const distance = round(this.soundSphere.radius / s);
+        if (distance > 0 && distance !== sound.distance) this.callbacks.commit({ kind: 'sound', index, distance });
     }
 
     // The shape the sizing gizmo shows on: the shape a selected node places, or the first shape of
@@ -1473,7 +1586,14 @@ class Editor {
 
     // every gizmo the editor made
     private gizmos(): Gizmo[] {
-        return [this.frustums, this.selectedFrustum, this.translate, this.rotate, ...Object.values(this.shapes)];
+        return [
+            this.frustums,
+            this.selectedFrustum,
+            this.translate,
+            this.rotate,
+            ...Object.values(this.shapes),
+            this.soundSphere
+        ];
     }
 
     // The view goes to the viewer, with the clipping planes reaching every widget
@@ -1605,6 +1725,7 @@ class Editor {
         if (entity) active.attach([entity]);
         else active.detach();
         this.syncShape();
+        this.syncSound();
         this.app.renderNextFrame = true;
     }
 
@@ -1810,10 +1931,12 @@ class Editor {
                 );
             });
         }
-        // the volumes' outlines each frame, as their nodes move, are animated or are placed
+        // the volumes' outlines and the sounds' spheres each frame, as their nodes move, are
+        // animated or are placed
         for (const { points } of this.volumeOutlines()) this.app.drawLines(points, COLORS.volume, false, this.layer);
+        for (const { points } of this.soundOutlines()) this.app.drawLines(points, COLORS.sound, false, this.layer);
     }
 }
 
-export type { AnnotationPlace, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit };
+export type { AnnotationPlace, EditorTarget, Picked, PlaceTarget, Shown, Tool, ViewportEdit };
 export { Editor, SHOW_ALL };

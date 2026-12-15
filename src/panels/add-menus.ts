@@ -28,7 +28,15 @@ type Adders = {
     volumeOn?: (node: number, shape: ShapeType) => void;
     /** An annotation placed by a click on a splat, on a node of its own among the splat's annotations. */
     annotation?: () => void;
+    /** Sounds from files, each on a new node under a parent where the view looks. */
+    sound?: (parent: number) => void;
+    /** Sounds from files, on a node. */
+    soundOn?: (node: number) => void;
 };
+
+// what the Sound rows say: what they add, or why they can't
+const soundTitle = (can: boolean) =>
+    can ? 'Audio files copied into the project, each a sound heard around its node' : 'A project opened from a folder can add sounds';
 
 // what the Annotation rows say: what a click does, or why it can't
 const annotationTitle = (adders: Adders) =>
@@ -42,8 +50,8 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
 
 /**
  * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
- * annotation (among the annotations of the splat clicked), splats from files. Each goes under
- * `parent`, but the annotation.
+ * annotation (among the annotations of the splat clicked), splats and sounds from files. Each goes
+ * under `parent`, but the annotation.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -106,13 +114,20 @@ const newItems = (
                 : 'A project opened from a folder can add splats',
             disabled: !splat,
             onSelect: () => splat?.({ parent })
+        },
+        {
+            text: 'Sound from file…',
+            icon: 'sound',
+            title: soundTitle(!!adders.sound),
+            disabled: !adders.sound,
+            onSelect: () => adders.sound?.(parent)
         }
     ];
 };
 
 /**
  * The menu of components to add to a node: a camera at the node's transform (unless it has one), a
- * volume (unless it has one, or places a volume's shape), splats from files.
+ * volume (unless it has one, or places a volume's shape), splats and sounds from files.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -142,6 +157,13 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             icon: 'import',
             disabled: !splat,
             onSelect: () => splat?.({ node })
+        },
+        {
+            text: 'Sound from file…',
+            icon: 'sound',
+            title: soundTitle(!!adders.soundOn),
+            disabled: !adders.soundOn,
+            onSelect: () => adders.soundOn?.(node)
         }
     ];
 };

@@ -523,6 +523,66 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset, place: Placement = { 
 };
 
 /**
+ * Adds a sound playing a file, heard in 3D up to `distance` from its node: on a new node named
+ * after the file, under a parent at a position in the parent's space, or on an existing node. It
+ * loops and plays from the start, and an asset with the same file is shared.
+ *
+ * @param scene - The document and its ids.
+ * @param asset - The file, and the name of a new node.
+ * @param distance - How far it's heard, in its node's space.
+ * @param place - Where it goes: under a parent at a position, or on a node.
+ * @returns The scene and the new sound's id.
+ */
+const addSound = (
+    { doc, ids }: Scene,
+    asset: { url: string; name: string },
+    distance: number,
+    place: { parent: number; position: [number, number, number] } | { node: number }
+) => {
+    const audio = doc.assets.audio ?? [];
+    const found = audio.findIndex((a) => a.url === asset.url);
+    const onNode = 'node' in place;
+    const node = onNode ? place.node : doc.nodes.length;
+    const id = newId();
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                assets: found >= 0 ? doc.assets : { ...doc.assets, audio: [...audio, { url: asset.url }] },
+                nodes: onNode
+                    ? doc.nodes
+                    : withChild(
+                          [...doc.nodes, { name: asset.name, transform: { position: place.position } }],
+                          place.parent,
+                          node
+                      ),
+                elements: {
+                    ...doc.elements,
+                    sound: [
+                        ...(doc.elements?.sound ?? []),
+                        {
+                            node,
+                            audio: found >= 0 ? found : audio.length,
+                            gain: 1,
+                            loop: true,
+                            autoplay: true,
+                            // to the millimetre, and never nothing
+                            distance: Math.max(Math.round(distance * 1000) / 1000, 0.001)
+                        }
+                    ]
+                }
+            },
+            ids: {
+                ...ids,
+                nodes: onNode ? ids.nodes : [...ids.nodes, newId()],
+                elements: { ...ids.elements, sound: [...(ids.elements.sound ?? []), id] }
+            }
+        },
+        id
+    };
+};
+
+/**
  * Adds a camera on a new node of its own under a parent, named for it, the node at a pose.
  *
  * @param scene - The document and its ids.
@@ -878,6 +938,7 @@ export {
     addEffect,
     addNode,
     addShape,
+    addSound,
     addSplat,
     addVolume,
     deleteElement,

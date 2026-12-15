@@ -150,6 +150,22 @@ const cameraFade = (animation: Animation, camera: number, time: number) => {
 };
 
 /**
+ * A sound's gain or pitch in an animation at a time, where it keys it.
+ *
+ * @param animation - The animation.
+ * @param sound - The sound's index.
+ * @param name - `gain` or `pitch`.
+ * @param time - Seconds on its clock.
+ * @returns The value, or undefined where the animation doesn't key it.
+ */
+const soundValue = (animation: Animation, sound: number, name: 'gain' | 'pitch', time: number) => {
+    const track = animation.tracks.find(
+        (t) => 'sound' in t.target && t.target.sound === sound && t.keyframes.values[name]
+    );
+    return track ? sampleTrack(track, [time])[0][name][0] : undefined;
+};
+
+/**
  * Whether an animation shows a splat at a time, where it keys it.
  *
  * @param animation - The animation.
@@ -249,6 +265,7 @@ const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
 export type { NodeTransform, TrackGroup };
 export {
     cameraFade,
+    soundValue,
     splatVisible,
     cameraPoses,
     groupTracks,

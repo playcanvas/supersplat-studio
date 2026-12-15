@@ -585,6 +585,27 @@ const keyFade = (scene: Scene, index: number, camera: number, time: number, fade
 };
 
 /**
+ * Keys a sound's gain or pitch at a time, in its track or a new linear one, so a fade or a rev
+ * ramps evenly. Refused when the time is past the track's end.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param sound - The sound's index.
+ * @param name - `gain` or `pitch`.
+ * @param time - Seconds.
+ * @param value - The value.
+ * @returns The scene with the key set selected, or why it can't be done.
+ */
+const keySound = (
+    scene: Scene,
+    index: number,
+    sound: number,
+    name: 'gain' | 'pitch',
+    time: number,
+    value: number
+): KeyEdit | string => keyValues(scene, index, { sound }, { [name]: [value] }, time, new Set(), 'linear');
+
+/**
  * Keys whether a splat shows at a time, in a step track, so each key switches it and plays its
  * transition.
  *
@@ -600,11 +621,11 @@ const keyVisible = (scene: Scene, index: number, splat: number, time: number, vi
 
 /**
  * Removes a camera's pose keys (its node's place and its fov) or its fade keys, a node's
- * transform keys, or a splat's visible keys, at a time.
+ * transform keys, a splat's visible keys, or a sound's gain or pitch keys, at a time.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
- * @param target - The camera, node or splat.
+ * @param target - The camera, node or splat, or a sound and the value.
  * @param time - Seconds.
  * @param fade - Whether it's a camera's fade keys that go, not its pose keys.
  * @returns The scene.
@@ -612,10 +633,11 @@ const keyVisible = (scene: Scene, index: number, splat: number, time: number, vi
 const unkey = (
     scene: Scene,
     index: number,
-    target: { camera: number } | { node: number } | { splat: number },
+    target: { camera: number } | { node: number } | { splat: number } | { sound: number; name: string },
     time: number,
     fade = false
 ) => {
+    if ('sound' in target) return unkeyValues(scene, index, { sound: target.sound }, [target.name], time);
     if ('splat' in target) return unkeyValues(scene, index, target, ['visible'], time);
     if ('node' in target) return unkeyValues(scene, index, target, TRANSFORM_NAMES, time);
     if (fade) return unkeyValues(scene, index, target, ['fade'], time);
@@ -808,6 +830,7 @@ export {
     addSequence,
     keyFade,
     keyPose,
+    keySound,
     keyTransform,
     keyVisible,
     unkey,

@@ -39,6 +39,7 @@ const SHOWN: { key: keyof Shown; label: string }[] = [
     { key: 'cameras', label: 'Cameras' },
     { key: 'paths', label: 'Camera paths' },
     { key: 'volumes', label: 'Volumes' },
+    { key: 'sounds', label: 'Sounds' },
     { key: 'annotations', label: 'Annotations' },
     { key: 'grid', label: 'Grid' }
 ];

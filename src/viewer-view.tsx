@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import '@playcanvas/supersplat-viewer/viewer.css';
 
 import { Editor } from './editor/editor';
-import type { AnnotationPlace, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit } from './editor/editor';
+import type { AnnotationPlace, EditorTarget, Picked, PlaceTarget, Shown, Tool, ViewportEdit } from './editor/editor';
 import type { ProjectSource } from './scene/project';
 
 type ViewerViewProps = {
@@ -20,7 +20,7 @@ type ViewerViewProps = {
     /** What the move and rotate gizmos are on. */
     target: EditorTarget | null;
     tool: Tool;
-    onSelect: (target: EditorTarget | null) => void;
+    onSelect: (target: Picked | null) => void;
     onCommit: (edit: ViewportEdit) => void;
     /** Place was armed on a volume or one of its shapes, or ended (null). */
     onPlacing?: (placing: PlaceTarget | null) => void;

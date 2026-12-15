@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ACCEPTED, queue } from '../convert/queue';
 import type { SavedJob } from '../convert/streamed-sog/job-persistence';
 import { SHOW_ALL } from '../editor/editor';
-import type { AnnotationPlace, Editor, EditorTarget, PlaceTarget, Shown, Tool, ViewportEdit } from '../editor/editor';
+import type { AnnotationPlace, Editor, EditorTarget, Picked, PlaceTarget, Shown, Tool, ViewportEdit } from '../editor/editor';
 import { componentItems, newItems } from '../panels/add-menus';
 import type { Adders } from '../panels/add-menus';
 import { ConvertScreen } from '../panels/convert-screen';
@@ -19,6 +19,7 @@ import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dial
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
@@ -29,6 +30,7 @@ import {
     addCameraNode,
     addNode,
     addShape,
+    addSound,
     addVolume,
     deleteElement,
     deleteNode,
@@ -544,15 +546,33 @@ const App = () => {
         togglePreview: () => setPreview((on) => !on)
     });
 
-    // Splat files dropped on the window go to the project, or to Convert, which keeps their
+    // Sounds from files copied into the project, each on a node of its own or on a node, the last
+    // selected, as one step
+    const addSounds = (
+        files: { url: string; name: string }[],
+        distance: number,
+        place: { parent: number; position: [number, number, number] } | { node: number }
+    ) => {
+        let next = sceneRef.current;
+        let id: string | null = null;
+        for (const file of files) {
+            if (!next) return;
+            const added = addSound(next, file, distance, place);
+            next = added.scene;
+            id = added.id;
+        }
+        if (next && id) apply(next, { kind: 'element', type: 'sound', id });
+    };
+
+    // Splat and audio files dropped on the window go to the project, or splats to Convert, which keeps their
     // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
     // says what a drop will do, or why it can't
     const dropRefusal = converting
         ? null
         : !opened
-          ? 'Open a project to add splats to it'
+          ? 'Open a project to add splats and sounds to it'
           : playing
-            ? 'Stop playing to add splats'
+            ? 'Stop playing to add splats and sounds'
             : project.proxying
               ? 'Wait for the proxy to be made'
               : null;
@@ -560,7 +580,16 @@ const App = () => {
         dropRefusal,
         (files) => {
             if (!converting) {
-                void project.addFiles(files);
+                // audio becomes sounds where the view looks; the rest, splats
+                const audio = files.filter(({ file }) => isAudio(file.name));
+                const rest = files.filter((f) => !audio.includes(f));
+                if (audio.length && editor) {
+                    const { position, radius } = editor.focusIn(-1);
+                    void project
+                        .copyAudio(audio.map((f) => f.handle ?? f.file))
+                        .then((copied) => addSounds(copied, radius, { parent: -1, position }));
+                }
+                if (rest.length) void project.addFiles(rest);
                 return;
             }
             const { skipped } = queue.add(files);
@@ -759,9 +788,9 @@ const App = () => {
               : -1;
     const selectedAnnotation = annotationIndex >= 0 ? annotationIndex : null;
 
-    // a camera or node clicked in the viewport, or nothing (the scene)
+    // a camera, sound or node clicked in the viewport, or nothing (the scene)
     const onViewportSelect = useCallback(
-        (picked: EditorTarget | null) => {
+        (picked: Picked | null) => {
             if (!picked) {
                 setSelection({ kind: 'scene' });
                 return;
@@ -805,6 +834,8 @@ const App = () => {
                 const added = change.placed && justAdded.current === scene.ids.nodes[shape.node];
                 if (added) amend({ ...scene, doc: next });
                 else store.apply({ ...scene, doc: next });
+            } else if (change.kind === 'sound') {
+                edit(['elements', 'sound', change.index, 'distance'], change.distance);
             } else if (change.kind === 'annotation-placed') {
                 if (!scene) return;
                 const added = addAnnotation(scene, change.parent, change.position, change.view);
@@ -936,6 +967,19 @@ const App = () => {
             apply(added.scene, { kind: 'node', id: added.id });
         },
         splat: (place) => void project.pickAndAdd(place),
+        sound: editor
+            ? (parent) => {
+                  // where the view looks, heard as far as the view takes in there
+                  const { position, radius } = editor.focusIn(parent);
+                  void project.pickAudioFiles().then((files) => addSounds(files, radius, { parent, position }));
+              }
+            : undefined,
+        soundOn: editor
+            ? (node) => {
+                  const { radius } = editor.focusIn(node);
+                  void project.pickAudioFiles().then((files) => addSounds(files, radius, { node }));
+              }
+            : undefined,
         cameraOn:
             loaded && viewer
                 ? (node) => {
@@ -1273,6 +1317,11 @@ const App = () => {
                                 placingAnnotation={placingAnnotation}
                                 onDragComponent={setDraggingRow}
                                 componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
+                                assetUrl={
+                                    opened
+                                        ? (url) => new URL(url, new URL(scene.doc.baseUrl ?? '.', opened.source.base)).href
+                                        : null
+                                }
                             />
                         </aside>
                     )}
