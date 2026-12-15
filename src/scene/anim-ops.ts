@@ -585,17 +585,38 @@ const keyFade = (scene: Scene, index: number, camera: number, time: number, fade
 };
 
 /**
- * Removes a camera's pose keys (its node's place and its fov) or its fade keys, or a node's
- * transform keys, at a time.
+ * Keys whether a splat shows at a time, in a step track, so each key switches it and plays its
+ * transition.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
- * @param target - The camera or node.
+ * @param splat - The splat's index.
+ * @param time - Seconds.
+ * @param visible - Whether it shows from then.
+ * @returns The scene with the key set selected, or why it can't be done.
+ */
+const keyVisible = (scene: Scene, index: number, splat: number, time: number, visible: boolean): KeyEdit | string =>
+    keyValues(scene, index, { splat }, { visible: [visible ? 1 : 0] }, time, new Set(), 'step');
+
+/**
+ * Removes a camera's pose keys (its node's place and its fov) or its fade keys, a node's
+ * transform keys, or a splat's visible keys, at a time.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param target - The camera, node or splat.
  * @param time - Seconds.
  * @param fade - Whether it's a camera's fade keys that go, not its pose keys.
  * @returns The scene.
  */
-const unkey = (scene: Scene, index: number, target: { camera: number } | { node: number }, time: number, fade = false) => {
+const unkey = (
+    scene: Scene,
+    index: number,
+    target: { camera: number } | { node: number } | { splat: number },
+    time: number,
+    fade = false
+) => {
+    if ('splat' in target) return unkeyValues(scene, index, target, ['visible'], time);
     if ('node' in target) return unkeyValues(scene, index, target, TRANSFORM_NAMES, time);
     if (fade) return unkeyValues(scene, index, target, ['fade'], time);
     const node = scene.doc.elements?.camera?.[target.camera]?.node;
@@ -788,6 +809,7 @@ export {
     keyFade,
     keyPose,
     keyTransform,
+    keyVisible,
     unkey,
     valueKeyState,
     deleteAnimation,

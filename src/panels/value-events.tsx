@@ -264,6 +264,10 @@ type ValueToggleRowProps = {
     name: string;
     /** Its states in words, off then on, for its Change when… rows. */
     states: [string, string];
+    /** Beside the control, before the events marker, such as a KeyButton. */
+    adornment?: ReactNode;
+    /** Menu rows before Change when…, such as Key and Remove key. */
+    menu?: ContextMenuItem[];
 };
 
 /**
@@ -273,9 +277,22 @@ type ValueToggleRowProps = {
  * @param props - The toggle row's props, the value's target and name, and its states in words.
  * @returns The row.
  */
-const ValueToggleRow = ({ target, name, states, ...row }: ValueToggleRowProps) => {
+const ValueToggleRow = ({ target, name, states, adornment, menu = [], ...row }: ValueToggleRowProps) => {
     const events = useValueEvents({ target, name, label: row.label, value: row.value ? 1 : 0, states });
-    return <ToggleRow {...row} menu={events.menu} adornment={events.marker} />;
+    return (
+        <ToggleRow
+            {...row}
+            menu={[...menu, ...events.menu]}
+            adornment={
+                adornment || events.marker ? (
+                    <>
+                        {adornment}
+                        {events.marker}
+                    </>
+                ) : undefined
+            }
+        />
+    );
 };
 
 export type { ValueRef };

@@ -1,15 +1,25 @@
 import type { ExperienceSettingsV3, SplatTransition } from '@playcanvas/supersplat-viewer/settings';
 import type { ReactNode } from 'react';
 
+import type { Keying } from '../app/use-keying';
 import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
-import { NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
+import {
+    KeyButton,
+    NumericInput,
+    PanelSection,
+    PropertyRow,
+    SelectRow,
+    SliderRow,
+    TextRow,
+    useTimeValue
+} from '../ui-kit';
 
 import { KIND_ICONS } from './outliner';
-import { ValueSliderRow, ValueToggleRow } from './value-events';
+import { keyMenu, ValueToggleRow } from './value-events';
 import { WhenRows } from './when-rows';
 
 type Edit = (path: Path, value: unknown) => void;
@@ -24,6 +34,8 @@ type ElementInspectorProps = {
     onCompression?: (id: string, compression: Compression) => void;
     /** The document with an annotation's "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
+    /** Keying while the timeline previews an animation: a splat's Visible keys there. */
+    keying: Keying;
     /** Buttons in its header bar. */
     actions?: ReactNode;
 };
@@ -161,8 +173,10 @@ const ElementInspector = ({
     source,
     onCompression,
     onChange,
+    keying,
     actions
 }: ElementInspectorProps) => {
+    const now = useTimeValue(keying.time);
     const element = (
         doc.elements as Record<
             string,
@@ -170,7 +184,6 @@ const ElementInspector = ({
                 name?: string;
                 node?: number;
                 gsplat?: number;
-                opacity?: number;
                 visible?: boolean;
                 transition?: SplatTransition;
             }[]
@@ -191,28 +204,48 @@ const ElementInspector = ({
                     onChange={(v) => edit(ep('name'), v || undefined)}
                 />
                 {type === 'splat' && (
-                    <ValueSliderRow
-                        label="Opacity"
-                        title="How opaque its gaussians are, 0 hidden to 1 as made. Events can fade it over a time."
-                        value={element.opacity ?? 1}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        target={{ splat: index }}
-                        name="opacity"
-                        onChange={(v) => edit(ep('opacity'), v)}
-                    />
-                )}
-                {type === 'splat' && (
                     <>
                         <ValueToggleRow
                             label="Visible"
-                            title="Whether it shows. Switching it plays its transition; events can switch it."
-                            value={element.visible ?? true}
+                            title={
+                                keying.animation
+                                    ? 'Whether it shows: a change keys it at the playhead, and each key plays its transition'
+                                    : 'Whether it shows. Switching it plays its transition; events and animations can switch it.'
+                            }
+                            value={keying.shownVisible(index, now)}
                             target={{ splat: index }}
                             name="visible"
                             states={['Hidden', 'Visible']}
-                            onChange={(v) => edit(ep('visible'), v ? undefined : false)}
+                            menu={
+                                keying.animation
+                                    ? keyMenu(
+                                          keying.visibleState(index, now) === 'keyed',
+                                          () => keying.keyVisible(index, keying.shownVisible(index, now)),
+                                          () => keying.unkeyVisible(index)
+                                      )
+                                    : undefined
+                            }
+                            adornment={
+                                keying.animation ? (
+                                    <KeyButton
+                                        state={keying.visibleState(index, now)}
+                                        label="Key visible"
+                                        title={
+                                            keying.visibleState(index, now) === 'keyed'
+                                                ? 'Keyed here: click to remove the key'
+                                                : 'Key whether it shows here'
+                                        }
+                                        onClick={() =>
+                                            keying.visibleState(index, now) === 'keyed'
+                                                ? keying.unkeyVisible(index)
+                                                : keying.keyVisible(index, keying.shownVisible(index, now))
+                                        }
+                                    />
+                                ) : undefined
+                            }
+                            onChange={(v) =>
+                                keying.animation ? keying.keyVisible(index, v) : edit(ep('visible'), v ? undefined : false)
+                            }
                         />
                         <TransitionRows
                             doc={doc}

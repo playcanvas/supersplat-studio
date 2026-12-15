@@ -2,9 +2,18 @@ import type { CameraPose } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { EditorTarget } from '../editor/editor';
-import { DEFAULT_FRAME_RATE, frameRate, keyFade, keyPose, keyTransform, unkey, valueKeyState } from '../scene/anim-ops';
+import {
+    DEFAULT_FRAME_RATE,
+    frameRate,
+    keyFade,
+    keyPose,
+    keyTransform,
+    keyVisible,
+    unkey,
+    valueKeyState
+} from '../scene/anim-ops';
 import type { KeyEdit } from '../scene/anim-ops';
-import { cameraFade, cameraPoses, nodeTransforms, timelineIndex } from '../scene/animation';
+import { cameraFade, cameraPoses, nodeTransforms, splatVisible, timelineIndex } from '../scene/animation';
 import type { NodeTransform } from '../scene/animation';
 import type { Scene } from '../scene/ops';
 import { createTimeSignal } from '../ui-kit';
@@ -108,6 +117,42 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
             (animation ? cameraFade(animation, camera, t) : undefined) ??
             scene?.doc.elements?.camera?.[camera]?.fade ??
             0,
+        /**
+         * Whether a splat shows at a time.
+         *
+         * @param splat - The splat's index.
+         * @param t - Seconds.
+         * @returns The animation's, or the splat's own where the animation doesn't key it.
+         */
+        shownVisible: (splat: number, t: number) =>
+            (animation ? splatVisible(animation, splat, t) : undefined) ??
+            scene?.doc.elements?.splat?.[splat]?.visible !== false,
+        /**
+         * How a splat's visibility is keyed at a time.
+         *
+         * @param splat - The splat's index.
+         * @param t - Seconds.
+         * @returns Its key state.
+         */
+        visibleState: (splat: number, t: number): KeyState =>
+            animation ? valueKeyState(animation, { splat }, 'visible', t) : 'none',
+        /**
+         * Keys whether a splat shows at the playhead.
+         *
+         * @param splat - The splat's index.
+         * @param visible - Whether it shows from then.
+         */
+        keyVisible: (splat: number, visible: boolean) => {
+            if (scene && animation) commit(keyVisible(scene, index, splat, at(), visible));
+        },
+        /**
+         * Removes a splat's visible key at the playhead.
+         *
+         * @param splat - The splat's index.
+         */
+        unkeyVisible: (splat: number) => {
+            if (scene && animation) commit(unkey(scene, index, { splat }, at()));
+        },
         shownTransform: (node: number, t: number): NodeTransform | undefined => {
             if (!scene || !animation) return undefined;
             if (current?.kind === 'node' && current.index === node) return current.transform;

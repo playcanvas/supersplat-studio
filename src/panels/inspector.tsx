@@ -139,6 +139,7 @@ const InspectorBody = ({
                 source={record ? { record, check: checks[record.id] ?? null } : null}
                 onCompression={onCompression}
                 onChange={(next) => apply({ ...scene, doc: next })}
+                keying={keying}
                 actions={actions}
             />
         );

@@ -52,7 +52,7 @@ const VALUE_NAMES: Record<string, string> = {
     lookAt: 'look at',
     fov: 'field of view',
     fade: 'fade',
-    opacity: 'opacity',
+    visible: 'visibility',
     time: 'sequence time',
     gain: 'gain',
     enabled: 'enabled',
@@ -149,6 +149,21 @@ const cameraFade = (animation: Animation, camera: number, time: number) => {
     return track ? sampleTrack(track, [time])[0].fade[0] : undefined;
 };
 
+/**
+ * Whether an animation shows a splat at a time, where it keys it.
+ *
+ * @param animation - The animation.
+ * @param splat - The splat's index.
+ * @param time - Seconds on its clock.
+ * @returns Whether it's visible, or undefined where the animation doesn't key it.
+ */
+const splatVisible = (animation: Animation, splat: number, time: number) => {
+    const track = animation.tracks.find(
+        (t) => 'splat' in t.target && t.target.splat === splat && t.keyframes.values.visible
+    );
+    return track ? sampleTrack(track, [time])[0].visible[0] >= 0.5 : undefined;
+};
+
 /** A node's transform with every part given, rotation in Euler degrees. */
 type NodeTransform = Required<Transform>;
 
@@ -232,4 +247,15 @@ const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
 };
 
 export type { NodeTransform, TrackGroup };
-export { cameraFade, cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, targetKey, timelineIndex, trackLabel };
+export {
+    cameraFade,
+    splatVisible,
+    cameraPoses,
+    groupTracks,
+    nodeTransforms,
+    posedCamera,
+    repeats,
+    targetKey,
+    timelineIndex,
+    trackLabel
+};

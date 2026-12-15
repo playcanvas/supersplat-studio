@@ -498,7 +498,7 @@ const addSplat = ({ doc, ids }: Scene, asset: GsplatAsset, place: Placement = { 
                 nodes: onNode
                     ? doc.nodes
                     : withChild([...doc.nodes, { name: asset.name ?? `Node ${node}` }], place.parent, node),
-                elements: { ...doc.elements, splat: [...splats, { node, gsplat, opacity: 1 }] }
+                elements: { ...doc.elements, splat: [...splats, { node, gsplat }] }
             },
             ids: {
                 ...ids,

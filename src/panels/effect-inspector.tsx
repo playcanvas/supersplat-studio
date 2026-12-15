@@ -1,15 +1,22 @@
-import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, HideTransition } from '@playcanvas/supersplat-viewer/settings';
 import type { ReactNode } from 'react';
 
 import type { Path } from '../scene/edit';
 import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
 import { elementLabel } from '../scene/names';
-import { PanelSection, SelectRow, TextRow, ToggleRow } from '../ui-kit';
+import { PanelSection, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { ValueToggleRow } from './value-events';
 
 type Edit = (path: Path, value: unknown) => void;
+
+const HIDE_BY: { value: HideTransition['type']; label: string }[] = [
+    { value: 'fade', label: 'Fade' },
+    { value: 'dissolve', label: 'Dissolve' },
+    { value: 'reveal', label: 'Reveal' },
+    { value: 'scatter', label: 'Scatter' }
+];
 
 type EffectInspectorProps = {
     doc: ExperienceSettingsV3;
@@ -22,8 +29,8 @@ type EffectInspectorProps = {
 
 /**
  * One effect: its name, type and volume; whether it acts, which events can change (Change when…),
- * and whether it acts outside the volume instead; and the splats it acts on, all of them unless
- * limited. Its place is its volume's, moved in the viewport.
+ * whether it acts outside the volume instead, and how it hides across the volume's falloff; and the
+ * splats it acts on, all of them unless limited. Its place is its volume's, moved in the viewport.
  */
 const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) => {
     const effect = doc.elements?.effect?.[index];
@@ -37,6 +44,11 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
     }));
     const splats = doc.elements?.splat ?? [];
     const limited = effect.splats !== undefined;
+    const transition = effect.transition ?? { type: 'fade' };
+    // a transition as written: none for a plain fade; the settings belong to their kind
+    const setTransition = (next: HideTransition) =>
+        edit(ep('transition'), next.type === 'fade' && Object.keys(next).length === 1 ? undefined : next);
+    const falloff = doc.elements?.volume?.[effect.volume]?.falloff ?? 0;
 
     return (
         <>
@@ -79,6 +91,49 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                     value={effect.invert ?? false}
                     onChange={(v) => edit(ep('invert'), v || undefined)}
                 />
+                <SelectRow
+                    label="Hide by"
+                    title="How it hides across the volume's falloff, from shown at its outer edge to gone inside: moving the volume plays it through the splat"
+                    value={transition.type}
+                    options={HIDE_BY}
+                    onChange={(type) => setTransition({ type })}
+                />
+                {transition.type === 'reveal' && (
+                    <SliderRow
+                        label="Softness"
+                        title="How soft its edge is, as a share of the falloff"
+                        value={transition.softness ?? 0.2}
+                        min={0.01}
+                        max={1}
+                        step={0.01}
+                        onChange={(softness) => setTransition({ ...transition, softness })}
+                    />
+                )}
+                {transition.type === 'scatter' && (
+                    <SliderRow
+                        label="Distance"
+                        title="How far its gaussians fly, as a share of the falloff"
+                        value={transition.distance ?? 1}
+                        min={0.01}
+                        max={4}
+                        step={0.01}
+                        onChange={(distance) => setTransition({ ...transition, distance })}
+                    />
+                )}
+                {transition.type === 'dissolve' && (
+                    <SliderRow
+                        label="Grain"
+                        title="The size of the patches that go together, as a share of the falloff; 0 takes each gaussian alone"
+                        value={transition.grain ?? 0}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        onChange={(grain) => setTransition({ ...transition, grain: grain || undefined })}
+                    />
+                )}
+                {transition.type !== 'fade' && falloff === 0 && (
+                    <p className="text-kit-secondary">Give the volume a falloff to see this: without one it cuts.</p>
+                )}
             </PanelSection>
 
             <PanelSection title="Splats" icon="node-splat">
