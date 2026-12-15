@@ -6,7 +6,7 @@
 // shares what it didn't change, as applySettings expects.
 
 import { DEFAULT_CAMERA_FOV, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
-import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
+import type { Animation, CameraPose, Effect, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
 import { Mat4 } from 'playcanvas';
 
 import { cameraPose, poseSpace, withCameraPose } from './camera-pose';
@@ -149,8 +149,8 @@ const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume', 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
 // into its element table (`camera` in `start`, in track targets and annotations, `volume` in
 // effects, a camera's `takeover` and `bounds`, and so on), `animation` into animations. An action
-// naming something removed goes with it, as does a takeover, bounds, reveal's node or annotation's
-// camera naming one (and the annotation's view, which needs its camera). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
+// naming something removed goes with it, as does a takeover, bounds, reveal's node, move's pivot or
+// annotation's camera naming one (and the annotation's view, which needs its camera). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
 // the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
@@ -169,11 +169,15 @@ const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     }
     if (value && typeof value === 'object') {
         const annotation = 'title' in value;
+        // a move whose pivot is removed keeps on, moving nothing
+        const effect = 'volume' in value && 'type' in value;
         const entries = Object.entries(value).map(([k, v]): [string, unknown] => [k, remapRefs(v, maps, k)]);
         const unframed = annotation && entries.some(([k, v]) => k === 'camera' && v === -1);
         return Object.fromEntries(
             entries.filter(
-                ([k, v]) => !(v === -1 && (k in ALIASES || (annotation && k === 'camera'))) && !(unframed && k === 'view')
+                ([k, v]) =>
+                    !(v === -1 && (k in ALIASES || (annotation && k === 'camera') || (effect && k === 'node'))) &&
+                    !(unframed && k === 'view')
             )
         );
     }
@@ -770,7 +774,8 @@ const addShape = ({ doc, ids }: Scene, index: number, shape: ShapeType) => {
 };
 
 /**
- * Adds an effect acting in a volume, named for its type.
+ * Adds an effect acting in a volume, named for its type. A move gets a pivot of its own, a node
+ * "Pivot" under the volume's node at its place, whose movement from there carries the gaussians.
  *
  * @param scene - The document and its ids.
  * @param volume - The volume's index.
@@ -780,13 +785,23 @@ const addShape = ({ doc, ids }: Scene, index: number, shape: ShapeType) => {
 const addEffect = ({ doc, ids }: Scene, volume: number, type: EffectType) => {
     const id = newId();
     const name = EFFECT_TYPES.find((t) => t.value === type)?.label ?? type;
+    let { nodes } = doc;
+    let nodeIds = ids.nodes;
+    const effect: Effect = { name, volume, type };
+    const parent = doc.elements?.volume?.[volume]?.node;
+    if (type === 'move' && parent !== undefined) {
+        effect.node = nodes.length;
+        nodes = withChild([...nodes, { name: 'Pivot' }], parent, nodes.length);
+        nodeIds = [...nodeIds, newId()];
+    }
     return {
         scene: {
             doc: {
                 ...doc,
-                elements: { ...doc.elements, effect: [...(doc.elements?.effect ?? []), { name, volume, type }] }
+                nodes,
+                elements: { ...doc.elements, effect: [...(doc.elements?.effect ?? []), effect] }
             },
-            ids: { ...ids, elements: { ...ids.elements, effect: [...(ids.elements.effect ?? []), id] } }
+            ids: { ...ids, nodes: nodeIds, elements: { ...ids.elements, effect: [...(ids.elements.effect ?? []), id] } }
         },
         id
     };

@@ -13,6 +13,12 @@ const EFFECT_TYPES: { value: EffectType; label: string; icon: string; title: str
         label: 'Wind',
         icon: 'modifier-wind',
         title: 'Sways the gaussians in the volume, more toward its top, and rocks them as leaves'
+    },
+    {
+        value: 'move',
+        label: 'Move',
+        icon: 'move',
+        title: 'Carries the gaussians in the volume as its pivot moves from where it rests: key the pivot on the timeline'
     }
 ];
 

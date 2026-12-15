@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import type { Path } from '../scene/edit';
 import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
-import { elementLabel } from '../scene/names';
-import { PanelSection, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
+import { elementLabel, nodePlaceholder } from '../scene/names';
+import { ColorRow, PanelSection, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { ValueToggleRow } from './value-events';
 
@@ -74,8 +74,12 @@ const HIDE_BY: { value: HideTransition['type']; label: string }[] = [
     { value: 'fade', label: 'Fade' },
     { value: 'dissolve', label: 'Dissolve' },
     { value: 'reveal', label: 'Reveal' },
-    { value: 'scatter', label: 'Scatter' }
+    { value: 'scatter', label: 'Scatter' },
+    { value: 'cut', label: 'Cut' }
 ];
+
+// a cut's rim colour, as the viewer takes it by default
+const RIM_COLOR: [number, number, number] = [1, 0.7, 0.3];
 
 type EffectInspectorProps = {
     doc: ExperienceSettingsV3;
@@ -88,8 +92,9 @@ type EffectInspectorProps = {
 
 /**
  * One effect: its name, type and volume; whether it acts, which events can change (Change when…),
- * whether it acts outside the volume instead, and how it hides across the volume's falloff; and the
- * splats it acts on, all of them unless limited. Its place is its volume's, moved in the viewport.
+ * how long it takes to come on or go off, whether it acts outside the volume instead, and how it
+ * hides across the volume's falloff, or cuts at its surface with a glowing rim; and the splats it
+ * acts on, all of them unless limited. Its place is its volume's, moved in the viewport.
  */
 const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) => {
     const effect = doc.elements?.effect?.[index];
@@ -144,16 +149,37 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                     states={['Off', 'On']}
                     onChange={(v) => edit(ep('enabled'), v ? undefined : false)}
                 />
+                <SliderRow
+                    label="Fade (s)"
+                    title="Seconds it takes to come on or go off when an event switches it; 0 at once"
+                    value={effect.fade ?? 0}
+                    min={0}
+                    max={5}
+                    step={0.1}
+                    onChange={(v) => edit(ep('fade'), v || undefined)}
+                />
                 <ToggleRow
                     label="Invert"
                     title="Act on the gaussians outside the volume instead"
                     value={effect.invert ?? false}
                     onChange={(v) => edit(ep('invert'), v || undefined)}
                 />
+                {effect.type === 'move' && (
+                    <SelectRow
+                        label="Pivot"
+                        title="The node whose movement from where it rests carries the gaussians, turning them about its origin: key it on the timeline, or move it with an event's set"
+                        value={effect.node === undefined ? '' : String(effect.node)}
+                        options={[
+                            { value: '', label: 'None' },
+                            ...doc.nodes.map((node, i) => ({ value: String(i), label: node.name ?? nodePlaceholder(doc, i) }))
+                        ]}
+                        onChange={(v) => edit(ep('node'), v === '' ? undefined : Number(v))}
+                    />
+                )}
                 {effect.type === 'hide' && (
                     <SelectRow
                         label="Hide by"
-                        title="How it hides across the volume's falloff, from shown at its surface to gone at the falloff's depth inside: moving the volume plays it through the splat"
+                        title="How it hides across the volume's falloff, from shown at its surface to gone at the falloff's depth inside: moving the volume plays it through the splat. Cut cuts exactly at the surface instead, with a glowing rim"
                         value={transition.type}
                         options={HIDE_BY}
                         onChange={(type) => setTransition({ type })}
@@ -192,7 +218,35 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                         onChange={(grain) => setTransition({ ...transition, grain: grain || undefined })}
                     />
                 )}
-                {effect.type === 'hide' && transition.type !== 'fade' && falloff === 0 && (
+                {effect.type === 'hide' && transition.type === 'cut' && (
+                    <>
+                        <ColorRow
+                            label="Rim colour"
+                            title="The colour of the rim glowing along the cut"
+                            value={transition.color ?? RIM_COLOR}
+                            onChange={(color) => setTransition({ ...transition, color })}
+                        />
+                        <SliderRow
+                            label="Glow"
+                            title="The rim's brightness, a multiple of its colour; above 1 for bloom to catch it"
+                            value={transition.glow ?? 1}
+                            min={0}
+                            max={8}
+                            step={0.1}
+                            onChange={(glow) => setTransition({ ...transition, glow })}
+                        />
+                        <SliderRow
+                            label="Rim width (px)"
+                            title="How wide the rim is on the screen; 0 for none"
+                            value={transition.width ?? 2}
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            onChange={(width) => setTransition({ ...transition, width })}
+                        />
+                    </>
+                )}
+                {effect.type === 'hide' && transition.type !== 'fade' && transition.type !== 'cut' && falloff === 0 && (
                     <p className="text-kit-secondary">Give the volume a falloff to see this: without one it cuts.</p>
                 )}
             </PanelSection>
