@@ -139,9 +139,10 @@ type Placing = {
 // eye, so its hotspot isn't buried in the splat
 const SURFACE_OFFSET = 0.01;
 
-// a camera's frustum, drawn about this deep, as a share of the scene's radius: a body of its own
-// size, with a line out to its focus
-const FRUSTUM_DEPTH = 0.06;
+// a camera's frustum, drawn this deep, m: about a real camera's body, with a line out to its
+// focus. In a small scene, no deeper than this share of the scene's radius
+const FRUSTUM_DEPTH = 0.25;
+const FRUSTUM_SHARE = 0.05;
 
 // how near a camera's focus point a press must be to drag it, px
 const FOCUS_HIT_PX = 8;
@@ -174,6 +175,29 @@ const segmentDistance = (px: number, py: number, a: Vec3, b: Vec3) => {
 // handle, the frustum a small widget of its own size. A patch until the engine's gizmo takes an
 // option for it
 class FocusGizmo extends CameraGizmo {
+    constructor(...args: ConstructorParameters<typeof CameraGizmo>) {
+        super(...args);
+        // the engine's up triangle shows its point down from in front of the camera (the mesh's
+        // far face points the other way), so from in front it turns about its upright to face the
+        // eye, pointing up from either side
+        type Cone = (kind: string, center: Vec3, rotation: Quat, ...rest: unknown[]) => void;
+        const renderer = (this as unknown as { _renderer: { cone: Cone } })._renderer;
+        const cone = renderer.cone.bind(renderer);
+        const turned = new Quat().setFromEulerAngles(0, 0, 180);
+        const rotation = new Quat();
+        const ahead = new Vec3();
+        const toEye = new Vec3();
+        renderer.cone = (kind, center, turn, ...rest) => {
+            if (kind === 'triangle') {
+                // the camera's forward, as the engine turns the cone to its view
+                turn.transformVector(Vec3.DOWN, ahead);
+                toEye.sub2(this._camera.entity.getPosition(), center);
+                if (toEye.dot(ahead) > 0) turn = rotation.mul2(turn, turned);
+            }
+            cone(kind, center, turn, ...rest);
+        };
+    }
+
     protected _handle(...args: Parameters<CameraGizmo['_handle']>) {
         return args[3] === 'nearClip' || args[3] === 'farClip' ? false : super._handle(...args);
     }
@@ -236,6 +260,9 @@ class Editor {
     private callbacks: EditorCallbacks;
 
     private layer: Layer;
+
+    // the move and turn handles, drawn over everything, as SuperSplat's editor draws them
+    private transformLayer: Layer;
 
     private doc: ExperienceSettingsV3 | null = null;
 
@@ -367,12 +394,15 @@ class Editor {
 
         // one layer over the scene, keeping its depth, for the gizmos and lines
         this.layer = Gizmo.createLayer(app, 'Studio overlay', undefined, true);
+        this.transformLayer = Gizmo.createLayer(app, 'Studio transform');
 
         this.proxyRoot = new Entity('studio cameras');
         app.root.addChild(this.proxyRoot);
 
         this.frustums = new FocusGizmo(cameraComponent, this.layer);
         this.frustums.setTheme({ base: COLORS.camera });
+        // only the selected camera's frustum is filled: a fill hides the frustums behind it
+        this.frustums.theme.fill.a = 0;
         this.selectedFrustum = new FocusGizmo(cameraComponent, this.layer);
         this.selectedFrustum.setTheme({ base: COLORS.cameraSelected });
         for (const gizmo of [this.frustums, this.selectedFrustum]) {
@@ -391,23 +421,8 @@ class Editor {
             gizmo.on('handle:end', (entity: Entity, name: string) => this.commitCamera(entity, name));
         }
 
-        this.translate = new TranslateGizmo(cameraComponent, this.layer);
-        this.rotate = new RotateGizmo(cameraComponent, this.layer);
-        for (const gizmo of [this.translate, this.rotate] as TransformGizmo[]) {
-            gizmo.on('transform:start', () => {
-                this.widgetPress = { at: performance.now(), kind: 'handle' };
-                this.camera.release();
-                this.dragging = true;
-            });
-            gizmo.on('transform:move', () => {
-                this.buildLines();
-                this.syncShape();
-            });
-            gizmo.on('transform:end', () => {
-                this.dragging = false;
-                this.commitSelection();
-            });
-        }
+        // the shapes' handles before the move and turn handles, so a face handle under an arrow
+        // takes the press: the first gizmo made claims a press on both
         this.shapes = {
             box: new BoxGizmo(cameraComponent, this.layer),
             sphere: new SphereGizmo(cameraComponent, this.layer),
@@ -427,6 +442,23 @@ class Editor {
                 this.commitShape();
             });
         }
+        this.translate = new TranslateGizmo(cameraComponent, this.transformLayer);
+        this.rotate = new RotateGizmo(cameraComponent, this.transformLayer);
+        for (const gizmo of [this.translate, this.rotate] as TransformGizmo[]) {
+            gizmo.on('transform:start', () => {
+                this.widgetPress = { at: performance.now(), kind: 'handle' };
+                this.camera.release();
+                this.dragging = true;
+            });
+            gizmo.on('transform:move', () => {
+                this.buildLines();
+                this.syncShape();
+            });
+            gizmo.on('transform:end', () => {
+                this.dragging = false;
+                this.commitSelection();
+            });
+        }
         for (const gizmo of this.gizmos()) {
             gizmo.on('render:update', () => {
                 app.renderNextFrame = true;
@@ -443,7 +475,10 @@ class Editor {
                 this.followBounds();
                 this.camera.update(dt);
             }),
-            app.on('prerender', () => this.drawLines())
+            app.on('prerender', () => {
+                this.sizeTransforms();
+                this.drawLines();
+            })
         );
 
         // a press on a camera's focus point, before the editor camera and the gizmos
@@ -493,6 +528,7 @@ class Editor {
         if (editing === this.editing) return;
         this.editing = editing;
         this.layer.enabled = editing && !this.visitorView;
+        this.transformLayer.enabled = this.layer.enabled;
         this.proxyRoot.enabled = editing;
         if (editing) {
             this.camera.attach();
@@ -554,6 +590,7 @@ class Editor {
         if (preview === this.visitorView) return;
         this.visitorView = preview;
         this.layer.enabled = this.editing && !preview;
+        this.transformLayer.enabled = this.layer.enabled;
         this.attachProxies(true);
         this.attachGizmo();
         this.app.renderNextFrame = true;
@@ -824,25 +861,38 @@ class Editor {
      */
     focus(splat?: number) {
         const bounds = this.viewer.sceneBounds;
-        const radius = bounds ? Math.hypot(...bounds.halfExtents) : 1;
         const selected = this.selectedEntity();
         const held = splat !== undefined ? this.splatBoxes()[splat] : this.selectionBounds();
         if (held) {
             this.camera.frame(held.center, held.halfExtents.length());
+        } else if (this.selection?.kind === 'camera') {
+            this.frameCamera(this.selection.index);
         } else if (selected) {
-            this.camera.frame(selected.getPosition(), radius * 0.25);
+            // a node holding nothing shown: its place, with room around
+            this.camera.frame(selected.getPosition(), this.room());
         } else if (bounds) {
-            this.camera.frame(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), radius);
+            this.camera.frame(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), Math.hypot(...bounds.halfExtents));
         }
     }
 
     // Frames a camera, as focus frames a selected one
     private frameCamera(index: number) {
+        const around = this.cameraAround(index);
+        if (around) this.camera.frame(around.center, around.radius);
+    }
+
+    // The space a camera's widget takes, to frame it: about its frustum, with room around
+    private cameraAround(index: number) {
         const proxy = this.proxies[index];
-        if (!proxy) return;
-        const bounds = this.viewer.sceneBounds;
-        const radius = bounds ? Math.hypot(...bounds.halfExtents) : 1;
-        this.camera.frame(proxy.getPosition(), radius * 0.25);
+        if (!proxy) return null;
+        const center = proxy.forward.clone().mulScalar(this.frustumDepth() * 0.5).add(proxy.getPosition());
+        return { center, radius: this.room() };
+    }
+
+    // The room framed around a small thing (a camera, an annotation's hotspot, an empty node): a
+    // few camera frustums' worth
+    private room() {
+        return this.frustumDepth() * 2;
     }
 
     destroy() {
@@ -860,6 +910,16 @@ class Editor {
         for (const gizmo of this.gizmos()) gizmo.destroy();
         this.proxyRoot.destroy();
         this.app.scene.layers.remove(this.layer);
+        this.app.scene.layers.remove(this.transformLayer);
+    }
+
+    // The move and turn handles a constant size on the screen, as SuperSplat's editor sizes them
+    private sizeTransforms() {
+        const { clientWidth, clientHeight } = this.canvas;
+        const size = 1200 / Math.max(clientWidth, clientHeight, 1);
+        if (this.translate.size === size) return;
+        this.translate.size = size;
+        this.rotate.size = size;
     }
 
     // A click chooses a camera whose frustum it is on, else the node of the splat under the
@@ -876,9 +936,9 @@ class Editor {
             this.callbacks.select({ kind: 'camera', index: camera });
             return;
         }
-        const volume = this.volumeAt(e);
-        if (volume >= 0) {
-            this.callbacks.select({ kind: 'volume', index: volume });
+        const shape = this.shapeAt(e);
+        if (shape >= 0) {
+            this.callbacks.select({ kind: 'node', index: shape });
             return;
         }
         const point = await this.pickAt(e);
@@ -949,8 +1009,8 @@ class Editor {
     }
 
     // What the selection holds, in world space: a volume's shape; for a node, everything on it and
-    // below it (its splats, volumes' shapes and cameras' eyes). Null for a camera, or a node
-    // holding none of them
+    // below it (its splats, volumes' shapes, cameras' widgets and annotations' hotspots). Null for
+    // a camera, or a node holding none of them
     private selectionBounds(): BoundingBox | null {
         const s = this.selection;
         const doc = this.doc;
@@ -971,7 +1031,17 @@ class Editor {
                     return box ? [box.getMin(), box.getMax()] : [];
                 }),
                 ...shapes.flat().flatMap((shape) => (nodes.has(shape.node) ? outline(shape) : [])),
-                ...on(doc.elements?.camera).flatMap((i) => (this.proxies[i] ? [this.proxies[i].getPosition()] : []))
+                ...on(doc.elements?.camera).flatMap((i) => {
+                    const around = this.cameraAround(i);
+                    if (!around) return [];
+                    const { center, radius } = around;
+                    return [center.clone().subScalar(radius), center.clone().addScalar(radius)];
+                }),
+                // an annotation's hotspot, at its node's origin, with room around
+                ...on(doc.elements?.annotation).flatMap((i) => {
+                    const at = this.scene.nodeEntity(doc.elements!.annotation![i].node).getPosition();
+                    return [at.clone().subScalar(this.room()), at.clone().addScalar(this.room())];
+                })
             ];
         }
         if (!points.length) return null;
@@ -1146,16 +1216,16 @@ class Editor {
         return best;
     }
 
-    // The volume whose outline passes nearest the pointer, within a few pixels, or -1. A hidden
-    // outline can't be clicked, the selected volume's always can
-    private volumeAt(e: MouseEvent) {
+    // The node of the shape whose outline passes nearest the pointer, within a few pixels, or -1.
+    // A hidden outline can't be clicked
+    private shapeAt(e: MouseEvent) {
         const view = this.scene.camera.camera!;
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
         let best = -1;
         let bestDistance = LINE_HIT_PX;
-        this.volumeOutlines().forEach(({ index, points }) => {
+        this.volumeOutlines().forEach(({ node, points }) => {
             const screen = points.map((p) => view.worldToScreen(p, new Vec3()));
             for (let i = 0; i < screen.length; i += 2) {
                 const a = screen[i];
@@ -1164,7 +1234,7 @@ class Editor {
                 const distance = segmentDistance(x, y, a, b);
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = index;
+                    best = node;
                 }
             }
         });
@@ -1181,8 +1251,8 @@ class Editor {
         return s.kind === 'node' ? shapeOn(doc, s.index) : null;
     }
 
-    // The outlines shown, each with its volume: every shape's while they show, but the one whose
-    // gizmo draws it
+    // The outlines shown, each with its shape's node: every shape's while they show, but the one
+    // whose gizmo draws it
     private volumeOutlines() {
         const sized = this.sizedShape();
         return (this.doc?.elements?.volume ?? []).flatMap((volume, index) =>
@@ -1192,7 +1262,7 @@ class Editor {
                           ? []
                           : [
                                 {
-                                    index,
+                                    node: shape.node,
                                     points: volumeLines(shape, this.scene.nodeEntity(shape.node).getWorldTransform())
                                 }
                             ]
@@ -1441,6 +1511,7 @@ class Editor {
     // A proxy entity per document camera, at its pose in world space
     private syncProxies() {
         const cameras = this.doc?.elements?.camera ?? [];
+        const depth = this.frustumDepth();
         const radius = this.camera.sceneRadius;
         while (this.proxies.length < cameras.length) {
             const entity = new Entity(`camera ${this.proxies.length}`);
@@ -1463,11 +1534,16 @@ class Editor {
             component.horizontalFov = horizontal;
             // a small frustum of its own size; the focus, the point it looks at and orbits, apart
             // the near plane well out, so the up triangle on its top edge shows, and takes a press
-            component.nearClip = radius * FRUSTUM_DEPTH * 0.4;
-            component.farClip = radius * FRUSTUM_DEPTH;
+            component.nearClip = depth * 0.4;
+            component.farClip = depth;
             this.focusDistances[i] = Math.max(eye.distance(at), radius * 1e-3);
         });
         this.attachProxies(true);
+    }
+
+    // How deep a camera's frustum is drawn
+    private frustumDepth() {
+        return Math.min(FRUSTUM_DEPTH, this.camera.sceneRadius * FRUSTUM_SHARE);
     }
 
     // Whether a camera shows: cameras shown, and its node
@@ -1635,7 +1711,6 @@ class Editor {
 
         // the position of each track moving the selected camera's node (the camera selected, or
         // its node), over its duration, with its keys marked
-        const radius = this.camera.sceneRadius;
         const selection = this.selection;
         const cameras = doc?.elements?.camera ?? [];
         const selectedCamera =
@@ -1659,7 +1734,7 @@ class Editor {
                 lines.push({ points: path, color: COLORS.pathSelected });
                 // a small frustum at each key, as the camera is there: a click on one goes to it
                 const fov = cameras[cameraIndex].fov;
-                const size = radius * 0.07;
+                const size = this.frustumDepth();
                 const half = size * Math.tan((fov * Math.PI) / 360);
                 const corners = [
                     [-1.5, -1],
@@ -1716,7 +1791,7 @@ class Editor {
         // each camera's line out to its focus, with a cross there, following its proxy as it moves
         if (!this.visitorView) {
             const selected = this.selection?.kind === 'camera' ? this.selection.index : -1;
-            const size = this.camera.sceneRadius * 0.008;
+            const size = this.frustumDepth() * 0.12;
             this.proxies.forEach((proxy, i) => {
                 if (!this.cameraShown(i)) return;
                 const eye = proxy.getPosition();
