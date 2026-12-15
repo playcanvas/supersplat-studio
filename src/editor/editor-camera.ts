@@ -22,8 +22,10 @@ const FLY_KEYS: Record<string, [number, number, number]> = {
 /**
  * Studio's own view of the scene while editing, apart from any camera in the document. It orbits
  * a target point: left drag orbits, right drag looks around from where the camera is (and W A S D,
- * Q E fly while it is held), middle or shift-left drag pans, the wheel dollies. Focusing glides to
- * its point. It reports each change; the viewer is given the view and draws it.
+ * Q E fly while it is held), middle or shift-left drag pans. Scrolling, as the SuperSplat editor
+ * takes it: a wheel or a two-finger swipe dollies, as a pinch does; with Ctrl held it orbits, with
+ * Shift it pans. Focusing glides to its point. It reports each change; the viewer is given the
+ * view and draws it.
  */
 class EditorCamera {
     /** The point orbited, world space. */
@@ -50,6 +52,9 @@ class EditorCamera {
     private drag: { mode: 'orbit' | 'look' | 'pan'; id: number; x: number; y: number } | null = null;
 
     private keys = new Set<string>();
+
+    // whether Ctrl is held: a scroll with Ctrl set while it isn't is a trackpad's pinch
+    private ctrlDown = false;
 
     // a focus under way: the target and distance it glides between, and how far along (0 to 1)
     private glide: { from: Vec3; to: Vec3; fromDistance: number; toDistance: number; t: number } | null = null;
@@ -92,7 +97,16 @@ class EditorCamera {
             }
         });
         on(window, 'keyup', (e) => this.keys.delete((e as KeyboardEvent).code));
-        on(window, 'blur', () => this.keys.clear());
+        on(window, 'blur', () => {
+            this.keys.clear();
+            this.ctrlDown = false;
+        });
+        // Ctrl as it's pressed and let go, wherever the focus is
+        const ctrl = (down: boolean) => (e: Event) => {
+            if ((e as KeyboardEvent).key === 'Control') this.ctrlDown = down;
+        };
+        on(window, 'keydown', ctrl(true), { capture: true });
+        on(window, 'keyup', ctrl(false), { capture: true });
     }
 
     /** Stops listening, as when the experience plays. */
@@ -104,11 +118,12 @@ class EditorCamera {
         this.keys.clear();
     }
 
-    /** Lets go of a drag that something else (a gizmo) has taken. */
+    /**
+     * Lets go of a drag that something else (a gizmo) has taken. The pointer stays captured: the
+     * capture is the canvas's, which the gizmo took too, and keeps its drag's moves and its letting
+     * go reaching it off the canvas.
+     */
     release() {
-        if (this.drag && this.canvas.hasPointerCapture(this.drag.id)) {
-            this.canvas.releasePointerCapture(this.drag.id);
-        }
         this.drag = null;
     }
 
@@ -231,25 +246,44 @@ class EditorCamera {
             this.pitch = math.clamp(this.pitch - dy * 0.2, -89, 89);
             this.target.copy(eye).add(this.forward().mulScalar(this.distance));
         } else {
-            this.axes();
-            const scale = (2 * this.distance * Math.tan((this.fov * math.DEG_TO_RAD) / 2)) / this.canvas.clientHeight;
-            this.target.add(right.mulScalar(-dx * scale)).add(up.mulScalar(dy * scale));
+            this.pan(dx, dy);
         }
         this.onChange();
     }
 
+    // Moves the target across the view by pixels, so the scene follows the pointer
+    private pan(dx: number, dy: number) {
+        this.axes();
+        const scale = (2 * this.distance * Math.tan((this.fov * math.DEG_TO_RAD) / 2)) / this.canvas.clientHeight;
+        this.target.add(right.mulScalar(-dx * scale)).add(up.mulScalar(dy * scale));
+    }
+
     private pointerUp(e: PointerEvent) {
         if (!this.drag || e.pointerId !== this.drag.id) return;
-        this.release();
+        if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+        this.drag = null;
         this.keys.clear();
     }
 
+    // A scroll, as the SuperSplat editor takes it: a mouse wheel and a trackpad's swipe can't be told
+    // apart, so modifiers choose. Ctrl held orbits and Shift pans, by both of a swipe's directions, as
+    // a drag does; anything else dollies, a pinch (macOS sends Ctrl with it) ten times as fast, its
+    // steps being small
     private wheel(e: WheelEvent) {
         e.preventDefault();
         this.glide = null;
-        // near enough for a small thing in a large scene, which framing it comes closer than 1%
-        const min = this.sceneRadius * 1e-4;
-        this.distance = Math.max(min, this.distance * Math.exp(e.deltaY * 0.001));
+        const { deltaX, deltaY } = e;
+        const pinch = (e.ctrlKey && !this.ctrlDown) || e.metaKey;
+        if (e.ctrlKey && !pinch) {
+            this.yaw -= deltaX * 0.3;
+            this.pitch = math.clamp(this.pitch - deltaY * 0.3, -89, 89);
+        } else if (e.shiftKey) {
+            this.pan(deltaX, deltaY);
+        } else {
+            // near enough for a small thing in a large scene, which framing it comes closer than 1%
+            const min = this.sceneRadius * 1e-4;
+            this.distance = Math.max(min, this.distance * Math.exp(deltaY * (pinch ? 0.01 : 0.001)));
+        }
         this.onChange();
     }
 }
