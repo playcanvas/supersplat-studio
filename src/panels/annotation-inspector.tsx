@@ -45,8 +45,7 @@ const viewAt = (eye: readonly number[], lookAt: readonly number[]) => {
 
 /**
  * An annotation, on a node of its own that places it: its title and text, as its panel shows them,
- * the camera that frames it and the view that camera arrives at, the scene it links to, and what
- * opens it. Annotations under one group share its camera, its settings edited once, each seen from
+ * the camera that frames it and the view that camera arrives at, and what opens it. Annotations under one group share its camera, its settings edited once, each seen from
  * its own view; one that needs other settings takes a camera of its own.
  */
 const AnnotationInspector = ({
@@ -124,13 +123,6 @@ const AnnotationInspector = ({
                     value={annotation.name ?? ''}
                     placeholder={elementLabel(doc, 'annotation', index, false)}
                     onChange={(v) => edit(ep('name'), v || undefined)}
-                />
-                <TextRow
-                    label="Links to"
-                    title="Another scene's id, which its panel offers to open; the host turns it into a page"
-                    value={annotation.link?.scene ?? ''}
-                    placeholder="No scene"
-                    onChange={(v) => edit(ep('link'), v ? { scene: v } : undefined)}
                 />
             </PanelSection>
             <PanelSection title="View" icon="camera-panel">
