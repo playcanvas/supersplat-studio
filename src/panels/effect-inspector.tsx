@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Path } from '../scene/edit';
 import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
+import { elementLabel } from '../scene/names';
 import { PanelSection, SelectRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { ValueToggleRow } from './value-events';
@@ -32,7 +33,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
     const type = EFFECT_TYPES.find((t) => t.value === effect.type);
     const volumes = (doc.elements?.volume ?? []).map((volume, i) => ({
         value: String(i),
-        label: volume.name ?? `Volume ${i}`
+        label: elementLabel(doc, 'volume', i)
     }));
     const splats = doc.elements?.splat ?? [];
     const limited = effect.splats !== undefined;
@@ -92,7 +93,7 @@ const EffectInspector = ({ doc, index, edit, actions }: EffectInspectorProps) =>
                     splats.map((splat, i) => (
                         <ToggleRow
                             key={i}
-                            label={splat.name ?? `Splat ${i}`}
+                            label={elementLabel(doc, 'splat', i)}
                             value={effect.splats!.includes(i)}
                             onChange={(on) =>
                                 edit(

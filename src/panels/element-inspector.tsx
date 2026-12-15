@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
+import { elementLabel } from '../scene/names';
 import { isBuilt } from '../scene/project';
 import type { Compression, SourceRecord } from '../scene/project';
 import { PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
@@ -81,7 +82,7 @@ const ElementInspector = ({
                 <TextRow
                     label="Name"
                     value={element.name ?? ''}
-                    placeholder={`${TITLES[type] ?? type} ${index}`}
+                    placeholder={elementLabel(doc, type, index, false)}
                     onChange={(v) => edit(ep('name'), v || undefined)}
                 />
                 {type === 'splat' && (
@@ -120,10 +121,25 @@ const ElementInspector = ({
                         </span>
                     </PropertyRow>
                 )}
+                {type === 'annotation' && (
+                    <SelectRow
+                        label="Camera"
+                        title="The camera that frames it: selecting it makes that camera live"
+                        value={String(doc.elements?.annotation?.[index]?.camera ?? '')}
+                        options={[
+                            { value: '', label: 'None: shown in place' },
+                            ...(doc.elements?.camera ?? []).map((c, i) => ({
+                                value: String(i),
+                                label: elementLabel(doc, 'camera', i)
+                            }))
+                        ]}
+                        onChange={(v) => edit(ep('camera'), v === '' ? undefined : Number(v))}
+                    />
+                )}
                 {type !== 'splat' && (
                     <p className="text-kit-secondary">
                         Studio can&apos;t edit {type} elements yet
-                        {type === 'annotation' ? ', other than what opens them' : ''}.
+                        {type === 'annotation' ? ', other than its camera and what opens it' : ''}.
                     </p>
                 )}
             </PanelSection>

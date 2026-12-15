@@ -1,5 +1,11 @@
 import { getViewPose } from '@playcanvas/supersplat-viewer/authoring';
-import type { CameraConstraints, CameraMode, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
+import { isLocked } from '@playcanvas/supersplat-viewer/settings';
+import type {
+    CameraControls,
+    CameraMode,
+    ExperienceSettingsV3,
+    Transition
+} from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import type { ReactNode } from 'react';
 
@@ -7,6 +13,7 @@ import type { Keying } from '../app/use-keying';
 import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
 import { lookName } from '../scene/looks';
+import { elementLabel } from '../scene/names';
 import {
     ActionRow,
     Button,
@@ -43,6 +50,25 @@ const RANGE_LABELS: Record<RangeKey, string> = {
     distance: 'Distance'
 };
 
+// values that move a node; an animation writing them on a camera's node keeps it locked
+const PLACE = ['position', 'rotation', 'lookAt'];
+
+type Arrival = 'cut' | 'auto' | 'blend' | 'fade';
+
+const ARRIVALS: { value: Arrival; label: string }[] = [
+    { value: 'cut', label: 'Cut' },
+    { value: 'auto', label: 'Blend, by distance' },
+    { value: 'blend', label: 'Blend' },
+    { value: 'fade', label: 'Fade' }
+];
+
+const arrivalOf = (transition: Transition | undefined): Arrival => {
+    if (!transition) return 'cut';
+    if (transition.type === 'fade') return 'fade';
+    if (transition.duration === undefined) return 'auto';
+    return transition.duration === 0 ? 'cut' : 'blend';
+};
+
 type CameraInspectorProps = {
     doc: ExperienceSettingsV3;
     /** The camera's index in `elements.camera`. */
@@ -61,7 +87,9 @@ type CameraInspectorProps = {
 
 /**
  * One camera: its fov, focus distance and look (its node, above, places it; the pose can be taken
- * from the view), whether it is the start camera, and its constraints. While the timeline previews an
+ * from the view), whether it is the start camera, how the view arrives at it, whether the viewer's
+ * picker lists it, and its controls: the modes the visitor may use, with orbit's limits and bounds,
+ * or locked, handing the view to a takeover camera. While the timeline previews an
  * animation, the fov has a key diamond keying the pose (its node's place and its fov), and a pose
  * the animation moves shows (and edits) the animation's pose at the playhead: keyed with auto-key
  * on, otherwise changed until it's keyed or reverted. Its fade (which events can change) is its
@@ -86,23 +114,57 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
     const fadeState = keying.animation ? keying.keyState({ kind: 'camera', index }, 'fade', now) : 'none';
 
     const cp = (...keys: (string | number)[]) => ['elements', 'camera', index, ...keys];
-    const constraints: CameraConstraints = camera.constraints ?? {};
-    const orbit = constraints.orbit ?? {};
+    const cameras = doc.elements?.camera ?? [];
+    const volumes = doc.elements?.volume ?? [];
+    const controls: CameraControls = camera.controls ?? {};
+    const orbit = controls.orbit ?? {};
+    const locked = isLocked(camera);
+    const offered = controls.modes ?? MODES;
+    const setControls = (next: CameraControls) => edit(cp('controls'), Object.keys(next).length ? next : undefined);
 
-    // modes and mode go together: the mode is one of the modes
-    const setModes = (modes: CameraMode[] | undefined) => {
-        if (!modes || modes.length === 0) {
-            const next = { ...constraints };
-            delete next.modes;
-            edit(cp('constraints'), next);
+    // an animation moving its node keeps it locked; a camera handing the view to it keeps it free
+    const animated = (doc.animations ?? []).some((a) =>
+        a.tracks.some(
+            (t) =>
+                'node' in t.target &&
+                t.target.node === camera.node &&
+                Object.keys(t.keyframes.values).some((n) => PLACE.includes(n))
+        )
+    );
+    const handedTo = cameras.some((c) => c.controls?.takeover === index);
+    const cameraLabel = (i: number) => elementLabel(doc, 'camera', i);
+    const takeovers = cameras.flatMap((c, i) => (i !== index && !isLocked(c) ? [i] : []));
+    const setLocked = (on: boolean) => {
+        if (!on) {
+            setControls({});
             return;
         }
-        const mode = constraints.mode && modes.includes(constraints.mode) ? constraints.mode : modes[0];
-        edit(cp('constraints'), { ...constraints, modes, mode });
+        // handing the view to the start camera where it can, else the first camera the visitor moves
+        const start = doc.start?.camera;
+        const takeover = start !== undefined && takeovers.includes(start) ? start : takeovers[0];
+        setControls(takeover === undefined ? { modes: [] } : { modes: [], takeover });
     };
+
+    // modes and mode go together: the mode is one of the modes, and one mode stays offered
     const toggleMode = (mode: CameraMode, on: boolean) => {
-        const current = constraints.modes ?? MODES;
-        setModes(MODES.filter((m) => (m === mode ? on : current.includes(m))));
+        const modes = MODES.filter((m) => (m === mode ? on : offered.includes(m)));
+        if (modes.length === 0) return;
+        const next: CameraControls = { ...controls, modes };
+        next.mode = controls.mode && modes.includes(controls.mode) ? controls.mode : modes[0];
+        if (!modes.includes('orbit')) delete next.orbit;
+        setControls(next);
+    };
+
+    const arrival = arrivalOf(camera.transition);
+    const setArrival = (value: Arrival) => {
+        const duration = camera.transition?.duration || 1;
+        const next: Record<Arrival, Transition | undefined> = {
+            cut: undefined,
+            auto: { type: 'blend' },
+            blend: { type: 'blend', duration },
+            fade: { type: 'fade', duration }
+        };
+        edit(cp('transition'), next[value]);
     };
 
     return (
@@ -112,7 +174,7 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                 <TextRow
                     label="Name"
                     value={camera.name ?? ''}
-                    placeholder={`Camera ${index}`}
+                    placeholder={elementLabel(doc, 'camera', index, false)}
                     onChange={(v) => edit(cp('name'), v || undefined)}
                 />
                 <SliderRow
@@ -247,81 +309,163 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                         if (on) edit(['start', 'camera'], index);
                     }}
                 />
+                <SelectRow
+                    label="Arrive by"
+                    title="How the view gets here when this camera becomes live: a cut, a blend (by distance takes longer for a longer move), or a fade through black"
+                    value={arrival}
+                    options={ARRIVALS}
+                    onChange={setArrival}
+                />
+                {(arrival === 'blend' || arrival === 'fade') && (
+                    <PropertyRow label="Duration (s)">
+                        <NumericInput
+                            value={camera.transition?.duration ?? 1}
+                            min={0.05}
+                            precision={2}
+                            step={0.1}
+                            onChange={(v) => edit(cp('transition', 'duration'), v)}
+                        />
+                    </PropertyRow>
+                )}
+                <ToggleRow
+                    label="Listed in the viewer"
+                    title="Offered by name in the viewer's camera picker"
+                    value={!!camera.listed}
+                    onChange={(on) => {
+                        // a listed camera shows by its name, its node's unless it has one; with
+                        // neither it gets one
+                        const next = cameras.slice();
+                        next[index] = { ...camera, listed: on };
+                        if (!on) delete next[index].listed;
+                        else if (!camera.name && !doc.nodes[camera.node]?.name) next[index].name = `Camera ${index}`;
+                        onChange({ ...doc, elements: { ...doc.elements, camera: next } });
+                    }}
+                />
             </PanelSection>
 
             <PanelSection title="Events" icon="trigger">
                 <WhenRows
                     doc={doc}
                     onChange={onChange}
-                    title="Becomes current when"
+                    title="Becomes live when"
                     matches={(a) => a.action === 'setCamera' && a.camera === index}
                     action={{ action: 'setCamera', camera: index }}
-                    empty={doc.start?.camera === index ? 'It is current from the start' : 'Not yet'}
+                    empty={doc.start?.camera === index ? 'It is live from the start' : 'Not yet'}
                 />
             </PanelSection>
 
-            <PanelSection title="Constraints" icon="select-lock">
-                {MODES.map((mode) => (
-                    <ToggleRow
-                        key={mode}
-                        label={`Offer ${mode}`}
-                        value={(constraints.modes ?? MODES).includes(mode)}
-                        onChange={(on) => toggleMode(mode, on)}
-                    />
-                ))}
-                <SelectRow
-                    label="Starting mode"
-                    value={constraints.mode ?? ''}
-                    options={[
-                        ...(constraints.modes ? [] : [{ value: '' as const, label: 'Keep the active mode' }]),
-                        ...(constraints.modes ?? MODES).map((m) => ({ value: m, label: m }))
-                    ]}
-                    onChange={(v) => {
-                        const next = { ...constraints };
-                        if (v) next.mode = v as CameraMode;
-                        else delete next.mode;
-                        edit(cp('constraints'), next);
-                    }}
-                />
-                {(Object.keys(DEFAULT_RANGES) as RangeKey[]).map((key) => {
-                    const range = orbit[key];
-                    return (
-                        <div key={key}>
-                            <ToggleRow
-                                label={`Limit orbit ${key}`}
-                                value={!!range}
-                                onChange={(on) =>
-                                    edit(cp('constraints', 'orbit', key), on ? DEFAULT_RANGES[key] : undefined)
-                                }
-                            />
-                            {range && (
-                                <PropertyRow label={RANGE_LABELS[key]}>
-                                    <NumericInput
-                                        label={`${key} min`}
-                                        value={range[0]}
-                                        step={key === 'distance' ? 0.1 : 1}
-                                        onChange={(v) =>
-                                            edit(cp('constraints', 'orbit', key), [v, Math.max(v, range[1])])
-                                        }
-                                    />
-                                    <NumericInput
-                                        label={`${key} max`}
-                                        value={range[1]}
-                                        step={key === 'distance' ? 0.1 : 1}
-                                        onChange={(v) =>
-                                            edit(cp('constraints', 'orbit', key), [Math.min(v, range[0]), v])
-                                        }
-                                    />
-                                </PropertyRow>
-                            )}
-                        </div>
-                    );
-                })}
+            <PanelSection title="Controls" icon="select-lock">
                 <ToggleRow
-                    label="Allow pan"
-                    value={orbit.pan ?? true}
-                    onChange={(v) => edit(cp('constraints', 'orbit', 'pan'), v)}
+                    label="Locked"
+                    title={
+                        locked && animated
+                            ? 'An animation moves it, so it stays locked'
+                            : !locked && handedTo
+                              ? 'A locked camera hands the view to it, so the visitor moves it'
+                              : 'The visitor can’t move it: animations move it, and input hands the view to its takeover camera'
+                    }
+                    value={locked}
+                    disabled={locked ? animated : handedTo}
+                    onChange={setLocked}
                 />
+                {locked ? (
+                    <SelectRow
+                        label="Takeover"
+                        title="The camera the visitor's input hands the view to, from where the view is; none ignores input"
+                        value={controls.takeover === undefined ? '' : String(controls.takeover)}
+                        options={[
+                            { value: '', label: 'None: input is ignored' },
+                            ...takeovers.map((i) => ({ value: String(i), label: cameraLabel(i) }))
+                        ]}
+                        onChange={(v) => setControls(v ? { modes: [], takeover: Number(v) } : { modes: [] })}
+                    />
+                ) : (
+                    <>
+                        {MODES.map((mode) => (
+                            <ToggleRow
+                                key={mode}
+                                label={`Offer ${mode}`}
+                                value={offered.includes(mode)}
+                                disabled={offered.length === 1 && offered[0] === mode}
+                                onChange={(on) => toggleMode(mode, on)}
+                            />
+                        ))}
+                        <SelectRow
+                            label="Starting mode"
+                            value={controls.mode ?? ''}
+                            options={[
+                                ...(controls.modes ? [] : [{ value: '' as const, label: 'Automatic' }]),
+                                ...offered.map((m) => ({ value: m, label: m }))
+                            ]}
+                            onChange={(v) => {
+                                const next = { ...controls };
+                                if (v) next.mode = v as CameraMode;
+                                else delete next.mode;
+                                setControls(next);
+                            }}
+                        />
+                        {offered.includes('orbit') &&
+                            (Object.keys(DEFAULT_RANGES) as RangeKey[]).map((key) => {
+                                const range = orbit[key];
+                                return (
+                                    <div key={key}>
+                                        <ToggleRow
+                                            label={`Limit orbit ${key}`}
+                                            value={!!range}
+                                            onChange={(on) =>
+                                                edit(cp('controls', 'orbit', key), on ? DEFAULT_RANGES[key] : undefined)
+                                            }
+                                        />
+                                        {range && (
+                                            <PropertyRow label={RANGE_LABELS[key]}>
+                                                <NumericInput
+                                                    label={`${key} min`}
+                                                    value={range[0]}
+                                                    step={key === 'distance' ? 0.1 : 1}
+                                                    onChange={(v) =>
+                                                        edit(cp('controls', 'orbit', key), [v, Math.max(v, range[1])])
+                                                    }
+                                                />
+                                                <NumericInput
+                                                    label={`${key} max`}
+                                                    value={range[1]}
+                                                    step={key === 'distance' ? 0.1 : 1}
+                                                    onChange={(v) =>
+                                                        edit(cp('controls', 'orbit', key), [Math.min(v, range[0]), v])
+                                                    }
+                                                />
+                                            </PropertyRow>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        {offered.includes('orbit') && (
+                            <ToggleRow
+                                label="Allow pan"
+                                value={orbit.pan ?? true}
+                                onChange={(v) => edit(cp('controls', 'orbit', 'pan'), v)}
+                            />
+                        )}
+                        <SelectRow
+                            label="Bounds"
+                            title="A volume keeping the visitor in: orbit's focus point, or the camera in fly and walk"
+                            value={controls.bounds === undefined ? '' : String(controls.bounds)}
+                            options={[
+                                { value: '', label: 'None' },
+                                ...volumes.map((v, i) => ({
+                                    value: String(i),
+                                    label: elementLabel(doc, 'volume', i)
+                                }))
+                            ]}
+                            onChange={(v) => {
+                                const next = { ...controls };
+                                if (v) next.bounds = Number(v);
+                                else delete next.bounds;
+                                setControls(next);
+                            }}
+                        />
+                    </>
+                )}
             </PanelSection>
         </>
     );

@@ -9,6 +9,7 @@ import type { Action, ExperienceSettingsV3, TrackTarget } from '@playcanvas/supe
 
 import { posedCamera } from './animation';
 import { setIn } from './edit';
+import { elementLabel } from './names';
 
 /** A source that fires events, by its index in its table. */
 type EventSource = { volume: number } | { annotation: number } | { animation: number };
@@ -56,11 +57,12 @@ const sourcePath = (source: EventSource): (string | number)[] => {
     return kind === 'animation' ? ['animations', indexOf(source)] : ['elements', kind, indexOf(source)];
 };
 
-/** A source's name: its own, or its kind and index. */
+/** A source's name: its own (an element's node's, without), or its kind and index. */
 const sourceName = (doc: ExperienceSettingsV3, source: EventSource) => {
-    const entry = sourceEntry(doc, source);
     const kind = kindOf(source);
-    return entry?.name ?? entry?.title ?? `${kind[0].toUpperCase()}${kind.slice(1)} ${indexOf(source)}`;
+    if (kind !== 'animation') return elementLabel(doc, kind, indexOf(source));
+    const entry = sourceEntry(doc, source);
+    return entry?.name ?? `Animation ${indexOf(source)}`;
 };
 
 /** A row in words, as "the camera enters Doorway". */
@@ -288,11 +290,11 @@ const nameOf = (list: readonly { name?: string; title?: string }[] | undefined, 
 
 /** A track target in words: what a set changes. */
 const targetName = (doc: ExperienceSettingsV3, target: TrackTarget) => {
-    if ('splat' in target) return nameOf(doc.elements?.splat, target.splat, 'Splat');
-    if ('camera' in target) return nameOf(doc.elements?.camera, target.camera, 'Camera');
+    if ('splat' in target) return elementLabel(doc, 'splat', target.splat);
+    if ('camera' in target) return elementLabel(doc, 'camera', target.camera);
     if ('node' in target) return nameOf(doc.nodes, target.node, 'Node');
-    if ('sound' in target) return nameOf(doc.elements?.sound, target.sound, 'Sound');
-    if ('effect' in target) return nameOf(doc.elements?.effect, target.effect, 'Effect');
+    if ('sound' in target) return elementLabel(doc, 'sound', target.sound);
+    if ('effect' in target) return elementLabel(doc, 'effect', target.effect);
     return target.setting === 'background.skybox'
         ? 'the sky'
         : target.setting === 'rendering.fog'
@@ -317,12 +319,12 @@ const describeAction = (doc: ExperienceSettingsV3, action: Action): { text: stri
             };
         case 'setCamera':
             return {
-                text: `makes ${nameOf(doc.elements?.camera, action.camera, 'Camera')} current`,
+                text: `makes ${elementLabel(doc, 'camera', action.camera)} live`,
                 target: { kind: 'camera', index: action.camera }
             };
         case 'selectAnnotation':
             return {
-                text: `opens ${nameOf(doc.elements?.annotation, action.annotation, 'Annotation')}`,
+                text: `opens ${elementLabel(doc, 'annotation', action.annotation)}`,
                 target: { kind: 'annotation', index: action.annotation }
             };
         case 'set': {
@@ -343,7 +345,7 @@ const describeAction = (doc: ExperienceSettingsV3, action: Action): { text: stri
         case 'playSound':
         case 'stopSound':
             return {
-                text: `${action.action === 'playSound' ? 'plays' : 'stops'} ${nameOf(doc.elements?.sound, action.sound, 'Sound')}`
+                text: `${action.action === 'playSound' ? 'plays' : 'stops'} ${elementLabel(doc, 'sound', action.sound)}`
             };
         case 'openScene':
             return { text: `opens the scene ${action.scene}` };

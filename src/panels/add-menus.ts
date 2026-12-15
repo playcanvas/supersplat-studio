@@ -33,8 +33,8 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
     VOLUME_SHAPES.map((s) => ({ text: s.label, icon: s.icon, onSelect: () => onSelect(s.value) }));
 
 /**
- * The menu of new nodes: a node, a camera, a volume, a shape for the volume in hand, splats from
- * files. Each goes under `parent`.
+ * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, splats
+ * from files. Each goes under `parent`.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -66,18 +66,21 @@ const newItems = (
             disabled: !camera,
             onSelect: () => camera?.(parent)
         },
-        {
-            text: 'Volume',
-            icon: 'volume',
-            disabled: !addVolume,
-            items: shapeRows((kind) => addVolume?.(parent, kind))
-        },
-        {
-            text: 'Shape',
-            icon: 'node-box',
-            disabled: volume === null || full,
-            items: shapeRows((kind) => volume !== null && shape(volume, kind))
-        },
+        // a volume in hand takes a shape; anywhere else a new volume starts
+        volume === null
+            ? {
+                  text: 'Volume',
+                  icon: 'volume',
+                  disabled: !addVolume,
+                  items: shapeRows((kind) => addVolume?.(parent, kind))
+              }
+            : {
+                  text: 'Shape',
+                  icon: 'node-box',
+                  title: full ? 'It has the most shapes a volume has' : undefined,
+                  disabled: full,
+                  items: shapeRows((kind) => shape(volume, kind))
+              },
         null,
         {
             text: 'Splat from file…',

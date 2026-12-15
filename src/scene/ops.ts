@@ -11,6 +11,7 @@ import type { Animation, CameraPose, ExperienceSettingsV3, GsplatAsset } from '@
 import { withCameraPose } from './camera-pose';
 import { EFFECT_TYPES } from './effect';
 import type { EffectType } from './effect';
+import { elementLabel } from './names';
 import { carryPoint, localTransform, worldMatrix } from './transform';
 import { makeVolumeSize, VOLUME_SHAPES, volumeRadius } from './volume';
 import type { ShapeType } from './volume';
@@ -140,14 +141,19 @@ const orphaned = (value: unknown) => {
     return [animation, camera, annotation, sound, ...Object.values(target ?? {})].includes(-1);
 };
 
+// keys naming an element table other than by its name: a camera's takeover and bounds
+const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume' };
+
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
-// into its element table (`camera` in `start` and in track targets, `volume` in effects, and so
-// on), `animation` into animations. An action naming something removed goes with it. Asset keys
-// (`gsplat`, `image`, `audio`, ...) are untouched, as is
-// `start.animations`, which the animation edits rewrite themselves
+// into its element table (`camera` in `start`, in track targets and annotations, `volume` in
+// effects, a camera's `takeover` and `bounds`, and so on), `animation` into animations. An action
+// naming something removed goes with it, as does a takeover, bounds or annotation's camera naming
+// one. Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
+// the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
-        const map = key === 'node' ? maps.nodes : key === 'animation' ? maps.animations : maps.elements?.[key];
+        const map =
+            key === 'node' ? maps.nodes : key === 'animation' ? maps.animations : maps.elements?.[ALIASES[key] ?? key];
         return map ? map[value] : value;
     }
     if (Array.isArray(value)) {
@@ -159,7 +165,12 @@ const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
         return value.map((v) => remapRefs(v, maps)).filter((v) => !orphaned(v));
     }
     if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, remapRefs(v, maps, k)]));
+        const annotation = 'title' in value;
+        return Object.fromEntries(
+            Object.entries(value)
+                .map(([k, v]): [string, unknown] => [k, remapRefs(v, maps, k)])
+                .filter(([k, v]) => !(v === -1 && (k in ALIASES || (annotation && k === 'camera'))))
+        );
     }
     return value;
 };
@@ -303,11 +314,16 @@ const deleteNode = (scene: Scene, index: number): Scene | string => {
     };
 };
 
+// A volume's name in a message: its own, else its node's
+const volumeLabel = (doc: ExperienceSettingsV3, index: number) => elementLabel(doc, 'volume', index);
+
 /**
  * Moves a node under a parent, or to the top level, before a sibling or after the last. It stays
  * where it is in the world: its local transform is rewritten for the new parent. The top level is
- * ordered by index, so placing a node there renumbers nodes, and every reference follows. Refused
- * when the parent is the node or below it.
+ * ordered by index, so placing a node there renumbers nodes, and every reference follows. A
+ * volume's shape moved onto another volume's node joins that volume; a volume left with no shapes
+ * goes, with its effects. Refused when the parent is the node or below it, or a shape would leave
+ * every volume or join a full one.
  *
  * @param scene - The document and its ids.
  * @param index - The node.
@@ -320,7 +336,14 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
     if (before === index) return { doc, ids };
     const parentOf = parents(doc);
     const old = parentOf[index];
-    if (old !== parent && shapeOn(doc, index)) return 'A volume’s shape stays under its volume’s node';
+    // a shape changing volume: the one it joins
+    const from = old !== parent ? shapeOn(doc, index) : null;
+    const volumes = doc.elements?.volume ?? [];
+    const into = from ? volumes.findIndex((v) => v.node === parent) : -1;
+    if (from && into < 0) return 'A shape goes under a volume’s node';
+    if (from && volumes[into].shapes.length >= MAX_VOLUME_SHAPES) {
+        return `${volumeLabel(doc, into)} has ${MAX_VOLUME_SHAPES} shapes, the most a volume has`;
+    }
     const nodes = doc.nodes.slice();
     if (old !== parent) {
         const transform = localTransform(worldMatrix(doc, index, parentOf), worldMatrix(doc, parent, parentOf));
@@ -341,6 +364,18 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
             ...nodes[parent],
             children: place((nodes[parent].children ?? []).filter((c) => c !== index))
         };
+        if (from) {
+            // the shape leaves its volume for the other; its old volume, if left empty, goes
+            const next = volumes.slice();
+            const shape = next[from.volume].shapes[from.shape];
+            next[from.volume] = {
+                ...next[from.volume],
+                shapes: next[from.volume].shapes.filter((_, j) => j !== from.shape)
+            };
+            next[into] = { ...next[into], shapes: [...next[into].shapes, shape] };
+            const moved: Scene = { doc: { ...doc, nodes, elements: { ...doc.elements, volume: next } }, ids };
+            return next[from.volume].shapes.length ? moved : deleteElement(moved, 'volume', from.volume);
+        }
         return JSON.stringify(nodes) === JSON.stringify(doc.nodes) ? { doc, ids } : { doc: { ...doc, nodes }, ids };
     }
     // the top level, in its new order, takes the slots its nodes have in the array
@@ -360,7 +395,7 @@ const moveNode = ({ doc, ids }: Scene, index: number, parent: number, before: nu
 };
 
 /**
- * Moves an element to another node. An annotation's position and view stay where they are in the
+ * Moves an element to another node. An annotation's position stays where it is in the
  * world; the rest have no position of their own, so they go where the node puts them, a camera to
  * the node's transform (and not onto a node that has a camera).
  *
@@ -383,15 +418,8 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
     if (type === 'camera' && doc.elements?.camera?.some((c) => c.node === node)) return { doc, ids };
     let moved: Record<string, unknown> = { ...element, node };
     if (type === 'annotation') {
-        const annotation = element as unknown as { position: number[]; view?: CameraPose };
+        const annotation = element as unknown as { position: number[] };
         moved = { ...moved, position: carry(annotation.position) };
-        if (annotation.view) {
-            moved.view = {
-                ...annotation.view,
-                position: carry(annotation.view.position),
-                lookAt: carry(annotation.view.lookAt)
-            };
-        }
     }
     list[index] = moved;
     const next: ExperienceSettingsV3 = {
@@ -412,7 +440,8 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
  */
 const addCamera = ({ doc, ids }: Scene, node: number, lens: { fov: number; focus: number }) => {
     const cameras = doc.elements?.camera ?? [];
-    const camera = { name: `Camera ${cameras.length}`, node, fov: lens.fov, focus: lens.focus };
+    // unnamed: it's called what its node is
+    const camera = { node, fov: lens.fov, focus: lens.focus };
     const id = newId();
     const next: ExperienceSettingsV3 = {
         ...doc,
@@ -674,5 +703,6 @@ export {
     parents,
     shapeOn,
     subtree,
+    volumeLabel,
     syncAnimationIds
 };

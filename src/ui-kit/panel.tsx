@@ -99,8 +99,8 @@ type PanelSectionProps = {
     collapsed?: boolean;
     onCollapsedChange?: (collapsed: boolean) => void;
     /**
-     * A switch in the header bar, for a section that can be turned on and off; its rows show only
-     * while it's on.
+     * A switch in the header bar, for a section that can be turned on and off; its rows show and
+     * edit either way.
      */
     enabled?: boolean;
     onEnabledChange?: (enabled: boolean) => void;
@@ -144,7 +144,7 @@ const PanelSection = ({
         }
     };
     // collapsed rows stay, hidden, so the header's copy has them
-    const showRows = (!switchable || enabled) && children;
+    const showRows = children;
     const registry = useSectionFields();
     return (
         <section className={['kit-panel-section', isCollapsed && 'collapsed', className].filter(Boolean).join(' ')}>

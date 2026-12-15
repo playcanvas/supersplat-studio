@@ -1,6 +1,7 @@
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { useRef, useState } from 'react';
 
+import { elementLabel } from '../scene/names';
 import { COMPONENT_TYPES, ELEMENT_TYPES, parents, subtree } from '../scene/ops';
 import type { IdTable, Selection } from '../scene/ops';
 import { VOLUME_SHAPES } from '../scene/volume';
@@ -158,7 +159,7 @@ const Outliner = ({
         const element = elements![type][i];
         const id = ids.elements[type]?.[i];
         if (!id) return;
-        const placeholder = `${ELEMENT_LABELS[type]} ${i}`;
+        const placeholder = elementLabel(doc, type, i, false);
         rows.push({
             key: `${type}:${id}`,
             depth,
@@ -333,13 +334,13 @@ const Outliner = ({
     return (
         <aside className="outliner">
             <PanelHeader className="outliner-header" icon="node-splat" title="Scene Manager">
-                {/* new nodes go under the selection's node */}
+                {/* new nodes go at the top level; a row's New puts them under it */}
                 <MenuButton
                     label="Add"
                     look="icon"
                     icon="plus"
-                    title="Add a node, under the selection"
-                    items={newItems(selectedNode)}
+                    title="Add to the scene, at the top level"
+                    items={newItems(-1)}
                 />
             </PanelHeader>
             <TreeView

@@ -65,6 +65,8 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
     };
     const commit = (result: KeyEdit | Scene | string) => {
         apply(typeof result === 'string' || !('selection' in result) ? result : result.scene);
+        // what the user should know about where the keys went
+        if (typeof result !== 'string' && 'message' in result && result.message) apply(result.message);
         setPending(null);
     };
 

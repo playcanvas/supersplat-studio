@@ -1,4 +1,4 @@
-import type { DynamicSkybox, ExperienceSettingsV3, Skybox } from '@playcanvas/supersplat-viewer/settings';
+import type { DynamicSkybox, ExperienceSettingsV3, Fog, Skybox } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
 import { ColorRow, PanelSection, SelectRow, ToggleRow } from '../ui-kit';
@@ -10,7 +10,7 @@ type Edit = (path: Path, value: unknown) => void;
 type SkyChoice = 'none' | 'image' | 'dynamic';
 
 // A starting fog: light grey, nearly opaque 40 units away. Tools write explicit values
-const DEFAULT_FOG = { color: [0.8, 0.85, 0.9], distance: 40 };
+const DEFAULT_FOG: Fog = { color: [0.8, 0.85, 0.9], distance: 40 };
 
 // what a set changes on the sky
 const SKY = { setting: 'background.skybox' };
@@ -24,6 +24,8 @@ const CLOUDS: { value: NonNullable<DynamicSkybox['clouds']>; label: string }[] =
 const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => {
     const { background, rendering } = doc;
     const rp = (...keys: (string | number)[]) => ['rendering', ...keys];
+    // its settings show and edit while it's off; a scene with none edits the default, off
+    const fog: Fog = rendering.fog ?? { ...DEFAULT_FOG, enabled: false };
     const skybox = background.skybox;
     const images = doc.assets.image ?? [];
     const sp = (...keys: (string | number)[]) => ['background', 'skybox', ...keys];
@@ -69,28 +71,24 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
             <PanelSection
                 title="Fog"
                 icon="fog"
-                enabled={!!rendering.fog}
-                onEnabledChange={(v) => edit(rp('fog'), v ? DEFAULT_FOG : undefined)}
+                enabled={!!rendering.fog && rendering.fog.enabled !== false}
+                onEnabledChange={(v) => {
+                    // off keeps its settings; on is the default, so the flag goes
+                    const { enabled: _, ...rest } = fog;
+                    edit(rp('fog'), v ? rest : { ...rest, enabled: false });
+                }}
             >
-                {rendering.fog && (
-                    <>
-                        <ColorRow
-                            label="Colour"
-                            value={rendering.fog.color}
-                            onChange={(v) => edit(rp('fog', 'color'), v)}
-                        />
-                        <ValueSliderRow
-                            target={{ setting: 'rendering.fog' }}
-                            name="distance"
-                            label="Distance"
-                            value={rendering.fog.distance}
-                            min={1}
-                            max={200}
-                            step={0.5}
-                            onChange={(v) => edit(rp('fog', 'distance'), Math.max(0.01, v))}
-                        />
-                    </>
-                )}
+                <ColorRow label="Colour" value={fog.color} onChange={(v) => edit(rp('fog'), { ...fog, color: v })} />
+                <ValueSliderRow
+                    target={{ setting: 'rendering.fog' }}
+                    name="distance"
+                    label="Distance"
+                    value={fog.distance}
+                    min={1}
+                    max={200}
+                    step={0.5}
+                    onChange={(v) => edit(rp('fog'), { ...fog, distance: Math.max(0.01, v) })}
+                />
             </PanelSection>
 
             {skybox && (

@@ -1049,6 +1049,7 @@ class Editor {
         const { camera } = this;
         setEditView(this.viewer, array(camera.position, 6), array(camera.target, 6), camera.fov, this.reach);
         if (this.through !== null && !this.atEye(this.through)) this.setThrough(null);
+        this.attachProxies();
     }
 
     // The first view, once the splat's bounds are known: through the start camera, else framing
@@ -1101,10 +1102,40 @@ class Editor {
             component.nearClip = radius * 0.01;
             component.farClip = radius * 0.2;
         });
-        const start = this.doc?.start?.camera;
-        this.frustums.attach(this.proxies.filter((_, i) => i !== start));
-        this.startFrustum.attach(start !== undefined && this.proxies[start] ? [this.proxies[start]] : []);
+        this.attachProxies(true);
     }
+
+    // The cameras on the frustum gizmos, the start camera on its own. One at the eye (looked
+    // through, or resting where the one looked through is) is left out: its icon would cover the
+    // view and take every press
+    private attachProxies(always = false) {
+        // the view is placed once before the gizmos exist
+        if (!this.frustums) return;
+        const near = this.camera.sceneRadius * 1e-3;
+        const shown = this.proxies.filter((p) => p.getPosition().distance(this.camera.position) >= near);
+        const key = shown.map((p) => this.proxies.indexOf(p)).join();
+        if (!always && key === this.attached) return;
+        this.attached = key;
+        const start = this.doc?.start?.camera;
+        const startProxy = start === undefined ? undefined : this.proxies[start];
+        // attaching none keeps what was attached, so none detaches
+        const place = (gizmo: CameraGizmo, nodes: Entity[]) => {
+            if (!nodes.length) {
+                gizmo.detach();
+                return;
+            }
+            gizmo.attach(nodes);
+            gizmo.enabled = true;
+        };
+        place(
+            this.frustums,
+            shown.filter((p) => p !== startProxy)
+        );
+        place(this.startFrustum, startProxy && shown.includes(startProxy) ? [startProxy] : []);
+    }
+
+    // The proxies on the gizmos last, by index, so a view move re-attaches only on a change
+    private attached = '';
 
     private selectedEntity(): Entity | null {
         const s = this.selection;

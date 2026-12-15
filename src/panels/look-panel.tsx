@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import type { Path } from '../scene/edit';
 import { deleteLook, duplicateLook, lookCameras, lookName } from '../scene/looks';
+import { elementLabel } from '../scene/names';
 import type { Scene } from '../scene/ops';
 import { ColorRow, PanelHeaderButton, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
 
@@ -38,7 +39,7 @@ const LookPanel = ({ scene, edit, apply }: LookPanelProps) => {
     const p = (...keys: (string | number)[]) => ['looks', index, ...keys];
     const fxp = (...keys: (string | number)[]) => p('postEffects', ...keys);
     const several = doc.looks.length > 1;
-    const cameras = lookCameras(doc, index).map((i) => doc.elements!.camera![i].name ?? `Camera ${i}`);
+    const cameras = lookCameras(doc, index).map((i) => elementLabel(doc, 'camera', i));
 
     return (
         <>

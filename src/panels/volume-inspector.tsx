@@ -6,6 +6,7 @@ import { EFFECT_TYPES } from '../scene/effect';
 import type { EffectType } from '../scene/effect';
 import { describeAction } from '../scene/events';
 import type { ActionTarget } from '../scene/events';
+import { elementLabel } from '../scene/names';
 import { ActionRow, MenuButton, NumericInput, PanelSection, PropertyRow, TextRow } from '../ui-kit';
 
 import { PlaceButton } from './place-button';
@@ -57,7 +58,7 @@ const VolumeInspector = ({
     const volume = doc.elements?.volume?.[index];
     if (!volume) return null;
     const vp = (...keys: (string | number)[]) => ['elements', 'volume', index, ...keys];
-    const placeholder = `Volume ${index}`;
+    const placeholder = elementLabel(doc, 'volume', index, false);
 
     // what its events do
     const used = Object.entries(volume.on ?? {}).flatMap(([event, actions]) =>

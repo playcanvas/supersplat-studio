@@ -8,10 +8,12 @@
 // track left with no keys is removed.
 
 import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
+import { isLocked } from '@playcanvas/supersplat-viewer/settings';
 import type { Animation, CameraPose, Track, TrackTarget, Transform } from '@playcanvas/supersplat-viewer/settings';
 
-import { focusPoint, lookRotation } from './camera-pose';
-import { dropMap, makeAnimationIds, newId, rewrite } from './ops';
+import { cameraPose, focusPoint, lookRotation, poseSpace } from './camera-pose';
+import { elementLabel } from './names';
+import { addCameraNode, dropMap, makeAnimationIds, newId, rewrite } from './ops';
 import type { Scene } from './ops';
 import { toQuaternion } from './transform';
 
@@ -32,8 +34,8 @@ type Key = { id: string; time: number; values: Record<string, number[]> };
 /** Keys copied from tracks, by what each track writes, with times from the earliest. */
 type KeyClip = { track: string; offset: number; values: Record<string, number[]> }[];
 
-/** An edit that leaves keys selected: the scene, and the keys to select. */
-type KeyEdit = { scene: Scene; selection: string[] };
+/** An edit that leaves keys selected: the scene, and the keys to select, and what to tell the user. */
+type KeyEdit = { scene: Scene; selection: string[]; message?: string };
 
 // what a track writes: keys copy between tracks that write the same values on the same target
 const signature = (track: Track) =>
@@ -431,10 +433,58 @@ const otherMoved = (scene: Scene, index: number, node: number) => {
     );
 };
 
+const cameraName = (scene: Scene, camera: number) => elementLabel(scene.doc, 'camera', camera);
+
+// The locked camera an animation moves for a camera the user moves, the one that hands the view to
+// it, or -1
+const tourOf = (scene: Scene, index: number, camera: number) => {
+    const animation = scene.doc.animations![index];
+    return (scene.doc.elements?.camera ?? []).findIndex(
+        (c) =>
+            isLocked(c) &&
+            c.controls?.takeover === camera &&
+            targetTracks(animation, { node: c.node }, PLACE_NAMES).length > 0
+    );
+};
+
+// Where keys on a camera go. Only a locked camera is animated, so keys on one the user moves go to
+// the locked camera this animation already moves for it, or a new one, "Tour" (numbered if taken),
+// beside it at its pose, handing the view to it when the visitor takes over
+const keyedCamera = (scene: Scene, index: number, camera: number) => {
+    const cameras = scene.doc.elements?.camera ?? [];
+    const cam = cameras[camera];
+    if (!cam || isLocked(cam)) return { scene, camera, message: undefined };
+    const found = tourOf(scene, index, camera);
+    if (found >= 0) return { scene, camera: found, message: undefined };
+    const names = new Set(cameras.map((_, i) => cameraName(scene, i)));
+    let name = 'Tour';
+    for (let n = 2; names.has(name); n++) name = `Tour ${n}`;
+    const added = addCameraNode(scene, poseSpace(scene.doc, camera), cameraPose(scene.doc, camera)!);
+    const { doc } = added.scene;
+    const tour = doc.elements!.camera!.length - 1;
+    const made = doc.elements!.camera![tour];
+    const camerasNext = doc.elements!.camera!.slice();
+    // named by its node, as components are
+    camerasNext[tour] = {
+        ...made,
+        focus: cam.focus,
+        ...(cam.look !== undefined && { look: cam.look }),
+        controls: { modes: [], takeover: camera }
+    };
+    const nodes = doc.nodes.slice();
+    nodes[made.node] = { ...nodes[made.node], name };
+    return {
+        scene: { ...added.scene, doc: { ...doc, nodes, elements: { ...doc.elements, camera: camerasNext } } },
+        camera: tour,
+        message: `Keyed on a new camera, ${name}: animations move locked cameras, and ${name} hands the view to ${cameraName(scene, camera)} when the visitor takes over`
+    };
+};
+
 /**
  * Keys a camera's pose at a time: its node's position and the point it looks at (its focus point),
- * and its fov, as their tracks write them, or in new tracks. Refused when the animation moves
- * another camera, or the time is past a track's end.
+ * and its fov, as their tracks write them, or in new tracks. Keys on a camera the user moves go to
+ * the locked camera that hands over to it (a new "Tour" the first time). Refused when the animation
+ * moves another camera, or the time is past a track's end.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -452,11 +502,16 @@ const keyPose = (
     pose: CameraPose,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
-    const cam = scene.doc.elements?.camera?.[camera];
-    if (!cam) return 'There is no such camera';
+    if (!scene.doc.elements?.camera?.[camera]) return 'There is no such camera';
+    const target = keyedCamera(scene, index, camera);
+    if (target.camera !== camera) {
+        const keyed = keyPose(target.scene, index, target.camera, time, pose, prefer);
+        return typeof keyed === 'string' || !target.message ? keyed : { ...keyed, message: target.message };
+    }
+    const cam = scene.doc.elements.camera[camera];
     const other = otherMoved(scene, index, cam.node);
     if (other >= 0) {
-        const name = scene.doc.elements?.camera?.[other]?.name ?? `Camera ${other}`;
+        const name = cameraName(scene, other);
         return `This animation already moves ${name}`;
     }
     const animation = scene.doc.animations![index];
@@ -490,6 +545,16 @@ const keyTransform = (
     transform: Required<Transform>,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
+    // a camera the user moves keys the locked camera that hands over to it, its node beside this one
+    const held = scene.doc.elements?.camera?.findIndex((c) => c.node === node) ?? -1;
+    if (held >= 0) {
+        const target = keyedCamera(scene, index, held);
+        if (target.camera !== held) {
+            const tourNode = target.scene.doc.elements!.camera![target.camera].node;
+            const keyed = keyTransform(target.scene, index, tourNode, time, transform, prefer);
+            return typeof keyed === 'string' || !target.message ? keyed : { ...keyed, message: target.message };
+        }
+    }
     const values: Record<string, number[]> = { position: [...transform.position], scale: [transform.scale] };
     // a camera's node is keyed by the point it looks at, unless a track turns it by rotation
     const camera = scene.doc.elements?.camera?.find((c) => c.node === node);
@@ -513,8 +578,11 @@ const keyTransform = (
  * @param fade - The fade.
  * @returns The scene with the key set selected, or why it can't be done.
  */
-const keyFade = (scene: Scene, index: number, camera: number, time: number, fade: number): KeyEdit | string =>
-    keyValues(scene, index, { camera }, { fade: [fade] }, time, new Set(), 'linear');
+const keyFade = (scene: Scene, index: number, camera: number, time: number, fade: number): KeyEdit | string => {
+    // on the locked camera the animation moves for this one, which is the one shown
+    const tour = tourOf(scene, index, camera);
+    return keyValues(scene, index, { camera: tour >= 0 ? tour : camera }, { fade: [fade] }, time, new Set(), 'linear');
+};
 
 /**
  * Removes a camera's pose keys (its node's place and its fov) or its fade keys, or a node's

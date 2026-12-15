@@ -115,7 +115,7 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
                 />
                 <ToggleRow
                     label="Shown first"
-                    title="The animation the viewer's timeline shows when the experience starts"
+                    title="The animation the viewer's timeline shows when the experience starts; with none chosen, the first one that plays on start"
                     value={first}
                     disabled={!animation.controllable}
                     onChange={toggleFirst}

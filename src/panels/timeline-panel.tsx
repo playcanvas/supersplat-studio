@@ -40,6 +40,7 @@ import {
 } from '../scene/clips';
 import type { Clip, Sequence } from '../scene/clips';
 import { whenLabel, whensOf } from '../scene/events';
+import { elementLabel } from '../scene/names';
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
@@ -66,7 +67,7 @@ import type {
     TrackRow
 } from '../ui-kit';
 
-import { ELEMENT_LABELS, KIND_ICONS } from './outliner';
+import { KIND_ICONS } from './outliner';
 
 // The timeline: one animation at a time, its tracks grouped by what they animate, its keys on
 // lanes under a ruler in frames at the animation's frame rate. Studio's own clock plays it. The
@@ -99,8 +100,7 @@ const groupLabel = (doc: ExperienceSettingsV3, target: TrackTarget) => {
     if ('setting' in target) return SETTINGS[target.setting]?.label ?? target.setting;
     if ('node' in target) return doc.nodes[target.node]?.name ?? `Node ${target.node}`;
     const [type, index] = Object.entries(target)[0] as [string, number];
-    const elements = doc.elements as Record<string, { name?: string }[] | undefined> | undefined;
-    return elements?.[type]?.[index]?.name ?? `${ELEMENT_LABELS[type]} ${index}`;
+    return elementLabel(doc, type, index);
 };
 
 const groupIcon = (target: TrackTarget) =>
@@ -349,6 +349,7 @@ const TimelinePanel = ({
             return;
         }
         onChange(result.scene);
+        if (result.message) onChange(result.message);
         setSelection(new Set(result.selection));
     };
     const remove = (ids: string[]) => {

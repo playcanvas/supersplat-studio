@@ -20,6 +20,7 @@ import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-
 import { withCameraPose } from '../scene/camera-pose';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
+import { elementLabel } from '../scene/names';
 import {
     addCamera,
     addCameraNode,
@@ -31,7 +32,8 @@ import {
     indexOf,
     moveElement,
     moveNode,
-    shapeOn
+    shapeOn,
+    volumeLabel
 } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { createProject, isProject, openProject } from '../scene/project';
@@ -561,14 +563,12 @@ const App = () => {
     useEffect(() => {
         const now = sceneRef.current;
         if (!awaitingStart || !loaded || !viewer || !editor || !viewer.sceneBounds || !now) return;
-        // on a top-level node of its own, at the view
+        // on a top-level node of its own, at the view, named by it
         const added = addCameraNode(now, -1, getViewPose(viewer)).scene;
-        const cameras = [...added.doc.elements!.camera!];
-        const start = cameras.length - 1;
-        cameras[start] = { ...cameras[start], name: 'Start' };
+        const node = added.doc.elements!.camera![added.doc.elements!.camera!.length - 1].node;
         const nodes = added.doc.nodes.slice();
-        nodes[cameras[start].node] = { ...nodes[cameras[start].node], name: 'Start' };
-        amend({ ...added, doc: { ...added.doc, nodes, elements: { ...added.doc.elements, camera: cameras } } });
+        nodes[node] = { ...nodes[node], name: 'Start' };
+        amend({ ...added, doc: { ...added.doc, nodes } });
     }, [awaitingStart, loaded, viewer, editor, amend]);
 
     // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds and
@@ -633,7 +633,7 @@ const App = () => {
     const draggedSplat =
         scene && draggingRow?.kind === 'element' && draggingRow.type === 'splat' ? indexOf(scene.ids, draggingRow) : -1;
     const draggedSequence = draggedSplat >= 0 ? sequences[draggedSplat] : null;
-    const draggedName = doc?.elements?.splat?.[draggedSplat]?.name ?? `Splat ${draggedSplat}`;
+    const draggedName = doc ? elementLabel(doc, 'splat', draggedSplat) : `Splat ${draggedSplat}`;
     const incoming = useMemo(
         () => (draggedSequence ? { splat: draggedSplat, sequence: draggedSequence, label: draggedName } : null),
         [draggedSplat, draggedSequence, draggedName]
@@ -1011,13 +1011,26 @@ const App = () => {
                                 if (deleted.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
                                 else if (deleted.kind === 'element')
                                     apply(deleteElement(scene, deleted.type, i), { kind: 'scene' });
-                                else if (deleted.kind === 'animation') apply(deleteAnimation(scene, i), { kind: 'scene' });
+                                else if (deleted.kind === 'animation')
+                                    apply(deleteAnimation(scene, i), { kind: 'scene' });
                             }}
                             onDuplicateAnimation={(i) => {
                                 const copy = duplicateAnimation(scene, i);
                                 apply(copy.scene, { kind: 'animation', id: copy.id });
                             }}
-                            onMoveNode={(i, parent, before) => apply(moveNode(scene, i, parent, before))}
+                            onMoveNode={(i, parent, before) => {
+                                const moved = moveNode(scene, i, parent, before);
+                                apply(moved);
+                                // a shape that was its volume's last takes the volume with it
+                                const gone = (scene.ids.elements.volume ?? []).findIndex(
+                                    (id) => typeof moved !== 'string' && !moved.ids.elements.volume?.includes(id)
+                                );
+                                if (gone >= 0) {
+                                    setMessage(
+                                        `${volumeLabel(scene.doc, gone)} had no shapes left, so it went, with its effects and events`
+                                    );
+                                }
+                            }}
                             onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
                             onDragChange={setDraggingRow}
                             componentDrag={draggedComponent}
