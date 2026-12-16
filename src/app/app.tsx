@@ -21,6 +21,8 @@ import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
+import { isCollision } from '../scene/collision-files';
+import type { CollisionFile } from '../scene/collision-files';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
 import { elementLabel } from '../scene/names';
@@ -31,6 +33,7 @@ import {
     addNode,
     addShape,
     addSound,
+    setCollision,
     addVolume,
     deleteElement,
     deleteNode,
@@ -40,7 +43,7 @@ import {
     shapeOn,
     volumeLabel
 } from '../scene/ops';
-import type { Scene, Selection } from '../scene/ops';
+import type { Placement, Scene, Selection } from '../scene/ops';
 import { createProject, isProject, openProject } from '../scene/project';
 import type { OpenScene } from '../scene/project';
 import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/recent';
@@ -550,15 +553,23 @@ const App = () => {
         if (next && id) apply(next, { kind: 'element', type: 'sound', id });
     };
 
-    // Splat and audio files dropped on the window go to the project, or splats to Convert, which keeps their
+    // The scene's collision pointed at a file in the project, or added at a placement, and selected
+    const pointCollision = (file: CollisionFile | null, place: Placement = { parent: -1 }) => {
+        const current = sceneRef.current;
+        if (!file || !current) return;
+        const added = setCollision(current, file, place);
+        apply(added.scene, { kind: 'element', type: 'collision', id: added.id });
+    };
+
+    // Splat, audio and collision files dropped on the window go to the project, or splats to Convert, which keeps their
     // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
     // says what a drop will do, or why it can't
     const dropRefusal = converting
         ? null
         : !opened
-          ? 'Open a project to add splats and sounds to it'
+          ? 'Open a project to add files to it'
           : playing
-            ? 'Stop playing to add splats and sounds'
+            ? 'Stop playing to add files'
             : project.proxying
               ? 'Wait for the proxy to be made'
               : null;
@@ -566,9 +577,11 @@ const App = () => {
         dropRefusal,
         (files) => {
             if (!converting) {
-                // audio becomes sounds where the view looks; the rest, splats
+                // audio becomes sounds where the view looks; collision files, the collision; the rest, splats
                 const audio = files.filter(({ file }) => isAudio(file.name));
-                const rest = files.filter((f) => !audio.includes(f));
+                const collision = files.filter(({ file }) => isCollision(file.name));
+                const rest = files.filter((f) => !audio.includes(f) && !collision.includes(f));
+                if (collision.length) void project.copyCollision(collision.map((f) => f.file)).then((f) => pointCollision(f));
                 if (audio.length && editor) {
                     const { position, radius } = editor.focusIn(-1);
                     void project
@@ -966,6 +979,7 @@ const App = () => {
                   void project.pickAudioFiles().then((files) => addSounds(files, radius, { node }));
               }
             : undefined,
+        collision: opened ? (place) => void project.pickCollisionFile().then((f) => pointCollision(f, place)) : undefined,
         cameraOn:
             loaded && viewer
                 ? (node) => {
@@ -1298,6 +1312,10 @@ const App = () => {
                                 studio={project.studio}
                                 checks={project.checks}
                                 onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
+                                onCollisionFile={pointCollision}
+                                onChooseCollision={
+                                    opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
+                                }
                                 onSelect={choose}
                                 placing={placing}
                                 placingAnnotation={placingAnnotation}

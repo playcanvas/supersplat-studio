@@ -6,6 +6,8 @@ import { plyCount, runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import { pickAudio } from '../scene/audio-files';
+import { collisionFiles, copyVoxelsIn, pickCollision, voxelBin } from '../scene/collision-files';
+import type { CollisionFile } from '../scene/collision-files';
 import { entryBytes, removeEntry, writeText } from '../scene/folder';
 import { addSplat, makeIds } from '../scene/ops';
 import type { Placement, Scene } from '../scene/ops';
@@ -41,12 +43,16 @@ const serialize = (doc: ExperienceSettingsV3) => `${JSON.stringify(doc, null, 4)
 const AUTOSAVE_MS = 500;
 
 // The files and folders directly in the build folder that a document uses: the first part of each
-// asset's url
+// asset's url, and of a voxel asset's .bin beside it
 const usedEntries = (doc: ExperienceSettingsV3 | null) =>
     new Set(
-        Object.values(doc?.assets ?? {}).flatMap((list) =>
+        Object.entries(doc?.assets ?? {}).flatMap(([table, list]) =>
             (Array.isArray(list) ? list : []).flatMap((asset: { url?: unknown }) =>
-                typeof asset?.url === 'string' ? [asset.url.split('/')[0]] : []
+                typeof asset?.url === 'string'
+                    ? (table === 'voxel' ? [asset.url, voxelBin(asset.url)] : [asset.url]).map(
+                          (url) => url.split('/')[0]
+                      )
+                    : []
             )
         )
     );
@@ -351,6 +357,40 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
+    // A collision's files copied into build/: a mesh, or a voxel pair under one free name. Null
+    // when they make no collision or Studio couldn't (it says why)
+    const copyCollision = async (files: (FileSystemFileHandle | File)[]): Promise<CollisionFile | null> => {
+        const source = opened?.source;
+        if (!source) return null;
+        try {
+            const found = collisionFiles(await Promise.all(files.map((f) => (f instanceof File ? f : f.getFile()))));
+            if (typeof found === 'string') {
+                say(found);
+                return null;
+            }
+            const names =
+                found.kind === 'mesh'
+                    ? [await copyIn(source.handle, found.file)]
+                    : await copyVoxelsIn(source.handle, found.json, found.bin);
+            setSession((s) => s && { ...s, created: [...s.created, ...names] });
+            return { kind: found.kind, url: names[0] };
+        } catch (err) {
+            fail(err);
+            return null;
+        }
+    };
+
+    // A collision's files picked, copied in as copyCollision does
+    const pickCollisionFile = async () => {
+        try {
+            const files = await pickCollision();
+            return files.length ? await copyCollision(files) : null;
+        } catch (err) {
+            fail(err);
+            return null;
+        }
+    };
+
     // Splat files picked, added as addFiles does
     const pickAndAdd = async (place?: Placement) => {
         try {
@@ -650,6 +690,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         pickAndAdd,
         copyAudio,
         pickAudioFiles,
+        copyCollision,
+        pickCollisionFile,
         finish,
         discardList,
         discard,

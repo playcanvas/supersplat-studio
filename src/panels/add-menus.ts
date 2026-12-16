@@ -32,11 +32,31 @@ type Adders = {
     sound?: (parent: number) => void;
     /** Sounds from files, on a node. */
     soundOn?: (node: number) => void;
+    /** A collision from a file, on a new node under a parent or on a node. */
+    collision?: (place: Placement) => void;
 };
 
 // what the Sound rows say: what they add, or why they can't
 const soundTitle = (can: boolean) =>
-    can ? 'Audio files copied into the project, each a sound heard around its node' : 'A project opened from a folder can add sounds';
+    can
+        ? 'Audio files copied into the project, each a sound heard around its node'
+        : 'A project opened from a folder can add sounds';
+
+// the Collision row: what it adds, or why it can't
+const collisionRow = (doc: ExperienceSettingsV3, adders: Adders, place: Placement): MenuItem => {
+    const has = !!doc.elements?.collision?.length;
+    return {
+        text: 'Collision from file…',
+        icon: 'collision',
+        title: has
+            ? 'A scene has one collision: choose its file in its inspector'
+            : adders.collision
+              ? 'Walk mode keeps to it: a .glb, or a .voxel.json with its .voxel.bin, copied into the project'
+              : 'A project opened from a folder can add collision',
+        disabled: has || !adders.collision,
+        onSelect: () => adders.collision?.(place)
+    };
+};
 
 // what the Annotation rows say: what a click does, or why it can't
 const annotationTitle = (adders: Adders) =>
@@ -50,7 +70,7 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
 
 /**
  * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
- * annotation (among the annotations of the splat clicked), splats and sounds from files. Each goes
+ * annotation (among the annotations of the splat clicked), splats, sounds and a collision from files. Each goes
  * under `parent`, but the annotation.
  *
  * @param doc - The document.
@@ -121,13 +141,14 @@ const newItems = (
             title: soundTitle(!!adders.sound),
             disabled: !adders.sound,
             onSelect: () => adders.sound?.(parent)
-        }
+        },
+        collisionRow(doc, adders, { parent })
     ];
 };
 
 /**
  * The menu of components to add to a node: a camera at the node's transform (unless it has one), a
- * volume (unless it has one, or places a volume's shape), splats and sounds from files.
+ * volume (unless it has one, or places a volume's shape), splats, sounds and a collision from files.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -164,7 +185,8 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             title: soundTitle(!!adders.soundOn),
             disabled: !adders.soundOn,
             onSelect: () => adders.soundOn?.(node)
-        }
+        },
+        collisionRow(doc, adders, { node })
     ];
 };
 

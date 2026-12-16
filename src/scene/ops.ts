@@ -6,10 +6,18 @@
 // shares what it didn't change, as applySettings expects.
 
 import { DEFAULT_CAMERA_FOV, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
-import type { Animation, CameraPose, Effect, ExperienceSettingsV3, GsplatAsset } from '@playcanvas/supersplat-viewer/settings';
+import type {
+    Animation,
+    CameraPose,
+    Collision,
+    Effect,
+    ExperienceSettingsV3,
+    GsplatAsset
+} from '@playcanvas/supersplat-viewer/settings';
 import { Mat4 } from 'playcanvas';
 
 import { cameraPose, poseSpace, withCameraPose } from './camera-pose';
+import type { CollisionFile } from './collision-files';
 import { EFFECT_TYPES } from './effect';
 import type { EffectType } from './effect';
 import { elementLabel } from './names';
@@ -155,8 +163,7 @@ const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume', 
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
         const table = ALIASES[key] ?? key;
-        const map =
-            table === 'node' ? maps.nodes : table === 'animation' ? maps.animations : maps.elements?.[table];
+        const map = table === 'node' ? maps.nodes : table === 'animation' ? maps.animations : maps.elements?.[table];
         return map ? map[value] : value;
     }
     if (Array.isArray(value)) {
@@ -433,7 +440,8 @@ const moveElement = ({ doc, ids }: Scene, type: string, index: number, node: num
     if (type === 'camera' && doc.elements?.camera?.some((c) => c.node === node)) return { doc, ids };
     let moved: Record<string, unknown> = { ...element, node };
     // an annotation's view stays where it is in the world
-    const view = type === 'annotation' ? (element as { view?: { position: number[]; target: number[] } }).view : undefined;
+    const view =
+        type === 'annotation' ? (element as { view?: { position: number[]; target: number[] } }).view : undefined;
     if (view) moved = { ...moved, view: { ...view, position: carry(view.position), target: carry(view.target) } };
     list[index] = moved;
     const next: ExperienceSettingsV3 = {
@@ -583,6 +591,52 @@ const addSound = (
 };
 
 /**
+ * Points the scene's collision at a file, adding the file to its table unless it's there. A scene
+ * has one collision: one it has keeps its node and name; otherwise a new one goes on a node, or
+ * on a new node named Collision at its parent's origin, as a collision file is in the scene's space.
+ *
+ * @param scene - The document and its ids.
+ * @param file - The file: a voxel pair's .voxel.json, or a mesh.
+ * @param place - Where a new collision goes.
+ * @returns The scene and the collision's id.
+ */
+const setCollision = ({ doc, ids }: Scene, file: CollisionFile, place: Placement) => {
+    const table = doc.assets[file.kind] ?? [];
+    const found = table.findIndex((a) => a.url === file.url);
+    const assets = found >= 0 ? doc.assets : { ...doc.assets, [file.kind]: [...table, { url: file.url }] };
+    const asset = found >= 0 ? found : table.length;
+    const on = (node: number): Collision => (file.kind === 'voxel' ? { node, voxel: asset } : { node, mesh: asset });
+    const current = doc.elements?.collision?.[0];
+    if (current) {
+        const { name, node } = current;
+        const collision = name === undefined ? on(node) : { name, ...on(node) };
+        return {
+            scene: { doc: { ...doc, assets, elements: { ...doc.elements, collision: [collision] } }, ids },
+            id: ids.elements.collision![0]
+        };
+    }
+    const onNode = 'node' in place;
+    const node = onNode ? place.node : doc.nodes.length;
+    const id = newId();
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                assets,
+                nodes: onNode ? doc.nodes : withChild([...doc.nodes, { name: 'Collision' }], place.parent, node),
+                elements: { ...doc.elements, collision: [on(node)] }
+            },
+            ids: {
+                ...ids,
+                nodes: onNode ? ids.nodes : [...ids.nodes, newId()],
+                elements: { ...ids.elements, collision: [id] }
+            }
+        },
+        id
+    };
+};
+
+/**
  * Adds a camera on a new node of its own under a parent, named for it, the node at a pose.
  *
  * @param scene - The document and its ids.
@@ -643,15 +697,23 @@ const sortAnnotations = ({ doc, ids }: Scene): Scene => {
     };
     doc.nodes.forEach((_, i) => parentOf[i] === -1 && visit(i));
     const rank = new Map(order.map((node, k) => [node, k]));
-    const sorted = list.map((_, i) => i).sort((a, b) => (rank.get(list[a].node) ?? 0) - (rank.get(list[b].node) ?? 0) || a - b);
+    const sorted = list
+        .map((_, i) => i)
+        .sort((a, b) => (rank.get(list[a].node) ?? 0) - (rank.get(list[b].node) ?? 0) || a - b);
     if (sorted.every((from, to) => from === to)) return { doc, ids };
     const map: number[] = [];
     sorted.forEach((from, to) => (map[from] = to));
-    const next = rewrite({ ...doc, elements: { ...doc.elements, annotation: sorted.map((i) => list[i]) } }, {
-        elements: { annotation: map }
-    });
+    const next = rewrite(
+        { ...doc, elements: { ...doc.elements, annotation: sorted.map((i) => list[i]) } },
+        {
+            elements: { annotation: map }
+        }
+    );
     const annotationIds = ids.elements.annotation ?? [];
-    return { doc: next, ids: { ...ids, elements: { ...ids.elements, annotation: sorted.map((i) => annotationIds[i]) } } };
+    return {
+        doc: next,
+        ids: { ...ids, elements: { ...ids.elements, annotation: sorted.map((i) => annotationIds[i]) } }
+    };
 };
 
 /**
@@ -667,7 +729,12 @@ const sortAnnotations = ({ doc, ids }: Scene): Scene => {
  * @param view - Where it's seen from: the eye and the point looked at, in world space.
  * @returns The scene and the new annotation's id.
  */
-const addAnnotation = (scene: Scene, parent: number, position: readonly number[], view: { position: Point; target: Point }) => {
+const addAnnotation = (
+    scene: Scene,
+    parent: number,
+    position: readonly number[],
+    view: { position: Point; target: Point }
+) => {
     let { doc, ids } = scene;
     const parentOf = parents(doc);
     const annotations = doc.elements?.annotation ?? [];
@@ -709,9 +776,19 @@ const addAnnotation = (scene: Scene, parent: number, position: readonly number[]
     const nodeId = newId();
     const nodes = withChild([...doc.nodes, { transform: { position: local } }], group, node);
     const id = newId();
-    const annotation = { node, title: '', text: '', camera, view: { position: inNode(view.position), target: inNode(view.target) } };
+    const annotation = {
+        node,
+        title: '',
+        text: '',
+        camera,
+        view: { position: inNode(view.position), target: inNode(view.target) }
+    };
     const added: Scene = {
-        doc: { ...doc, nodes, elements: { ...doc.elements, annotation: [...(doc.elements?.annotation ?? []), annotation] } },
+        doc: {
+            ...doc,
+            nodes,
+            elements: { ...doc.elements, annotation: [...(doc.elements?.annotation ?? []), annotation] }
+        },
         ids: {
             ...ids,
             nodes: [...ids.nodes, nodeId],
@@ -748,7 +825,10 @@ const ownCamera = (scene: Scene, index: number) => {
     const annotations = doc.elements!.annotation!.slice();
     annotations[index] = { ...rest, camera };
     return {
-        scene: { ...added.scene, doc: { ...doc, nodes, elements: { ...doc.elements, camera: cameras, annotation: annotations } } },
+        scene: {
+            ...added.scene,
+            doc: { ...doc, nodes, elements: { ...doc.elements, camera: cameras, annotation: annotations } }
+        },
         id: added.id
     };
 };
@@ -941,6 +1021,7 @@ export {
     addSound,
     addSplat,
     addVolume,
+    setCollision,
     deleteElement,
     deleteNode,
     indexOf,

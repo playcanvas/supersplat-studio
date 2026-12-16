@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
 import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
+import type { CollisionFile } from '../scene/collision-files';
 import type { Path } from '../scene/edit';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
@@ -16,6 +17,7 @@ import { AnimationInspector } from './animation-inspector';
 import { AnnotationInspector } from './annotation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
+import { CollisionInspector } from './collision-inspector';
 import { ComponentGrip } from './component-grip';
 import { ComponentRemove } from './component-remove';
 import { EffectInspector } from './effect-inspector';
@@ -66,6 +68,10 @@ type InspectorProps = {
     /** What each source was found to be when last checked, by record id. */
     checks: Record<string, 'ok' | 'missing' | 'unchecked'>;
     onCompression: (record: string, compression: Compression) => void;
+    /** The collision pointed at a file the project has. */
+    onCollisionFile: (file: CollisionFile) => void;
+    /** Asks for a new collision file; null outside a project opened from a folder. */
+    onChooseCollision: (() => void) | null;
     /** Selects something the inspector names. */
     onSelect: (selection: Selection) => void;
     /** What Place is armed on, or null. */
@@ -110,6 +116,8 @@ const InspectorBody = ({
     studio,
     checks,
     onCompression,
+    onCollisionFile,
+    onChooseCollision,
     onSelect,
     placing,
     placingAnnotation,
@@ -149,6 +157,18 @@ const InspectorBody = ({
                         const node = doc.elements?.sound?.[i]?.node;
                         return editor && loaded && node !== undefined ? editor.focusIn(node).radius : 1;
                     }}
+                    actions={actions}
+                />
+            );
+        }
+        if (type === 'collision') {
+            return (
+                <CollisionInspector
+                    doc={doc}
+                    index={i}
+                    edit={edit}
+                    onFile={onCollisionFile}
+                    onChoose={onChooseCollision}
                     actions={actions}
                 />
             );

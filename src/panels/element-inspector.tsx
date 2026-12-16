@@ -152,7 +152,6 @@ const TransitionRows = ({ doc, transition, onChange }: TransitionRowsProps) => {
 const TITLES: Record<string, string> = {
     splat: 'Splat',
     sound: 'Sound',
-    collision: 'Collision',
     volume: 'Volume',
     effect: 'Effect'
 };
