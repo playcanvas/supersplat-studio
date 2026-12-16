@@ -9,7 +9,7 @@ import type { Path } from '../scene/edit';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { selectionOf } from '../scene/select';
-import type { Compression, StudioState } from '../scene/studio-file';
+import type { CollisionSettings, Compression, StudioState } from '../scene/studio-file';
 import { PanelHeader } from '../ui-kit';
 import type { MenuItem } from '../ui-kit';
 
@@ -72,6 +72,12 @@ type InspectorProps = {
     onCollisionFile: (file: CollisionFile) => void;
     /** Asks for a new collision file; null outside a project opened from a folder. */
     onChooseCollision: (() => void) | null;
+    /** Switches the collision to generated; null outside a project opened from a folder. */
+    onGenerateCollision: (() => void) | null;
+    /** The generated collision's settings changed. */
+    onCollisionSettings: (change: Partial<CollisionSettings<string>>) => void;
+    /** Moves the generated collision's seed to where the view is; null before the scene has loaded. */
+    onSeedAtView: (() => void) | null;
     /** Selects something the inspector names. */
     onSelect: (selection: Selection) => void;
     /** What Place is armed on, or null. */
@@ -118,6 +124,9 @@ const InspectorBody = ({
     onCompression,
     onCollisionFile,
     onChooseCollision,
+    onGenerateCollision,
+    onCollisionSettings,
+    onSeedAtView,
     onSelect,
     placing,
     placingAnnotation,
@@ -165,10 +174,15 @@ const InspectorBody = ({
             return (
                 <CollisionInspector
                     doc={doc}
+                    ids={scene.ids}
                     index={i}
                     edit={edit}
+                    record={studio?.builds.collision ?? null}
                     onFile={onCollisionFile}
                     onChoose={onChooseCollision}
+                    onGenerate={onGenerateCollision}
+                    onSettings={onCollisionSettings}
+                    onSeedAtView={onSeedAtView}
                     actions={actions}
                 />
             );

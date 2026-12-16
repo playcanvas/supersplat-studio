@@ -10,9 +10,10 @@ import type { ExperienceSettingsV3, GsplatFormat, SceneBounds } from '@playcanva
 import { listFiles, readText, serveFolder, writeText } from './folder';
 import { recall, remember } from './recent';
 import { emptyStudio, isBuilt, validateStudio } from './studio-file';
-import type { Compression, SplatBuild, StudioFile } from './studio-file';
+import type { Compression, SplatBuild, Studio, StudioFile } from './studio-file';
 
 const STUDIO = 'studio.json';
+/** The folder in a project that the experience is built to. */
 const BUILD = 'build';
 const PROXIES = 'proxies';
 
@@ -143,15 +144,27 @@ const openProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> 
     return { source, document: parseDocument(root, text), studio, original: text, created: [] };
 };
 
+// The document without its collision while that's generated but never yet built: its file isn't there
+const withoutUngenerated = (doc: ExperienceSettingsV3, studio: Pick<Studio<unknown>, 'builds'>) => {
+    const record = studio.builds.collision;
+    const collision = doc.elements?.collision?.[0];
+    const url = collision && 'voxel' in collision ? doc.assets.voxel?.[collision.voxel]?.url : undefined;
+    if (!record || record.built || url !== record.url) return doc;
+    const { collision: _, ...elements } = doc.elements!;
+    return { ...doc, elements };
+};
+
 /**
  * The document as the viewer shows it: each splat not built from its source as it is shows its
- * proxy. The same document when there are none.
+ * proxy, and a generated collision shows once it's built. The same document when that changes
+ * nothing.
  *
  * @param doc - The document.
  * @param studio - Its project.
  * @returns The document to show.
  */
-const withProxies = (doc: ExperienceSettingsV3, studio: Pick<StudioFile, 'builds'>): ExperienceSettingsV3 => {
+const withProxies = (shownDoc: ExperienceSettingsV3, studio: Pick<Studio<unknown>, 'builds'>): ExperienceSettingsV3 => {
+    const doc = withoutUngenerated(shownDoc, studio);
     const gsplat = doc.assets.gsplat;
     if (!gsplat?.length) return doc;
     let changed = false;
@@ -190,7 +203,7 @@ const defaultCompression = (count: number): Compression => ({
  */
 const plannedAsset = async (
     build: FileSystemDirectoryHandle,
-    studio: Pick<StudioFile, 'builds'>,
+    studio: Pick<Studio<unknown>, 'builds'>,
     name: string,
     compression: Compression
 ) => {
@@ -276,6 +289,7 @@ const checkSource = async (studio: { id: string }, record: SplatBuild, ask: bool
 
 export type { OpenScene, ProjectSource, SourceCheck };
 export {
+    BUILD,
     checkSource,
     createProject,
     defaultCompression,

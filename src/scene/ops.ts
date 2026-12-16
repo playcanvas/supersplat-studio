@@ -885,6 +885,44 @@ const addVolume = (
 };
 
 /**
+ * Adds a volume of one box, given by its corners in a parent's space: on a new node named for it
+ * at the box's centre, under the parent.
+ *
+ * @param scene - The document and its ids.
+ * @param parent - The parent node, or -1 for the top level.
+ * @param name - The new node's name.
+ * @param box - The box's corners, in the parent's space.
+ * @param box.min - Its lowest corner.
+ * @param box.max - Its highest.
+ * @returns The scene and the new volume's id.
+ */
+const addBoxVolume = (scene: Scene, parent: number, name: string, { min, max }: { min: number[]; max: number[] }) => {
+    const tidy = (v: number) => Math.round(v * 1000) / 1000;
+    const position = min.map((lo, i) => tidy((lo + max[i]) / 2)) as [number, number, number];
+    const added = addVolume(scene, 'box', 1, { parent, position });
+    const { doc } = added.scene;
+    const volume = doc.elements!.volume!.at(-1)!;
+    const halfExtents = min.map((lo, i) => tidy((max[i] - lo) / 2)) as [number, number, number];
+    return {
+        scene: {
+            ...added.scene,
+            doc: {
+                ...doc,
+                nodes: doc.nodes.map((n, i) => (i === volume.node ? { ...n, name } : n)),
+                elements: {
+                    ...doc.elements,
+                    volume: [
+                        ...doc.elements!.volume!.slice(0, -1),
+                        { ...volume, shapes: [{ ...volume.shapes[0], halfExtents }] }
+                    ]
+                }
+            }
+        },
+        id: added.id
+    };
+};
+
+/**
  * Adds a shape to a volume, on a new child of its node at its centre, as big as its first shape.
  * Refused once it has `MAX_VOLUME_SHAPES`.
  *
@@ -1021,6 +1059,7 @@ export {
     addSound,
     addSplat,
     addVolume,
+    addBoxVolume,
     setCollision,
     deleteElement,
     deleteNode,

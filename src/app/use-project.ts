@@ -1,17 +1,21 @@
 import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, GsplatAsset, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
+import type { Mat4 } from 'playcanvas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { runFit } from '../convert/collision/run-collision';
 import { plyCount, runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import { pickAudio } from '../scene/audio-files';
+import { fitSplats } from '../scene/collision';
 import { collisionFiles, copyVoxelsIn, pickCollision, voxelBin } from '../scene/collision-files';
 import type { CollisionFile } from '../scene/collision-files';
-import { entryBytes, removeEntry, writeText } from '../scene/folder';
+import { entryBytes, listFiles, removeEntry, writeText } from '../scene/folder';
 import { addSplat, makeIds } from '../scene/ops';
 import type { Placement, Scene } from '../scene/ops';
 import {
+    BUILD,
     checkSource,
     defaultCompression,
     openProject,
@@ -25,7 +29,14 @@ import type { OpenScene } from '../scene/project';
 import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
 import type { DocumentStore } from '../scene/store';
 import { fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf } from '../scene/studio-file';
-import type { Compression, SplatBuild, Stat, StudioState } from '../scene/studio-file';
+import type {
+    CollisionBuild,
+    CollisionSettings,
+    Compression,
+    SplatBuild,
+    Stat,
+    StudioState
+} from '../scene/studio-file';
 
 // What Studio writes must load in this viewer, so it passes the strict check
 const validate = (doc: ExperienceSettingsV3) => {
@@ -205,6 +216,37 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     // the document as the viewer shows it: a splat not built from its source as it is, its proxy
     const shownInitial = useMemo(() => opened && withProxies(opened.document, opened.studio), [opened]);
     const shown = useMemo(() => doc && studio && withProxies(doc, studio), [doc, studio]);
+
+    // A generated collision's record, set whole, or its settings changed
+    const setCollisionBuild = (record: CollisionBuild<string>) =>
+        updateStudio((s) => ({ ...s, builds: { ...s.builds, collision: record } }));
+    const updateCollision = (change: Partial<CollisionSettings<string>>) =>
+        updateStudio((s) => {
+            const record = s.builds.collision;
+            return record
+                ? {
+                      ...s,
+                      builds: { ...s.builds, collision: { ...record, settings: { ...record.settings, ...change } } }
+                  }
+                : s;
+        });
+
+    // A url in build/ for a generated collision's voxel pair that no file or asset has yet
+    const freeCollisionUrl = async () => {
+        const build = opened?.source.handle;
+        const taken = new Set([
+            ...(build ? await listFiles(build) : []),
+            ...(doc?.assets.voxel ?? []).map((a) => a.url)
+        ]);
+        let stem = 'collision';
+        for (let n = 2; taken.has(`${stem}.voxel.json`) || taken.has(`${stem}.voxel.bin`); n++) stem = `collision-${n}`;
+        return `${stem}.voxel.json`;
+    };
+
+    // The box around the splats' gaussians, as the viewer shows them, that survive the cluster
+    // filter from the seed: a generated collision's starting include volume, in its node's space
+    const fitCollision = (splats: number[], space: Mat4, seed: number[]) =>
+        root && shown ? runFit(root, fitSplats(shown, BUILD, splats, space), seed) : Promise.resolve(null);
     // the sources the document uses, and those whose splats need building
     const usedSources = useMemo(
         () =>
@@ -231,7 +273,11 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const project = studioRef.current;
         setOpened((o) =>
             o && !o.document.elements?.splat?.length
-                ? { ...o, document: withSplats, studio: project ? { ...o.studio, builds: project.builds } : o.studio }
+                ? {
+                      ...o,
+                      document: withSplats,
+                      studio: project ? { ...o.studio, builds: fileOf(project, next.ids).builds } : o.studio
+                  }
                 : o
         );
     };
@@ -685,6 +731,10 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         load,
         unload,
         updateSplat,
+        setCollisionBuild,
+        updateCollision,
+        freeCollisionUrl,
+        fitCollision,
         updateView,
         addFiles,
         pickAndAdd,

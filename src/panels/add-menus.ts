@@ -32,8 +32,10 @@ type Adders = {
     sound?: (parent: number) => void;
     /** Sounds from files, on a node. */
     soundOn?: (node: number) => void;
-    /** A collision from a file, on a new node under a parent or on a node. */
+    /** A collision generated from the splats, on a new node under a parent or on a node. */
     collision?: (place: Placement) => void;
+    /** A collision from a file, on a new node under a parent or on a node. */
+    collisionFile?: (place: Placement) => void;
 };
 
 // what the Sound rows say: what they add, or why they can't
@@ -42,20 +44,35 @@ const soundTitle = (can: boolean) =>
         ? 'Audio files copied into the project, each a sound heard around its node'
         : 'A project opened from a folder can add sounds';
 
-// the Collision row: what it adds, or why it can't
-const collisionRow = (doc: ExperienceSettingsV3, adders: Adders, place: Placement): MenuItem => {
+// the Collision rows, generated (among what Studio makes) and from a file (among the files): what
+// each adds, or why it can't
+const collisionRows = (doc: ExperienceSettingsV3, adders: Adders, place: Placement): MenuItem[] => {
     const has = !!doc.elements?.collision?.length;
-    return {
-        text: 'Collision from file…',
+    const row = (text: string, add: Adders['collision'], what: string, cant: string): MenuItem => ({
+        text,
         icon: 'collision',
         title: has
-            ? 'A scene has one collision: choose its file in its inspector'
-            : adders.collision
-              ? 'Walk mode keeps to it: a .glb, or a .voxel.json with its .voxel.bin, copied into the project'
-              : 'A project opened from a folder can add collision',
-        disabled: has || !adders.collision,
-        onSelect: () => adders.collision?.(place)
-    };
+            ? 'A scene has one collision: switch it between generated and a file in its inspector'
+            : add
+              ? what
+              : cant,
+        disabled: has || !add,
+        onSelect: () => add?.(place)
+    });
+    return [
+        row(
+            'Collision',
+            adders.collision,
+            'Walk mode keeps to it: voxels Build generates from the splats, inside a volume fitted to them',
+            'A project opened from a folder can generate collision, once the scene has loaded'
+        ),
+        row(
+            'Collision from file…',
+            adders.collisionFile,
+            'Walk mode keeps to it: a .glb, or a .voxel.json with its .voxel.bin, copied into the project',
+            'A project opened from a folder can add collision'
+        )
+    ];
 };
 
 // what the Annotation rows say: what a click does, or why it can't
@@ -70,8 +87,8 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
 
 /**
  * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
- * annotation (among the annotations of the splat clicked), splats, sounds and a collision from files. Each goes
- * under `parent`, but the annotation.
+ * annotation (among the annotations of the splat clicked) and a generated collision; then splats,
+ * sounds and a collision from files. Each goes under `parent`, but the annotation.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -86,6 +103,7 @@ const newItems = (
     volume: number | null
 ): (MenuItem | null)[] => {
     const { camera, volume: addVolume, shape, splat } = adders;
+    const [generated, fromFile] = collisionRows(doc, adders, { parent });
     const full = volume !== null && (doc.elements?.volume?.[volume]?.shapes.length ?? 0) >= MAX_VOLUME_SHAPES;
     return [
         {
@@ -125,6 +143,7 @@ const newItems = (
             disabled: !adders.annotation,
             onSelect: () => adders.annotation?.()
         },
+        generated,
         null,
         {
             text: 'Splat from file…',
@@ -142,13 +161,14 @@ const newItems = (
             disabled: !adders.sound,
             onSelect: () => adders.sound?.(parent)
         },
-        collisionRow(doc, adders, { parent })
+        fromFile
     ];
 };
 
 /**
  * The menu of components to add to a node: a camera at the node's transform (unless it has one), a
- * volume (unless it has one, or places a volume's shape), splats, sounds and a collision from files.
+ * volume (unless it has one, or places a volume's shape), a generated collision, then splats, sounds
+ * and a collision from files.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -159,6 +179,7 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
     const { cameraOn, volumeOn, splat } = adders;
     const hasCamera = !!doc.elements?.camera?.some((c) => c.node === node);
     const hasVolume = !!doc.elements?.volume?.some((v) => v.node === node) || !!shapeOn(doc, node);
+    const [generated, fromFile] = collisionRows(doc, adders, { node });
     return [
         {
             text: 'Camera',
@@ -172,7 +193,7 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             disabled: !volumeOn || hasVolume,
             items: shapeRows((kind) => volumeOn?.(node, kind))
         },
-
+        generated,
         {
             text: 'Splat from file…',
             icon: 'import',
@@ -186,7 +207,7 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             disabled: !adders.soundOn,
             onSelect: () => adders.soundOn?.(node)
         },
-        collisionRow(doc, adders, { node })
+        fromFile
     ];
 };
 

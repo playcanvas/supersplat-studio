@@ -1,6 +1,7 @@
 import { getEditorScene, getSplatSequence, getViewPose } from '@playcanvas/supersplat-viewer/authoring';
 import { ANNOTATION_LIMITS } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
+import { Mat4 } from 'playcanvas';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ACCEPTED, queue } from '../convert/queue';
@@ -21,6 +22,7 @@ import { TimelinePanel } from '../panels/timeline-panel';
 import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
+import { startingSettings } from '../scene/collision';
 import { isCollision } from '../scene/collision-files';
 import type { CollisionFile } from '../scene/collision-files';
 import { setIn } from '../scene/edit';
@@ -34,7 +36,9 @@ import {
     addShape,
     addSound,
     setCollision,
+    addBoxVolume,
     addVolume,
+    parents,
     deleteElement,
     deleteNode,
     indexOf,
@@ -49,6 +53,7 @@ import type { OpenScene } from '../scene/project';
 import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/recent';
 import type { RecentFolder } from '../scene/recent';
 import { useDocumentStore } from '../scene/store';
+import { worldMatrix } from '../scene/transform';
 import { withSize } from '../scene/volume';
 import { Button, ClipboardBatch, Icon, Menu, MenuBar, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
 import { ViewerView } from '../viewer-view';
@@ -561,6 +566,62 @@ const App = () => {
         apply(added.scene, { kind: 'element', type: 'collision', id: added.id });
     };
 
+    // The scene's collision generated from the splats, added at a placement or switched to from a
+    // file, and selected. Its settings start from the splats that don't move and the start camera;
+    // its include volume, under its node, is fitted to them first (a while, so it says so), then the
+    // collision and the volume are one step
+    const generateCollision = async (place: Placement = { parent: -1 }) => {
+        const now = sceneRef.current;
+        if (!now) return;
+        const { doc, ids } = now;
+        const parent = parents(doc);
+        const current = doc.elements?.collision?.[0];
+        const node = current ? current.node : 'node' in place ? place.node : place.parent;
+        const space = node >= 0 ? worldMatrix(doc, node, parent) : new Mat4();
+        const { settings, fitSeed } = startingSettings(doc, space);
+        const splatIds = settings.splats.map((i) => ids.elements.splat[i]);
+        setMessage('Fitting the collision’s volume to the splats…');
+        const [url, box] = await Promise.all([
+            project.freeCollisionUrl(),
+            project.fitCollision(settings.splats, space, fitSeed).catch((err: Error) => {
+                setMessage(err.message);
+                return null;
+            })
+        ]);
+        if (box) setMessage(null);
+        const later = sceneRef.current;
+        if (!later) return;
+        const pointed = setCollision(later, { kind: 'voxel', url }, place);
+        let next: Scene = pointed.scene;
+        let include: string | undefined;
+        if (box) {
+            const added = addBoxVolume(next, next.doc.elements!.collision![0].node, 'Include', box);
+            next = added.scene;
+            include = added.id;
+        }
+        project.setCollisionBuild({
+            url,
+            settings: { scene: settings.scene, seed: settings.seed, splats: splatIds, ...(include ? { include } : {}) },
+            built: null
+        });
+        apply(next, { kind: 'element', type: 'collision', id: pointed.id });
+    };
+
+    // A file collision switched back to generated: to its record's settings, kept from before, or new ones
+    const toGenerated = () => {
+        const record = project.studio?.builds.collision;
+        if (record) pointCollision({ kind: 'voxel', url: record.url });
+        else void generateCollision();
+    };
+
+    // The generated collision's seed moved to where the view is, in its node's space
+    const seedAtView = () => {
+        const node = sceneRef.current?.doc.elements?.collision?.[0]?.node;
+        if (!viewer || node === undefined) return;
+        const { position } = getViewPose(viewer, node);
+        project.updateCollision({ seed: position.map((v) => Math.round(v * 1000) / 1000) as [number, number, number] });
+    };
+
     // Splat, audio and collision files dropped on the window go to the project, or splats to Convert, which keeps their
     // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
     // says what a drop will do, or why it can't
@@ -979,7 +1040,10 @@ const App = () => {
                   void project.pickAudioFiles().then((files) => addSounds(files, radius, { node }));
               }
             : undefined,
-        collision: opened ? (place) => void project.pickCollisionFile().then((f) => pointCollision(f, place)) : undefined,
+        collision: opened && loaded ? (place) => void generateCollision(place) : undefined,
+        collisionFile: opened
+            ? (place) => void project.pickCollisionFile().then((f) => pointCollision(f, place))
+            : undefined,
         cameraOn:
             loaded && viewer
                 ? (node) => {
@@ -1313,6 +1377,9 @@ const App = () => {
                                 checks={project.checks}
                                 onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
                                 onCollisionFile={pointCollision}
+                                onGenerateCollision={opened && loaded ? toGenerated : null}
+                                onCollisionSettings={project.updateCollision}
+                                onSeedAtView={loaded && viewer ? seedAtView : null}
                                 onChooseCollision={
                                     opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
                                 }

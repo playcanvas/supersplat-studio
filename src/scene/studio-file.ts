@@ -36,6 +36,33 @@ type SplatBuild = {
     built: Built<Compression, Stat> | null;
 };
 
+/** How generation fills and carves the voxels, as the monorepo's job: an enclosed space, open ground, or one thing. */
+type SceneType = 'indoor' | 'outdoor' | 'object';
+
+/** How a collision is generated from the scene, its references to elements as `Ref`. */
+type CollisionSettings<Ref> = {
+    /** The splats it's built from. */
+    splats: Ref[];
+    /** A volume: only the gaussians inside it are voxelised. */
+    include?: Ref;
+    /** A volume: the gaussians inside it aren't. */
+    exclude?: Ref;
+    scene: SceneType;
+    /** A walkable point, in the collision node's space, that the cluster filter, fill and carve start from. */
+    seed: [number, number, number];
+};
+
+/**
+ * A collision generated from the splats: its voxel asset's url in build/settings.json (a voxel
+ * pair, built or not yet), how it's generated, and what it was last generated from (its inputs a
+ * fingerprint of the splats and volumes as they were).
+ */
+type CollisionBuild<Ref> = {
+    url: string;
+    settings: CollisionSettings<Ref>;
+    built: Built<CollisionSettings<Ref>, string> | null;
+};
+
 /** studio.json, with its references to nodes and elements as `Ref`. */
 type Studio<Ref> = {
     version: 1;
@@ -45,6 +72,8 @@ type Studio<Ref> = {
     proxyBudget: number;
     builds: {
         splats: SplatBuild[];
+        /** The collision's, while it's generated (or was: switched to a file, it waits to come back). */
+        collision?: CollisionBuild<Ref>;
     };
     view: {
         /** The nodes hidden in the edit view, with what's under them. */
@@ -58,8 +87,8 @@ type StudioFile = Studio<number>;
 /** studio.json in memory: references by id. */
 type StudioState = Studio<string>;
 
-/** The tables a reference can point into: nodes for now; element types join as references to them do. */
-type RefTable = 'nodes';
+/** The tables a reference can point into: nodes, and the element types referred to. */
+type RefTable = 'nodes' | 'splat' | 'volume';
 
 const sameStat = (a: Stat, b: Stat) => a.size === b.size && a.lastModified === b.lastModified;
 
@@ -139,12 +168,36 @@ const mapRefs = <A, B>(studio: Studio<A>, map: (ref: A, table: RefTable) => B | 
         });
         return mapped.length ? mapped : undefined;
     };
+    const settings = ({ splats, include, exclude, ...rest }: CollisionSettings<A>): CollisionSettings<B> => {
+        const one = (ref: A | undefined) => (ref === undefined ? undefined : map(ref, 'volume'));
+        const [inside, outside] = [one(include), one(exclude)];
+        return {
+            ...rest,
+            splats: list(splats, 'splat') ?? [],
+            ...(inside === undefined ? {} : { include: inside }),
+            ...(outside === undefined ? {} : { exclude: outside })
+        };
+    };
+    const { collision, ...builds } = studio.builds;
     const { hidden, ...view } = studio.view;
     const nodes = list(hidden, 'nodes');
-    return { ...studio, view: nodes ? { ...view, hidden: nodes } : view };
+    return {
+        ...studio,
+        builds: collision
+            ? {
+                  ...builds,
+                  collision: {
+                      ...collision,
+                      settings: settings(collision.settings),
+                      built: collision.built && { ...collision.built, settings: settings(collision.built.settings) }
+                  }
+              }
+            : builds,
+        view: nodes ? { ...view, hidden: nodes } : view
+    };
 };
 
-const tableOf = (ids: IdTable, table: RefTable) => ids[table];
+const tableOf = (ids: IdTable, table: RefTable) => (table === 'nodes' ? ids.nodes : (ids.elements[table] ?? []));
 
 /**
  * studio.json as read, its references as the document's ids.
@@ -205,6 +258,29 @@ const compression = (x: unknown, path: string) => {
         fail(`${path}.format`, `one of ${COMPRESSIONS.join(', ')}`);
 };
 
+const SCENE_TYPES = ['indoor', 'outdoor', 'object'];
+
+const collisionSettings = (x: unknown, path: string) => {
+    const o = object(x, path);
+    list(o.splats, `${path}.splats`).forEach((n, i) => count(n, `${path}.splats[${i}]`));
+    if (o.include !== undefined) count(o.include, `${path}.include`);
+    if (o.exclude !== undefined) count(o.exclude, `${path}.exclude`);
+    if (!SCENE_TYPES.includes(o.scene as string)) fail(`${path}.scene`, `one of ${SCENE_TYPES.join(', ')}`);
+    const seed = list(o.seed, `${path}.seed`);
+    if (seed.length !== 3 || seed.some((v) => typeof v !== 'number')) fail(`${path}.seed`, 'three numbers');
+};
+
+const collisionBuild = (x: unknown, path: string) => {
+    const o = object(x, path);
+    string(o.url, `${path}.url`);
+    collisionSettings(o.settings, `${path}.settings`);
+    if (o.built !== null) {
+        const built = object(o.built, `${path}.built`);
+        collisionSettings(built.settings, `${path}.built.settings`);
+        string(built.inputs, `${path}.built.inputs`);
+    }
+};
+
 const splatBuild = (x: unknown, path: string) => {
     const o = object(x, path);
     string(o.id, `${path}.id`);
@@ -238,11 +314,23 @@ const validateStudio = (json: unknown): StudioFile => {
     list(builds.splats, 'studio.json builds.splats').forEach((b, i) =>
         splatBuild(b, `studio.json builds.splats[${i}]`)
     );
+    if (builds.collision !== undefined) collisionBuild(builds.collision, 'studio.json builds.collision');
     const view = object(o.view, 'studio.json view');
     if (view.hidden !== undefined)
         list(view.hidden, 'studio.json view.hidden').forEach((n, i) => count(n, `studio.json view.hidden[${i}]`));
     return json as StudioFile;
 };
 
-export type { Built, Compression, SplatBuild, Stat, StudioFile, StudioState };
+export type {
+    Built,
+    CollisionBuild,
+    CollisionSettings,
+    Compression,
+    SceneType,
+    SplatBuild,
+    Stat,
+    Studio,
+    StudioFile,
+    StudioState
+};
 export { emptyStudio, fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf, upToDate, validateStudio };
