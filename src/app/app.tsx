@@ -161,17 +161,9 @@ const App = () => {
     });
     const { opened, handover, error } = project;
 
-    // The nodes hidden in the view, by id, kept in studio.json by index: read once a project opens,
-    // written as they change or their nodes renumber
-    const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-    const hiddenFor = useRef<OpenScene | null>(null);
-    const { studio, updateMetadata } = project;
-    useEffect(() => {
-        if (!opened || !scene || hiddenFor.current === opened) return;
-        hiddenFor.current = opened;
-        const saved = studio?.metadata?.hidden ?? [];
-        setHidden(new Set(saved.flatMap((i) => (scene.ids.nodes[i] ? [scene.ids.nodes[i]] : []))));
-    }, [opened, scene, studio]);
+    // The nodes hidden in the view, by id, in studio.json's view
+    const { studio, updateView } = project;
+    const hidden = useMemo<ReadonlySet<string>>(() => new Set(studio?.view.hidden ?? []), [studio]);
     const hiddenNodes = useMemo(
         () =>
             scene
@@ -182,20 +174,14 @@ const App = () => {
                 : [],
         [hidden, scene]
     );
-    useEffect(() => {
-        if (!studio || !opened || hiddenFor.current !== opened) return;
-        if ((studio.metadata?.hidden ?? []).join() !== hiddenNodes.join()) {
-            updateMetadata({ hidden: hiddenNodes.length ? hiddenNodes : undefined });
-        }
-    });
-    const onHide = useCallback((id: string, hide: boolean) => {
-        setHidden((was) => {
-            const next = new Set(was);
-            if (hide) next.add(id);
-            else next.delete(id);
-            return next;
-        });
-    }, []);
+    const onHide = useCallback(
+        (id: string, hide: boolean) =>
+            updateView(({ hidden: was = [], ...view }) => {
+                const next = hide ? [...new Set([...was, id])] : was.filter((n) => n !== id);
+                return next.length ? { ...view, hidden: next } : view;
+            }),
+        [updateView]
+    );
 
     useEffect(() => {
         listRecent().then(setRecent, () => setRecent([]));
@@ -1311,7 +1297,7 @@ const App = () => {
                                 loaded={loaded}
                                 studio={project.studio}
                                 checks={project.checks}
-                                onCompression={(id, compression) => project.updateRecord(id, { compression })}
+                                onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
                                 onSelect={choose}
                                 placing={placing}
                                 placingAnnotation={placingAnnotation}

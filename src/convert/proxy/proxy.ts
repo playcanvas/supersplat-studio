@@ -253,4 +253,4 @@ const makeProxy = async (read: ReadAt, size: number, options: ProxyOptions): Pro
 };
 
 export type { ProxyOptions, ProxyResult, ReadAt };
-export { makeProxy };
+export { makeProxy, parseHeader };

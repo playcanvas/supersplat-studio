@@ -2,29 +2,28 @@ import { validateSettings } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, GsplatAsset, SceneBounds } from '@playcanvas/supersplat-viewer/settings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { runProxy } from '../convert/proxy/run-proxy';
+import { plyCount, runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import { pickAudio } from '../scene/audio-files';
 import { entryBytes, removeEntry, writeText } from '../scene/folder';
-import { addSplat } from '../scene/ops';
+import { addSplat, makeIds } from '../scene/ops';
 import type { Placement, Scene } from '../scene/ops';
 import {
     checkSource,
     defaultCompression,
-    isBuilt,
     openProject,
     plannedAsset,
     rememberSource,
-    sameStat,
-    statOf,
     withProxies,
     writeProxy,
     writeStudio
 } from '../scene/project';
-import type { Compression, OpenScene, SourceRecord, Stat, StudioFile, StudioMetadata } from '../scene/project';
+import type { OpenScene } from '../scene/project';
 import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
 import type { DocumentStore } from '../scene/store';
+import { fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf } from '../scene/studio-file';
+import type { Compression, SplatBuild, Stat, StudioState } from '../scene/studio-file';
 
 // What Studio writes must load in this viewer, so it passes the strict check
 const validate = (doc: ExperienceSettingsV3) => {
@@ -73,8 +72,8 @@ type Handover = {
     session: Session;
     /** The builds' queue items. */
     ids: string[];
-    /** Each build: its queue item, its source, and what it was built from. */
-    builds: { id: string; record: string; stat: Stat; compression: Compression }[];
+    /** Each build: its queue item, its record, and what it was built from. */
+    builds: { id: string; record: string; stat: Stat; settings: Compression }[];
 };
 
 type SourceState = 'ok' | 'missing' | 'unchecked';
@@ -107,9 +106,11 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     // the document build/settings.json holds: written, or as opened
     const [saved, setSaved] = useState<ExperienceSettingsV3 | null>(null);
     const [session, setSession] = useState<Session | null>(null);
-    // studio.json, as Studio last wrote it; the ref for work across awaits
-    const [studio, setStudio] = useState<StudioFile | null>(null);
-    const studioRef = useRef<StudioFile | null>(null);
+    // studio.json, its references as the document's ids; the ref for work across awaits
+    const [studio, setStudio] = useState<StudioState | null>(null);
+    const studioRef = useRef<StudioState | null>(null);
+    // studio.json as last written, or as read
+    const studioWritten = useRef<string | null>(null);
     // what each source was found to be when last checked, by record id: absent until checked
     const [checks, setChecks] = useState<Record<string, SourceState>>({});
     // making proxies, in words, while it goes
@@ -131,11 +132,14 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     const load = useCallback(
         (next: OpenScene, carried?: Session) => {
             setOpened(next);
-            studioRef.current = next.studio;
-            setStudio(next.studio);
+            const ids = makeIds(next.document);
+            const state = stateOf(next.studio, ids);
+            studioRef.current = state;
+            setStudio(state);
+            studioWritten.current = JSON.stringify(next.studio);
             setChecks({});
             setMigrate(() => next.migrate ?? null);
-            reset(next.document);
+            reset({ doc: next.document, ids });
             // a new experience isn't on disk until it's written
             setSaved(next.unsaved ? null : next.document);
             setSession(
@@ -159,28 +163,46 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         setSession(null);
     }, [reset]);
 
-    // A change to studio.json: shown at once, and written to the project folder in order
-    const studioWrites = useRef<Promise<unknown>>(Promise.resolve());
-    const updateStudio = (change: (s: StudioFile) => StudioFile) => {
-        const root = opened?.source.root;
-        if (!studioRef.current || !root) return;
+    // A change to studio.json, shown at once
+    const updateStudio = useCallback((change: (s: StudioState) => StudioState) => {
+        if (!studioRef.current) return;
         const next = change(studioRef.current);
         studioRef.current = next;
         setStudio(next);
-        studioWrites.current = studioWrites.current.then(() => writeStudio(root, next)).catch(fail);
-    };
-    const updateRecord = (id: string, change: Partial<SourceRecord>) =>
-        updateStudio((s) => ({ ...s, sources: s.sources.map((r) => (r.id === id ? { ...r, ...change } : r)) }));
-    // how the project is edited, which the experience doesn't hold
-    const updateMetadata = (change: Partial<StudioMetadata>) =>
-        updateStudio((s) => ({ ...s, metadata: { ...s.metadata, ...change } }));
+    }, []);
+    const updateSplat = (id: string, change: Partial<SplatBuild>) =>
+        updateStudio((s) => ({
+            ...s,
+            builds: { ...s.builds, splats: s.builds.splats.map((r) => (r.id === id ? { ...r, ...change } : r)) }
+        }));
+    // how the project is shown while editing, which the experience doesn't hold
+    const updateView = useCallback(
+        (change: (view: StudioState['view']) => StudioState['view']) =>
+            updateStudio((s) => ({ ...s, view: change(s.view) })),
+        [updateStudio]
+    );
+
+    // studio.json is written as it changes, and as the nodes and elements it points at renumber:
+    // its references as indices then, one write at a time, in order
+    const studioWrites = useRef<Promise<unknown>>(Promise.resolve());
+    const root = opened?.source.root ?? null;
+    const docIds = scene?.ids ?? null;
+    useEffect(() => {
+        if (!root || !studio || !docIds) return;
+        const file = fileOf(studio, docIds);
+        const text = JSON.stringify(file);
+        if (text === studioWritten.current) return;
+        studioWritten.current = text;
+        studioWrites.current = studioWrites.current.then(() => writeStudio(root, file)).catch(fail);
+    }, [root, studio, docIds, fail]);
 
     // the document as the viewer shows it: a splat not built from its source as it is, its proxy
     const shownInitial = useMemo(() => opened && withProxies(opened.document, opened.studio), [opened]);
     const shown = useMemo(() => doc && studio && withProxies(doc, studio), [doc, studio]);
     // the sources the document uses, and those whose splats need building
     const usedSources = useMemo(
-        () => (studio && doc ? studio.sources.filter((r) => doc.assets.gsplat?.some((a) => a.url === r.url)) : []),
+        () =>
+            studio && doc ? studio.builds.splats.filter((r) => doc.assets.gsplat?.some((a) => a.url === r.url)) : [],
         [studio, doc]
     );
     const unbuilt = usedSources.filter((r) => !isBuilt(r));
@@ -202,7 +224,9 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const withSplats = next.doc;
         const project = studioRef.current;
         setOpened((o) =>
-            o && !o.document.elements?.splat?.length ? { ...o, document: withSplats, studio: project ?? o.studio } : o
+            o && !o.document.elements?.splat?.length
+                ? { ...o, document: withSplats, studio: project ? { ...o.studio, builds: project.builds } : o.studio }
+                : o
         );
     };
 
@@ -231,13 +255,14 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         if (skipped.length) say(`Studio can't add ${skipped.join(', ')}: only .ply, .sog, .spz, .lcc2 and .gsaf files`);
     };
 
-    // A proxy of a source as it is now, written over its old one or as a new one
-    const makeProxyOf = async (file: File, replaces?: string) => {
+    // A proxy of a source as it is now, of its share of the budget, written over its old one or as
+    // a new one
+    const makeProxyOf = async (file: File, target: number, replaces?: string) => {
         const root = opened?.source.root;
-        if (!root || !studioRef.current) throw new Error('No project is open');
+        if (!root) throw new Error('No project is open');
         setProxying(`Making a proxy of ${file.name}`);
         try {
-            const result = await runProxy(file, studioRef.current.proxyTarget, (done) =>
+            const result = await runProxy(file, target, (done) =>
                 setProxying(`Making a proxy of ${file.name}: ${Math.round(done * 100)}%`)
             );
             return { ...result, path: await writeProxy(root, file.name, result.ply, replaces) };
@@ -247,37 +272,39 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     };
 
     // Files coming into the project: a PLY is a source, kept where it is, shown by a proxy made now
-    // and built later; a file in a format the viewer reads as it is is copied into build/. Each
-    // joins on a node of its own (under a parent), or on a node, in one undo step
+    // (of its share of the budget, with the splats already there) and built later; a file in a
+    // format the viewer reads as it is is copied into build/. Each joins on a node of its own (under
+    // a parent), or on a node, in one undo step
     const addFiles = async (files: { file: File; handle: FileSystemFileHandle | null }[], place?: Placement) => {
         const source = opened?.source;
         if (!source || !studioRef.current) return;
         const plys = files.filter(({ file }) => file.name.toLowerCase().endsWith('.ply'));
         const others = files.filter((f) => !plys.includes(f));
-        const refused: string[] = [];
+        // a source is read again to check and build it, which takes its handle
+        const refused = plys.filter((f) => !f.handle).map((f) => f.file.name);
+        const sources = plys.flatMap(({ file, handle }) => (handle ? [{ file, handle }] : []));
         const assets: GsplatAsset[] = [];
         try {
-            for (const { file, handle } of plys) {
-                // a source is read again to check and build it, which takes its handle
-                if (!handle) {
-                    refused.push(file.name);
-                    continue;
-                }
-                const proxy = await makeProxyOf(file);
+            const counts = await Promise.all(sources.map(({ file }) => plyCount(file)));
+            const shares = proxyShares(
+                [...usedSources, ...counts.map((count, i) => ({ id: `new ${i}`, source: { count } }))],
+                studioRef.current.proxyBudget
+            );
+            for (const [i, { file, handle }] of sources.entries()) {
+                const target = shares.get(`new ${i}`)!;
+                const proxy = await makeProxyOf(file, target);
                 const compression = defaultCompression(proxy.sourceCount);
                 const asset = await plannedAsset(source.handle, studioRef.current, file.name, compression);
-                const record: SourceRecord = {
+                const record: SplatBuild = {
                     id: crypto.randomUUID(),
                     url: asset.url,
-                    name: file.name,
-                    ...statOf(file),
-                    count: proxy.sourceCount,
-                    proxy: proxy.path,
-                    compression,
+                    source: { name: file.name, ...statOf(file), count: proxy.sourceCount },
+                    proxy: { path: proxy.path, target },
+                    settings: compression,
                     built: null
                 };
                 await rememberSource(studioRef.current, record, handle);
-                updateStudio((s) => ({ ...s, sources: [...s.sources, record] }));
+                updateStudio((s) => ({ ...s, builds: { ...s.builds, splats: [...s.builds.splats, record] } }));
                 assets.push(asset);
             }
         } catch (err) {
@@ -338,12 +365,14 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
-    // A source found changed has its proxy made again, and its splat needs building; one Studio
+    // A source found changed has its proxy made again, and its splat needs building; so does a
+    // proxy whose share of the budget has drifted (rebalancing), as splats come and go. One Studio
     // can't read is marked. Without asking: a source this visit has no access to stays unchecked
-    const checkSources = async (ask: boolean) => {
+    const checkSources = async (ask: boolean, rebalance = true) => {
         const project = studioRef.current;
         if (!project) return [];
-        const found: { record: SourceRecord; file: File | null; handle: FileSystemFileHandle | null }[] = [];
+        const shares = proxyShares(usedSources, project.proxyBudget);
+        const found: { record: SplatBuild; file: File | null; handle: FileSystemFileHandle | null }[] = [];
         for (const record of usedSources) {
             const check = await checkSource(project, record, ask).catch(() => ({ state: 'missing' as const }));
             setChecks((c) => ({ ...c, [record.id]: check.state }));
@@ -352,10 +381,15 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 continue;
             }
             let current = record;
-            if (!sameStat(statOf(check.file), record)) {
-                const proxy = await makeProxyOf(check.file, record.proxy);
-                current = { ...record, ...statOf(check.file), count: proxy.sourceCount };
-                updateRecord(record.id, current);
+            const share = shares.get(record.id) ?? record.proxy.target;
+            if (!sameStat(statOf(check.file), record.source) || (rebalance && proxyDrifted(record, share))) {
+                const proxy = await makeProxyOf(check.file, share, record.proxy.path);
+                current = {
+                    ...record,
+                    source: { ...record.source, ...statOf(check.file), count: proxy.sourceCount },
+                    proxy: { path: proxy.path, target: share }
+                };
+                updateSplat(record.id, current);
             }
             found.push({ record: current, file: check.file, handle: check.handle });
         }
@@ -365,25 +399,33 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     useEffect(() => {
         checkRef.current = checkSources;
     });
-    // when a project opens, and whenever Studio comes back to the front (a source may have been
-    // saved from the editor meanwhile)
+    // when a project opens, as splats come and go (their shares change), and whenever Studio comes
+    // back to the front (a source may have been saved from the editor meanwhile). One check at a
+    // time: one asked for while another runs follows it
+    const checking = useRef<'idle' | 'running' | 'again'>('idle');
+    const usedKey = usedSources.map((r) => r.id).join();
     useEffect(() => {
         if (!opened) return;
-        let checking = false;
         const check = () => {
-            if (checking || document.visibilityState !== 'visible') return;
-            checking = true;
+            if (document.visibilityState !== 'visible') return;
+            if (checking.current !== 'idle') {
+                checking.current = 'again';
+                return;
+            }
+            checking.current = 'running';
             void checkRef
                 .current(false)
                 .catch(fail)
                 .finally(() => {
-                    checking = false;
+                    const again = checking.current === 'again';
+                    checking.current = 'idle';
+                    if (again) check();
                 });
         };
         check();
         window.addEventListener('focus', check);
         return () => window.removeEventListener('focus', check);
-    }, [opened, fail]);
+    }, [opened, fail, usedKey]);
 
     // The document is written to build/settings.json shortly after each change, once it's valid.
     // Writes go one at a time, in order
@@ -439,7 +481,15 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     const completeMigration = (loaded: { bounds: SceneBounds; gsafDuration?: number }) => {
         if (!migrate) return;
         setMigrate(null);
-        reset(migrate(loaded));
+        // a fresh document, with fresh ids, which studio.json's references follow by index
+        const doc = migrate(loaded);
+        const ids = makeIds(doc);
+        const before = sceneRef.current?.ids;
+        if (studioRef.current && before) {
+            studioRef.current = stateOf(fileOf(studioRef.current, before), ids);
+            setStudio(studioRef.current);
+        }
+        reset({ doc, ids });
     };
 
     // What Discard removes: the files Studio put in build/, with their sizes
@@ -474,8 +524,9 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const source = opened?.source;
         if (!source || !studioRef.current) return null;
         say(null);
-        const found = await checkSources(true);
-        const unread = found.filter((f) => !f.file).map((f) => f.record.name);
+        // (proxies about to be replaced by their builds aren't rebalanced)
+        const found = await checkSources(true, false);
+        const unread = found.filter((f) => !f.file).map((f) => f.record.source.name);
         const toBuild = found.filter((f) => f.file && !isBuilt(f.record));
         if (!toBuild.length) {
             say(unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Every splat is built');
@@ -490,7 +541,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
             toBuild.map((f) => ({
                 file: f.file!,
                 handle: f.handle,
-                kind: (f.record.compression.format === 'streamed-sog' ? 'streamed' : 'sog') as ConvertKind,
+                kind: (f.record.settings.format === 'streamed-sog' ? 'streamed' : 'sog') as ConvertKind,
                 folder: source.handle
             }))
         );
@@ -504,7 +555,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 id: ids[i],
                 record: f.record.id,
                 stat: statOf(f.file!),
-                compression: f.record.compression
+                settings: f.record.settings
             }))
         });
         return { message: unread.length ? `Studio can't read ${unread.join(', ')}, so is building the rest` : null };
@@ -526,24 +577,24 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const built: string[] = [];
         for (const b of back.builds) {
             const item = items.find((i) => i.id === b.id);
-            const record: SourceRecord | undefined = project.sources.find((r) => r.id === b.record);
+            const record: SplatBuild | undefined = project.builds.splats.find((r) => r.id === b.record);
             if (item?.status !== 'done' || !item.result || !record) continue;
             const url = item.result.path;
             if (record.url !== url) {
                 const gsplat = document.assets.gsplat?.map((a) =>
-                    a.url === record.url ? { ...a, url, format: b.compression.format } : a
+                    a.url === record.url ? { ...a, url, format: b.settings.format } : a
                 );
                 document = { ...document, assets: { ...document.assets, gsplat } };
                 const old = record.url.split('/')[0];
                 if (old !== url.split('/')[0]) await removeEntry(reopened.source.handle, old);
             }
-            project = {
-                ...project,
-                sources: project.sources.map((r): SourceRecord =>
-                    r.id === record.id ? { ...r, ...b.stat, url, built: { ...b.stat, compression: b.compression } } : r
-                )
-            };
-            built.push(record.name);
+            const splats = project.builds.splats.map((r): SplatBuild =>
+                r.id === record.id
+                    ? { ...r, source: { ...r.source, ...b.stat }, url, built: { settings: b.settings, inputs: b.stat } }
+                    : r
+            );
+            project = { ...project, builds: { ...project.builds, splats } };
+            built.push(record.source.name);
         }
         await writeStudio(back.handle, project);
         const message = [
@@ -593,8 +644,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         completeMigration,
         load,
         unload,
-        updateRecord,
-        updateMetadata,
+        updateSplat,
+        updateView,
         addFiles,
         pickAndAdd,
         copyAudio,

@@ -5,8 +5,8 @@ import type { Keying } from '../app/use-keying';
 import { formatCount } from '../convert/streamed-sog/progress-model';
 import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
-import { isBuilt } from '../scene/project';
-import type { Compression, SourceRecord } from '../scene/project';
+import { isBuilt } from '../scene/studio-file';
+import type { Compression, SplatBuild } from '../scene/studio-file';
 import {
     KeyButton,
     NumericInput,
@@ -29,7 +29,7 @@ type ElementInspectorProps = {
     index: number;
     edit: Edit;
     /** A project splat's source, and what Studio last found it to be (null: not yet checked). */
-    source?: { record: SourceRecord; check: 'ok' | 'missing' | 'unchecked' | null } | null;
+    source?: { record: SplatBuild; check: 'ok' | 'missing' | 'unchecked' | null } | null;
     onCompression?: (id: string, compression: Compression) => void;
     /** Keying while the timeline previews an animation: a splat's Visible keys there. */
     keying: Keying;
@@ -252,13 +252,13 @@ const ElementInspector = ({
                 {source && (
                     <>
                         <PropertyRow label="Source">
-                            <span className="truncate text-kit-secondary" data-tooltip={source.record.name}>
-                                {source.record.name} ({formatCount(source.record.count)} gaussians)
+                            <span className="truncate text-kit-secondary" data-tooltip={source.record.source.name}>
+                                {source.record.source.name} ({formatCount(source.record.source.count)} gaussians)
                             </span>
                         </PropertyRow>
                         <SelectRow
                             label="Compression"
-                            value={source.record.compression.format}
+                            value={source.record.settings.format}
                             options={COMPRESSION}
                             onChange={(format) => onCompression?.(source.record.id, { format })}
                         />

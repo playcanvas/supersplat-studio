@@ -1,6 +1,5 @@
 // A Studio project: a folder holding
-// - studio.json: what Studio knows that the experience doesn't, such as the source each splat is
-//   built from,
+// - studio.json: what Studio knows that the experience doesn't (studio-file.ts),
 // - proxies/: a light stand-in for each source, which the viewer shows until the splat is built,
 // - build/: settings.json and the compressed splats, the experience as it is published.
 // Sources stay where they are: this browser keeps their handles, and studio.json what they were.
@@ -10,52 +9,12 @@ import type { ExperienceSettingsV3, GsplatFormat, SceneBounds } from '@playcanva
 
 import { listFiles, readText, serveFolder, writeText } from './folder';
 import { recall, remember } from './recent';
+import { emptyStudio, isBuilt, validateStudio } from './studio-file';
+import type { Compression, SplatBuild, StudioFile } from './studio-file';
 
 const STUDIO = 'studio.json';
 const BUILD = 'build';
 const PROXIES = 'proxies';
-
-/** A file's size and when it last changed, which say whether it has changed since. */
-type Stat = { size: number; lastModified: number };
-
-/** How a source is compressed when built. */
-type Compression = { format: 'sog' | 'streamed-sog' };
-
-/** A splat built from a source file. */
-type SourceRecord = Stat & {
-    id: string;
-    /** The splat's asset url in build/settings.json, built or not yet. */
-    url: string;
-    /** The source's file name. Its size and time are as last seen: the proxy was made from it. */
-    name: string;
-    /** Gaussians in the source. */
-    count: number;
-    /** The proxy, as a path in the project folder. */
-    proxy: string;
-    /** How it is to be compressed. */
-    compression: Compression;
-    /**
-     * The source and compression the output at `url` was built from, or null before the first
-     * build. It is built while both are as they are now.
-     */
-    built: (Stat & { compression: Compression }) | null;
-};
-
-/** What Studio keeps about how the project is edited, never published. */
-type StudioMetadata = {
-    /** The nodes hidden in the edit view, by index, with what's under them. */
-    hidden?: number[];
-};
-
-type StudioFile = {
-    version: 1;
-    /** Names the project's source handles in this browser. */
-    id: string;
-    /** Gaussians a proxy has at most. */
-    proxyTarget: number;
-    sources: SourceRecord[];
-    metadata?: StudioMetadata;
-};
 
 /**
  * Where an open project's files are: its folder, and the build folder, which holds settings.json
@@ -89,23 +48,24 @@ type OpenScene = {
 
 const STREAMED_ABOVE = 1_000_000;
 
-const sameStat = (a: Stat, b: Stat) => a.size === b.size && a.lastModified === b.lastModified;
-
-const statOf = (file: File): Stat => ({ size: file.size, lastModified: file.lastModified });
-
-/**
- * Whether a source's splat is built from it as it was last seen, compressed as it is to be.
- *
- * @param record - The source.
- * @returns Whether its output is up to date.
- */
-const isBuilt = (record: SourceRecord) =>
-    !!record.built && sameStat(record.built, record) && record.built.compression.format === record.compression.format;
-
 /** Whether a folder holds a Studio project. */
 const isProject = async (folder: FileSystemDirectoryHandle) => (await listFiles(folder)).includes(STUDIO);
 
-const readStudio = async (root: FileSystemDirectoryHandle) => JSON.parse(await readText(root, STUDIO)) as StudioFile;
+// studio.json, which Studio writes only valid; anything else is refused
+const readStudio = async (root: FileSystemDirectoryHandle) => {
+    const where = `${root.name}/${STUDIO}`;
+    let json: unknown;
+    try {
+        json = JSON.parse(await readText(root, STUDIO));
+    } catch (err) {
+        throw new Error(`${where} isn't JSON: ${(err as Error).message}`);
+    }
+    try {
+        return validateStudio(json);
+    } catch (err) {
+        throw new Error(`${where} isn't valid: ${(err as Error).message}`);
+    }
+};
 
 const writeStudio = (root: FileSystemDirectoryHandle, studio: StudioFile) =>
     writeText(root, STUDIO, `${JSON.stringify(studio, null, 4)}\n`);
@@ -132,7 +92,7 @@ const emptyDocument = () => {
  */
 const createProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> => {
     if (await isProject(root)) throw new Error(`${root.name} already holds a project: open it instead`);
-    const studio: StudioFile = { version: 1, id: crypto.randomUUID(), proxyTarget: 1_000_000, sources: [] };
+    const studio = emptyStudio();
     await writeStudio(root, studio);
     const { build, base } = await serveProject(root);
     return {
@@ -191,16 +151,17 @@ const openProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> 
  * @param studio - Its project.
  * @returns The document to show.
  */
-const withProxies = (doc: ExperienceSettingsV3, studio: StudioFile): ExperienceSettingsV3 => {
+const withProxies = (doc: ExperienceSettingsV3, studio: Pick<StudioFile, 'builds'>): ExperienceSettingsV3 => {
     const gsplat = doc.assets.gsplat;
     if (!gsplat?.length) return doc;
     let changed = false;
     const shown = gsplat.map((asset) => {
-        const record = studio.sources.find((r) => r.url === asset.url);
+        const record = studio.builds.splats.find((r) => r.url === asset.url);
         if (!record || isBuilt(record)) return asset;
         changed = true;
-        // the time the source last changed tells the viewer to load a proxy made again
-        return { ...asset, url: `../${record.proxy}?v=${record.lastModified}`, format: 'ply' as GsplatFormat };
+        // the time the source last changed, and the proxy's share, tell the viewer to load a proxy made again
+        const version = `${record.source.lastModified}-${record.proxy.target}`;
+        return { ...asset, url: `../${record.proxy.path}?v=${version}`, format: 'ply' as GsplatFormat };
     });
     return changed ? { ...doc, assets: { ...doc.assets, gsplat: shown } } : doc;
 };
@@ -229,12 +190,12 @@ const defaultCompression = (count: number): Compression => ({
  */
 const plannedAsset = async (
     build: FileSystemDirectoryHandle,
-    studio: StudioFile,
+    studio: Pick<StudioFile, 'builds'>,
     name: string,
     compression: Compression
 ) => {
     const streamed = compression.format === 'streamed-sog';
-    const taken = new Set([...studio.sources.map((r) => r.url.split('/')[0]), ...(await entryNames(build))]);
+    const taken = new Set([...studio.builds.splats.map((r) => r.url.split('/')[0]), ...(await entryNames(build))]);
     const stem = stemOf(name);
     for (let n = 1; ; n++) {
         const base = n === 1 ? stem : `${stem}-${n}`;
@@ -280,10 +241,10 @@ const writeProxy = async (root: FileSystemDirectoryHandle, name: string, ply: Ui
     return `${PROXIES}/${file}`;
 };
 
-const handleKey = (studio: StudioFile, record: SourceRecord) => `source:${studio.id}:${record.id}`;
+const handleKey = (studio: { id: string }, record: SplatBuild) => `source:${studio.id}:${record.id}`;
 
 /** Keeps a source's handle in this browser, for checking and building it later. */
-const rememberSource = (studio: StudioFile, record: SourceRecord, handle: FileSystemFileHandle) =>
+const rememberSource = (studio: { id: string }, record: SplatBuild, handle: FileSystemFileHandle) =>
     remember(handleKey(studio, record), handle);
 
 /** What a source is now: the file, or why Studio can't read it. */
@@ -298,7 +259,7 @@ type SourceCheck = { state: 'ok'; file: File; handle: FileSystemFileHandle } | {
  * @param ask - Whether to ask for access.
  * @returns The file, or why not.
  */
-const checkSource = async (studio: StudioFile, record: SourceRecord, ask: boolean): Promise<SourceCheck> => {
+const checkSource = async (studio: { id: string }, record: SplatBuild, ask: boolean): Promise<SourceCheck> => {
     const handle = await recall<FileSystemFileHandle>(handleKey(studio, record)).catch(() => undefined);
     if (!handle) return { state: 'missing' };
     const options = { mode: 'read' as const };
@@ -313,18 +274,15 @@ const checkSource = async (studio: StudioFile, record: SourceRecord, ask: boolea
     }
 };
 
-export type { Compression, OpenScene, ProjectSource, SourceCheck, SourceRecord, Stat, StudioFile, StudioMetadata };
+export type { OpenScene, ProjectSource, SourceCheck };
 export {
     checkSource,
     createProject,
     defaultCompression,
     isProject,
-    isBuilt,
     openProject,
     plannedAsset,
     rememberSource,
-    sameStat,
-    statOf,
     withProxies,
     writeProxy,
     writeStudio

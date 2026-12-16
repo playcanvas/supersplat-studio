@@ -7,8 +7,8 @@ import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
 import type { Path } from '../scene/edit';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
-import type { Compression, StudioFile } from '../scene/project';
 import { selectionOf } from '../scene/select';
+import type { Compression, StudioState } from '../scene/studio-file';
 import { PanelHeader } from '../ui-kit';
 import type { MenuItem } from '../ui-kit';
 
@@ -62,7 +62,7 @@ type InspectorProps = {
     editor: Editor | null;
     /** Whether the scene has loaded, so the view can place cameras. */
     loaded: boolean;
-    studio: StudioFile | null;
+    studio: StudioState | null;
     /** What each source was found to be when last checked, by record id. */
     checks: Record<string, 'ok' | 'missing' | 'unchecked'>;
     onCompression: (record: string, compression: Compression) => void;
@@ -155,7 +155,7 @@ const InspectorBody = ({
         }
         const gsplat = type === 'splat' ? doc.elements?.splat?.[i]?.gsplat : undefined;
         const url = gsplat === undefined ? undefined : doc.assets.gsplat?.[gsplat]?.url;
-        const record = studio?.sources.find((r) => r.url === url);
+        const record = studio?.builds.splats.find((r) => r.url === url);
         return (
             <ElementInspector
                 doc={doc}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { Shown, Tool } from '../editor/editor';
-import type { SourceRecord } from '../scene/project';
+import type { SplatBuild } from '../scene/studio-file';
 import {
     Panel,
     PanelHeader,
@@ -154,8 +154,8 @@ type ProjectStatusProps = {
     /** Changes not yet written. */
     dirty: boolean;
     /** The sources the document uses, and those whose splats need building. */
-    sources: SourceRecord[];
-    unbuilt: SourceRecord[];
+    sources: SplatBuild[];
+    unbuilt: SplatBuild[];
     onBuild: () => void;
     /** Whether the timeline is open, and what opens and closes it. */
     timeline: boolean;
@@ -219,7 +219,7 @@ const ProjectStatus = ({
             disabled={!sources.length || !!proxying}
             title={
                 unbuilt.length
-                    ? `Compress ${unbuilt.map((r) => r.name).join(', ')} into the build folder`
+                    ? `Compress ${unbuilt.map((r) => r.source.name).join(', ')} into the build folder`
                     : 'Check the sources, and build any that have changed'
             }
             onClick={onBuild}

@@ -1,12 +1,11 @@
 // The open document, its id side table and its undo history. Every change goes through here; the
 // viewer is given each new document and works out what changed by reference.
 
-import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import { useCallback, useMemo, useReducer } from 'react';
 
 import { setIn } from './edit';
 import type { Path } from './edit';
-import { makeIds, syncAnimationIds } from './ops';
+import { syncAnimationIds } from './ops';
 import type { Scene } from './ops';
 
 // Edits to the same value this close together are one undo step: a slider drag, typing a number
@@ -25,7 +24,7 @@ type State = {
 };
 
 type Action =
-    | { type: 'reset'; doc: ExperienceSettingsV3 | null }
+    | { type: 'reset'; scene: Scene | null }
     | { type: 'edit'; path: Path; value: unknown; time: number }
     | { type: 'apply'; scene: Scene }
     | { type: 'amend'; scene: Scene }
@@ -46,7 +45,7 @@ const reducer = (state: State, action: Action): State => {
     switch (action.type) {
         case 'reset':
             return {
-                scene: action.doc ? { doc: action.doc, ids: makeIds(action.doc) } : null,
+                scene: action.scene,
                 past: [],
                 future: [],
                 lastPath: null,
@@ -112,7 +111,8 @@ const reducer = (state: State, action: Action): State => {
  */
 const useDocumentStore = () => {
     const [state, dispatch] = useReducer(reducer, { scene: null, past: [], future: [], lastPath: null, lastTime: 0 });
-    const reset = useCallback((doc: ExperienceSettingsV3 | null) => dispatch({ type: 'reset', doc }), []);
+    // a document opening, with its ids, or none
+    const reset = useCallback((scene: Scene | null) => dispatch({ type: 'reset', scene }), []);
     const edit = useCallback(
         (path: Path, value: unknown) => dispatch({ type: 'edit', path, value, time: performance.now() }),
         []

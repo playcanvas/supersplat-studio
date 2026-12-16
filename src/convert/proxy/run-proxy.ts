@@ -1,3 +1,4 @@
+import { parseHeader } from './proxy';
 import type { ProxyResult } from './proxy';
 import type { ProxyMessage, ProxyRequest } from './proxy.worker';
 
@@ -29,4 +30,18 @@ const runProxy = (file: File, target: number, onProgress?: (done: number) => voi
         worker.postMessage({ file, target } satisfies ProxyRequest);
     });
 
-export { runProxy };
+/**
+ * The gaussians in a PLY, from its header, without reading the rest.
+ *
+ * @param file - The PLY.
+ * @returns Its gaussians.
+ */
+const plyCount = async (file: File) =>
+    (
+        await parseHeader(
+            async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()),
+            file.size
+        )
+    ).count;
+
+export { plyCount, runProxy };
