@@ -4,6 +4,7 @@ import type {
     CameraControls,
     CameraMode,
     ExperienceSettingsV3,
+    GeneratedTrack,
     Transition
 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
@@ -11,6 +12,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
+import { PATH_NAMES, writtenValues } from '../scene/animation';
 import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
 import { lookName } from '../scene/looks';
@@ -36,6 +38,15 @@ import { WhenRows } from './when-rows';
 type Edit = (path: Path, value: unknown) => void;
 
 const MODES: CameraMode[] = ['orbit', 'fly', 'walk'];
+
+// none, or a path the viewer makes, which follows it as the viewer improves it
+const PATHS: { value: 'none' | GeneratedTrack['generate']; label: string }[] = [
+    { value: 'none', label: 'None' },
+    ...(Object.entries(PATH_NAMES) as [GeneratedTrack['generate'], string][]).map(([value, label]) => ({
+        value,
+        label
+    }))
+];
 
 type RangeKey = 'pitch' | 'yaw' | 'distance';
 
@@ -97,13 +108,14 @@ type CameraInspectorProps = {
 
 /**
  * One camera: its fov, focus distance and look (its node, above, places it; the pose can be taken
- * from the view), whether it is the start camera, how the view arrives at it, whether the viewer's
+ * from the view), how the view arrives at it, whether the viewer's
  * picker lists it, and its controls: the modes the visitor may use, with orbit's limits and bounds,
  * or locked, handing the view to a takeover camera. While the timeline previews an
  * animation, the fov has a key diamond keying the pose (its node's place and its fov), and a pose
  * the animation moves shows (and edits) the animation's pose at the playhead: keyed with auto-key
  * on, otherwise changed until it's keyed or reverted. Its fade (which events can change) is its
- * own, or the animation's at the playhead while previewing, keyed as it changes.
+ * own, or the animation's at the playhead while previewing, keyed as it changes. While previewing,
+ * its camera path gives it a path the viewer makes, as a track of that animation.
  */
 const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, actions }: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
@@ -138,7 +150,7 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
             (t) =>
                 'node' in t.target &&
                 t.target.node === camera.node &&
-                Object.keys(t.keyframes.values).some((n) => PLACE.includes(n))
+                writtenValues(t).some((n) => PLACE.includes(n))
         )
     );
     const handedTo = cameras.some((c) => c.controls?.takeover === index);
@@ -281,6 +293,19 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                     }
                     onChange={(v) => (keying.animation ? keying.keyFade(index, v) : edit(cp('fade'), v || undefined))}
                 />
+                {keying.animation && (
+                    <SelectRow
+                        label="Camera path"
+                        title={
+                            locked
+                                ? "A path the viewer makes in the animation from where this camera rests, going round once over the track's length: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
+                                : "A path the viewer makes in the animation, on the locked camera handing the view to this one (a new Tour if there's none), from where it rests: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
+                        }
+                        value={keying.cameraPath(index)?.generate ?? 'none'}
+                        options={PATHS}
+                        onChange={(v) => keying.setCameraPath(index, v === 'none' ? null : v)}
+                    />
+                )}
                 {changed && (
                     <ActionRow>
                         <Button icon="key-add" onClick={() => keying.keyCamera(index, pose)}>
@@ -312,13 +337,6 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                         Go to camera
                     </Button>
                 </ActionRow>
-                <ToggleRow
-                    label="Start camera"
-                    value={doc.start?.camera === index}
-                    onChange={(on) => {
-                        if (on) edit(['start', 'camera'], index);
-                    }}
-                />
                 <SelectRow
                     label="Arrive by"
                     title="How the view gets here when this camera becomes live: a cut, a blend (by distance takes longer for a longer move), or a fade through black"

@@ -1,11 +1,19 @@
-import type { Animation, ExperienceSettingsV3, Track } from '@playcanvas/supersplat-viewer/settings';
+import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
+import type {
+    Animation,
+    ExperienceSettingsV3,
+    GeneratedTrack,
+    SceneBounds,
+    Track
+} from '@playcanvas/supersplat-viewer/settings';
 
-import { frameRate, setDuration, setTrackDuration } from '../scene/anim-ops';
-import { trackLabel } from '../scene/animation';
+import { frameRate, keyCameraPath, setDuration, setTrackDuration } from '../scene/anim-ops';
+import { PATH_NAMES, posedCamera, trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
-import { takesCamera } from '../scene/events';
+import { setStarted, unseenCamera } from '../scene/events';
+import { elementLabel } from '../scene/names';
 import type { Scene } from '../scene/ops';
-import { NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
+import { Button, NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
 
 import { groupLabel } from './timeline-panel';
 import { WhenRows } from './when-rows';
@@ -19,7 +27,15 @@ type AnimationInspectorProps = {
     apply: (result: Scene | string) => void;
     /** Edits made together, as one undo step. */
     group: (run: () => void) => void;
+    /** The splats' bounds, which an automatic camera path chooses by; null before they're known. */
+    bounds: Readonly<SceneBounds> | null;
 };
+
+// a camera path the viewer makes, which follows it as the viewer improves it
+const PATHS = (Object.entries(PATH_NAMES) as [GeneratedTrack['generate'], string][]).map(([value, label]) => ({
+    value,
+    label
+}));
 
 const LOOPS: { value: Animation['loopMode']; label: string }[] = [
     { value: 'none', label: 'Play once' },
@@ -36,15 +52,16 @@ const INTERPOLATIONS: { value: Track['interpolation']; label: string }[] = [
 const FRAME_RATES = [24, 25, 30, 48, 50, 60];
 
 /**
- * One animation: its name, length, frame rate and loop, whether the timeline lists it or shows it
- * first; what plays and stops it ("When…" rows, the scene starting among them); and each track's
- * interpolation, loop and length, which follows the animation's while they match. Lengths are in
- * frames at the animation's rate.
+ * One animation: its name, length, frame rate and loop, whether the timeline lists it; what plays and stops it ("When…" rows, the scene starting among them); and each track's
+ * interpolation, or a camera path's path (rotate, figure 8, or auto, choosing as the viewer does
+ * for the scene; it can be turned into keys), loop and length, which follows the animation's while
+ * they match. Lengths are
+ * in frames at the animation's rate.
  *
  * @param props - The scene, the animation, and what edits do.
  * @returns The inspector.
  */
-const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspectorProps) => {
+const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: AnimationInspectorProps) => {
     const { doc } = scene;
     const animation = doc.animations?.[index];
     if (!animation) return null;
@@ -56,13 +73,13 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
     const first = doc.start?.timeline === index;
 
     const setStart = (start: ExperienceSettingsV3['start']) => edit(['start'], start);
-    const toggleStarted = (on: boolean) => {
-        const list = on ? [...started, index] : started.filter((i) => i !== index);
-        const next = { ...doc.start };
-        if (list.length) next.animations = list;
-        else delete next.animations;
-        setStart(next);
-    };
+    const toggleStarted = (on: boolean) => setStart(setStarted(doc, index, on).start);
+    // the camera it moves, which the experience must open on for it to be seen from the start
+    const moved = posedCamera(doc, animation);
+    const startWarning =
+        moved !== null && doc.start?.camera !== moved
+            ? `It moves ${elementLabel(doc, 'camera', moved)}, which isn't the start camera, so it plays unseen until something makes that camera live`
+            : undefined;
     const toggleFirst = (on: boolean) => {
         const next = { ...doc.start };
         if (on) next.timeline = index;
@@ -113,13 +130,6 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
                     value={animation.controllable}
                     onChange={toggleControllable}
                 />
-                <ToggleRow
-                    label="Shown first"
-                    title="The animation the viewer's timeline shows when the experience starts; with none chosen, the first one that plays on start"
-                    value={first}
-                    disabled={!animation.controllable}
-                    onChange={toggleFirst}
-                />
             </PanelSection>
             <PanelSection title="Events" icon="trigger">
                 <WhenRows
@@ -128,12 +138,14 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
                     title="Plays when"
                     matches={(a) => a.action === 'playAnimation' && a.animation === index}
                     action={{ action: 'playAnimation', animation: index }}
-                    warning={(when) =>
-                        takesCamera(doc, when, index)
-                            ? 'It moves the camera, so this takes the camera from the visitor'
-                            : undefined
-                    }
-                    start={{ on: started.includes(index), set: toggleStarted }}
+                    also={moved === null ? undefined : { action: 'setCamera', camera: moved }}
+                    warning={(when) => {
+                        const unseen = unseenCamera(doc, when, index);
+                        return unseen === null
+                            ? undefined
+                            : `It moves ${elementLabel(doc, 'camera', unseen)}, which nothing here makes live, so it plays unseen`;
+                    }}
+                    start={{ on: started.includes(index), set: toggleStarted, warning: startWarning }}
                     empty="Only when the visitor plays it"
                 />
                 <WhenRows
@@ -149,13 +161,24 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
                 const tp = (...keys: (string | number)[]) => ap('tracks', t, ...keys);
                 return (
                     <PanelSection key={t} title={`${groupLabel(doc, track.target)}: ${trackLabel(track)}`}>
-                        <SelectRow
-                            label="Interpolation"
-                            value={track.interpolation}
-                            options={INTERPOLATIONS}
-                            onChange={(v) => edit(tp('interpolation'), v)}
-                        />
-                        {track.interpolation === 'spline' && (
+                        {!isKeyed(track) && (
+                            <SelectRow
+                                label="Path"
+                                title="The path the viewer makes from where the camera rests, going round once over the track's length: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
+                                value={track.generate}
+                                options={PATHS}
+                                onChange={(v) => edit(tp('generate'), v)}
+                            />
+                        )}
+                        {isKeyed(track) && (
+                            <SelectRow
+                                label="Interpolation"
+                                value={track.interpolation}
+                                options={INTERPOLATIONS}
+                                onChange={(v) => edit(tp('interpolation'), v)}
+                            />
+                        )}
+                        {isKeyed(track) && track.interpolation === 'spline' && (
                             <SliderRow
                                 label="Smoothness"
                                 value={track.smoothness ?? 1}
@@ -183,6 +206,16 @@ const AnimationInspector = ({ scene, index, edit, apply, group }: AnimationInspe
                                 onChange={(v) => apply(setTrackDuration(scene, index, t, v / fps))}
                             />
                         </PropertyRow>
+                        {!isKeyed(track) && (
+                            <PropertyRow
+                                label="Keys"
+                                title="The viewer makes the path, and keeps improving how; turn it into keys to edit it, as it is now"
+                            >
+                                <Button small onClick={() => apply(keyCameraPath(scene, index, t, bounds))}>
+                                    Turn into keys
+                                </Button>
+                            </PropertyRow>
+                        )}
                     </PanelSection>
                 );
             })}

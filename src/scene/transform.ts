@@ -73,16 +73,15 @@ const carryPoint = (point: readonly number[], from: Mat4, to: Mat4): [number, nu
 };
 
 /**
- * A node's rotation, Euler degrees in the viewer's order, as a quaternion (x, y, z, w), as tracks
- * key it.
+ * Euler degrees the engine gave back wrapped, each angle moved by whole turns to within 180° of
+ * the rotation they came from, so turns the gizmo makes add up, past 180° and round again.
  *
- * @param rotation - Euler degrees.
- * @returns The quaternion.
+ * @param angles - Euler degrees, as an entity reports them.
+ * @param near - The rotation before, Euler degrees.
+ * @returns The angles, unwrapped.
  */
-const toQuaternion = (rotation: readonly number[]): number[] => {
-    const q = new Quat().setFromEulerAngles(rotation[0], rotation[1], rotation[2]);
-    return [q.x, q.y, q.z, q.w];
-};
+const nearAngles = (angles: readonly number[], near: readonly number[]): [number, number, number] =>
+    angles.map((a, i) => tidy(a + Math.round((near[i] - a) / 360) * 360)) as [number, number, number];
 
 /**
  * A quaternion (x, y, z, w) as a node's rotation, Euler degrees in the viewer's order.
@@ -95,4 +94,4 @@ const toEuler = (q: readonly number[]): [number, number, number] => {
     return [tidy(euler.x), tidy(euler.y), tidy(euler.z)];
 };
 
-export { carryPoint, localTransform, toEuler, toQuaternion, worldMatrix };
+export { carryPoint, localTransform, nearAngles, toEuler, worldMatrix };

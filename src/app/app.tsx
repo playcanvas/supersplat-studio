@@ -20,7 +20,7 @@ import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
-import { addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { addIdle, addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
 import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
 import { startingSettings } from '../scene/collision';
@@ -56,7 +56,7 @@ import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/rec
 import type { RecentFolder } from '../scene/recent';
 import { isSkybox } from '../scene/skybox-files';
 import { useDocumentStore } from '../scene/store';
-import { worldMatrix } from '../scene/transform';
+import { nearAngles, worldMatrix } from '../scene/transform';
 import { withSize } from '../scene/volume';
 import { Button, ClipboardBatch, Icon, Menu, MenuBar, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
 import { ViewerView } from '../viewer-view';
@@ -755,8 +755,9 @@ const App = () => {
     const loaded = useSyncExternalStore(subscribeLoaded, () => !!viewer?.state.loaded);
 
     // A scene's first splat gives it a start camera: once loaded, the editor frames it, and the
-    // camera takes that view, on the splat's node. It joins the step that added the splat, so the
-    // document is only briefly without one, and undo takes both back
+    // camera takes that view, on the splat's node. A new experience also gets the idle animation
+    // every v2 scene without one had, an automatic path from there. It joins the step that added
+    // the splat, so the document is only briefly without them, and undo takes them back
     const awaitingStart = !project.migrating && !!doc?.elements?.splat?.length && doc.start?.camera === undefined;
     // an experience with no splats yet, whose viewer has nothing to load
     const emptyScene = !!opened && !!doc && !doc.elements?.splat?.length;
@@ -768,7 +769,9 @@ const App = () => {
         const node = added.doc.elements!.camera![added.doc.elements!.camera!.length - 1].node;
         const nodes = added.doc.nodes.slice();
         nodes[node] = { ...nodes[node], name: 'Start' };
-        amend({ ...added, doc: { ...added.doc, nodes } });
+        const started = { ...added, doc: { ...added.doc, nodes } };
+        const camera = started.doc.elements!.camera!.length - 1;
+        amend(started.doc.animations?.length ? started : addIdle(started, camera));
     }, [awaitingStart, loaded, viewer, editor, amend]);
 
     // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds and
@@ -945,9 +948,13 @@ const App = () => {
                 setSelection({ kind: 'element', type: 'annotation', id: added.id });
             } else if (change.kind === 'node' && change.previewed) {
                 // a node shown at the animation's transform changes the animation
-                keyingRef.current.editTransform(change.index, change.transform);
+                const keying = keyingRef.current;
+                keying.editTransform(change.index, keying.turnedFromShown(change.index, change.transform));
             } else if (change.kind === 'node') {
-                edit(['nodes', change.index, 'transform'], change.transform);
+                // the gizmo's turn adds to the node's own, past 180° and round again
+                const near = doc?.nodes[change.index]?.transform?.rotation ?? [0, 0, 0];
+                const rotation = nearAngles(change.transform.rotation, near);
+                edit(['nodes', change.index, 'transform'], { ...change.transform, rotation });
             } else if (change.previewed) {
                 // a camera shown at the animation's pose changes the animation
                 keyingRef.current.editPose(change.index, change.pose);
@@ -1192,6 +1199,7 @@ const App = () => {
                         <Button
                             small
                             className="play"
+                            icon={<span className="play-bar-stop" />}
                             title="Stop, and go back to editing"
                             onClick={() => setPlaying(false)}
                         >
@@ -1477,13 +1485,13 @@ const App = () => {
                 {editing && timeline && (
                     <TimelinePanel
                         scene={scene}
-                        onSelect={choose}
                         editor={editor}
                         onChange={apply}
                         keying={keying}
                         keyTarget={keyTarget}
                         sequences={sequences}
                         incoming={incoming}
+                        bounds={viewer?.sceneBounds ?? null}
                         onAnimationChange={(id) => {
                             setTimelineAnimation(id);
                             // the inspector follows when it shows an animation

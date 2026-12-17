@@ -5,7 +5,7 @@
 // animate it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
-import { DEFAULT_CAMERA_FOV, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
+import { DEFAULT_CAMERA_FOV, isKeyed, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type {
     Animation,
     CameraPose,
@@ -56,7 +56,7 @@ const COMPONENT_TYPES = ELEMENT_TYPES.filter((type) => type !== 'effect');
 /** Fresh ids for an animation, its tracks and their keys. */
 const makeAnimationIds = (animation: Animation): AnimationIds => ({
     id: newId(),
-    tracks: animation.tracks.map((track) => ({ id: newId(), keys: track.keyframes.times.map(newId) }))
+    tracks: animation.tracks.map((track) => ({ id: newId(), keys: isKeyed(track) ? track.keyframes.times.map(newId) : [] }))
 });
 
 /** Fresh ids for every node, element, animation, track and key of a document. */
@@ -82,8 +82,8 @@ const syncAnimationIds = (ids: IdTable, doc: ExperienceSettingsV3): IdTable => {
         if (!old) return makeAnimationIds(animation);
         const tracks = animation.tracks.map((track, t) => {
             const kept = old.tracks[t];
-            const n = track.keyframes.times.length;
-            return kept?.keys.length === n ? kept : { id: kept?.id ?? newId(), keys: track.keyframes.times.map(newId) };
+            const times = isKeyed(track) ? track.keyframes.times : [];
+            return kept?.keys.length === times.length ? kept : { id: kept?.id ?? newId(), keys: times.map(newId) };
         });
         return tracks.length === old.tracks.length && tracks.every((t, i) => t === old.tracks[i])
             ? old

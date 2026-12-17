@@ -52,6 +52,7 @@ import {
 } from 'playcanvas';
 import type { AppBase, CameraComponent, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
+import { played } from '../scene/anim-ops';
 import { cameraPose, poseSpace } from '../scene/camera-pose';
 import { shapeOn, subtree } from '../scene/ops';
 import { scaleVolume, volumeRadius } from '../scene/volume';
@@ -1962,7 +1963,9 @@ class Editor {
                   ? cameras.findIndex((c) => c.node === selection.index)
                   : -1;
         const keyFrustums: { animation: number; time: number; points: Vec3[] }[] = [];
-        (this.shown.paths ? (doc?.animations ?? []) : []).forEach((animation, animationIndex) => {
+        // as they play: a generated path's tracks made
+        const animations = doc ? (doc.animations ?? []).map((a) => played(doc, a, this.viewer.sceneBounds)) : [];
+        (this.shown.paths ? animations : []).forEach((animation, animationIndex) => {
             for (const track of animation.tracks) {
                 if (!('node' in track.target) || !track.keyframes.values.position) continue;
                 const moved = track.target.node;

@@ -178,17 +178,42 @@ const parseWhenKey = (key: string): When => {
 };
 
 /**
- * Whether a row takes the camera from the visitor: an annotation or volume playing an animation
- * that drives the view (spec §2.6), which tools warn about.
+ * The camera an animation moves that a row's list doesn't make live, so it moves unseen: only an
+ * annotation or volume's row, since an animation's events usually follow one on that camera
+ * (spec §2.6, camera ownership).
  *
  * @param doc - The document.
  * @param when - The row.
  * @param animation - The animation it plays.
- * @returns Whether it does.
+ * @returns The camera's index, or null.
  */
-const takesCamera = (doc: ExperienceSettingsV3, when: When, animation: number) => {
+const unseenCamera = (doc: ExperienceSettingsV3, when: When, animation: number) => {
     const played = doc.animations?.[animation];
-    return kindOf(when.source) !== 'animation' && !!played && posedCamera(doc, played) !== null;
+    const camera = played ? posedCamera(doc, played) : null;
+    if (camera === null || kindOf(when.source) === 'animation') return null;
+    const list = sourceEntry(doc, when.source)?.on?.[when.event] ?? [];
+    return list.some((a) => a.action === 'setCamera' && a.camera === camera) ? null : camera;
+};
+
+/**
+ * Starts an animation with the scene, or stops starting it. One that moves a camera opens the
+ * experience on that camera, since animations never make a camera live themselves.
+ *
+ * @param doc - The document.
+ * @param animation - The animation.
+ * @param on - Whether it starts with the scene.
+ * @returns The document.
+ */
+const setStarted = (doc: ExperienceSettingsV3, animation: number, on: boolean): ExperienceSettingsV3 => {
+    const started = doc.start?.animations ?? [];
+    const list = on ? [...started.filter((i) => i !== animation), animation] : started.filter((i) => i !== animation);
+    const start = { ...doc.start };
+    if (list.length) start.animations = list;
+    else delete start.animations;
+    const played = doc.animations?.[animation];
+    const camera = on && played ? posedCamera(doc, played) : null;
+    if (camera !== null) start.camera = camera;
+    return { ...doc, start };
 };
 
 // --- set: a value changed when something fires ---
@@ -431,7 +456,8 @@ export {
     sourceName,
     sourcePath,
     sourceTarget,
-    takesCamera,
+    setStarted,
+    unseenCamera,
     whenKey,
     whenLabel,
     whenParts,

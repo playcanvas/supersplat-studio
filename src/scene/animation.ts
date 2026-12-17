@@ -1,8 +1,10 @@
 import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
+import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
 import type {
     Animation,
     CameraPose,
     ExperienceSettingsV3,
+    GeneratedTrack,
     Track,
     TrackTarget,
     Transform
@@ -10,7 +12,6 @@ import type {
 
 import { cameraPose, lookRotation } from './camera-pose';
 import type { Scene } from './ops';
-import { toEuler } from './transform';
 
 // An animation as the timeline shows it: its tracks grouped by what they animate, each track's
 // keys and the repeats of a track shorter than its clock, and the cameras' poses at a time.
@@ -65,13 +66,27 @@ const VALUE_NAMES: Record<string, string> = {
     distance: 'distance'
 };
 
+/** The paths a generated track takes, in words. */
+const PATH_NAMES: Record<GeneratedTrack['generate'], string> = { auto: 'Auto', rotate: 'Rotate', figure8: 'Figure 8' };
+
 /**
- * What a track animates, in words: "Position and look at, field of view".
+ * The values a track writes on its target: its keys', or a generated path's position and look-at.
+ *
+ * @param track - The track.
+ * @returns The values' names.
+ */
+const writtenValues = (track: Track | GeneratedTrack) =>
+    isKeyed(track) ? Object.keys(track.keyframes.values) : ['position', 'lookAt'];
+
+/**
+ * What a track animates, in words: "Position and look at, field of view"; a generated one, its
+ * path: "Camera path: figure 8".
  *
  * @param track - The track.
  * @returns Its label.
  */
-const trackLabel = (track: Track) => {
+const trackLabel = (track: Track | GeneratedTrack) => {
+    if (!isKeyed(track)) return `Camera path: ${PATH_NAMES[track.generate].toLowerCase()}`;
     const names = Object.keys(track.keyframes.values);
     const words =
         names.includes('position') && names.includes('lookAt')
@@ -121,7 +136,7 @@ const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: numb
     const { transforms, aims } = sampleNodes(doc, animation, time);
     (doc.elements?.camera ?? []).forEach((camera, index) => {
         const fovTrack = animation.tracks.find(
-            (t) => 'camera' in t.target && t.target.camera === index && t.keyframes.values.fov
+            (t): t is Track => isKeyed(t) && 'camera' in t.target && t.target.camera === index && !!t.keyframes.values.fov
         );
         const transform = transforms.get(camera.node);
         if (!transform && !fovTrack) return;
@@ -144,7 +159,7 @@ const cameraPoses = (doc: ExperienceSettingsV3, animation: Animation, time: numb
  */
 const cameraFade = (animation: Animation, camera: number, time: number) => {
     const track = animation.tracks.find(
-        (t) => 'camera' in t.target && t.target.camera === camera && t.keyframes.values.fade
+        (t): t is Track => isKeyed(t) && 'camera' in t.target && t.target.camera === camera && !!t.keyframes.values.fade
     );
     return track ? sampleTrack(track, [time])[0].fade[0] : undefined;
 };
@@ -160,7 +175,7 @@ const cameraFade = (animation: Animation, camera: number, time: number) => {
  */
 const soundValue = (animation: Animation, sound: number, name: 'gain' | 'pitch', time: number) => {
     const track = animation.tracks.find(
-        (t) => 'sound' in t.target && t.target.sound === sound && t.keyframes.values[name]
+        (t): t is Track => isKeyed(t) && 'sound' in t.target && t.target.sound === sound && !!t.keyframes.values[name]
     );
     return track ? sampleTrack(track, [time])[0][name][0] : undefined;
 };
@@ -175,7 +190,7 @@ const soundValue = (animation: Animation, sound: number, name: 'gain' | 'pitch',
  */
 const splatVisible = (animation: Animation, splat: number, time: number) => {
     const track = animation.tracks.find(
-        (t) => 'splat' in t.target && t.target.splat === splat && t.keyframes.values.visible
+        (t): t is Track => isKeyed(t) && 'splat' in t.target && t.target.splat === splat && !!t.keyframes.values.visible
     );
     return track ? sampleTrack(track, [time])[0].visible[0] >= 0.5 : undefined;
 };
@@ -201,7 +216,7 @@ const sampleNodes = (doc: ExperienceSettingsV3, animation: Animation, time: numb
     const transforms = new Map<number, NodeTransform>();
     const aims = new Map<number, [number, number, number]>();
     for (const track of animation.tracks) {
-        if (!('node' in track.target)) continue;
+        if (!isKeyed(track) || !('node' in track.target)) continue;
         const index = track.target.node;
         const node = doc.nodes[index];
         if (!node) continue;
@@ -214,7 +229,7 @@ const sampleNodes = (doc: ExperienceSettingsV3, animation: Animation, time: numb
         const [values] = sampleTrack(track, [time]);
         transforms.set(index, {
             position: (values.position as NodeTransform['position'] | undefined) ?? base.position,
-            rotation: values.rotation ? toEuler(values.rotation) : base.rotation,
+            rotation: (values.rotation as NodeTransform['rotation'] | undefined) ?? base.rotation,
             scale: values.scale?.[0] ?? base.scale
         });
         if (values.lookAt) aims.set(index, values.lookAt as [number, number, number]);
@@ -241,7 +256,7 @@ const posedCamera = (doc: ExperienceSettingsV3, animation: Animation) => {
             (t) =>
                 'node' in t.target &&
                 t.target.node === camera.node &&
-                (t.keyframes.values.position || t.keyframes.values.rotation || t.keyframes.values.lookAt)
+                writtenValues(t).some((n) => n === 'position' || n === 'rotation' || n === 'lookAt')
         )
     );
     return index >= 0 ? index : null;
@@ -274,5 +289,7 @@ export {
     repeats,
     targetKey,
     timelineIndex,
-    trackLabel
+    trackLabel,
+    writtenValues,
+    PATH_NAMES
 };

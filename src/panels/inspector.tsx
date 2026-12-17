@@ -27,10 +27,11 @@ import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
 import { ShapeSection } from './shape-section';
 import { SoundInspector } from './sound-inspector';
+import { StartPanel } from './start-panel';
 import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
-type SceneTab = 'look' | 'background';
+type SceneTab = 'start' | 'look' | 'background';
 
 // what removing a component takes with it, where it takes more
 const REMOVE_TITLES: Record<string, string> = {
@@ -42,6 +43,7 @@ const REMOVE_TITLES: Record<string, string> = {
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */
 const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
+    { id: 'start', label: 'Start', icon: 'transport-start' },
     { id: 'look', label: 'Look', icon: 'colors' },
     { id: 'background', label: 'Background', icon: 'image' }
 ];
@@ -328,7 +330,14 @@ const InspectorBody = ({
     if (selection.kind === 'animation') {
         return (
             <div className="panel">
-                <AnimationInspector scene={scene} index={index} edit={edit} apply={apply} group={group} />
+                <AnimationInspector
+                    scene={scene}
+                    index={index}
+                    edit={edit}
+                    apply={apply}
+                    group={group}
+                    bounds={viewer?.sceneBounds ?? null}
+                />
             </div>
         );
     }
@@ -382,7 +391,11 @@ const InspectorBody = ({
         <>
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
-                <BackgroundPanel doc={doc} edit={edit} onImport={onImportSkybox} />
+                {tab === 'start' ? (
+                    <StartPanel doc={doc} edit={edit} />
+                ) : (
+                    <BackgroundPanel doc={doc} edit={edit} onImport={onImportSkybox} />
+                )}
             </div>
         </>
     );

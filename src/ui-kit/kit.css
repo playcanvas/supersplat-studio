@@ -40,6 +40,24 @@
     --radius-kit-control: var(--kit-radius-control);
 }
 
+/* scrollbars, as thin as the editor's: only a thumb, the track left as the panel under it */
+@layer base {
+    ::-webkit-scrollbar {
+        width: var(--kit-scrollbar);
+        height: var(--kit-scrollbar);
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--kit-bg-lighter);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--kit-bg-light);
+    }
+}
+
 @layer components {
     /* an inline SVG icon, sitting on the text's baseline box without adding line height */
     .kit-icon {

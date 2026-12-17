@@ -5,6 +5,7 @@
 // over the clock's, negative when it plays backwards. Clips are edited as a list and written back
 // as the keys that play them; a cut through one is anim-ops' cutAt.
 
+import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
 import type { Track } from '@playcanvas/supersplat-viewer/settings';
 
 import { EPSILON, frameRate } from './anim-ops';
@@ -181,7 +182,8 @@ const writeClips = ({ doc, ids }: Scene, index: number, t: number, clips: readon
 const findClip = (scene: Scene, index: number, id: string) => {
     const parsed = parseClipId(id);
     const t = parsed ? scene.ids.animations[index].tracks.findIndex((track) => track.id === parsed.track) : -1;
-    const clips = t >= 0 ? trackClips(scene.doc.animations![index].tracks[t]) : null;
+    const track = t >= 0 ? scene.doc.animations![index].tracks[t] : undefined;
+    const clips = track && isKeyed(track) ? trackClips(track) : null;
     return parsed && clips?.[parsed.n] ? { t, clips, n: parsed.n } : null;
 };
 
@@ -256,7 +258,8 @@ const deleteClips = (scene: Scene, index: number, ids: readonly string[]): Scene
     let next = scene;
     for (const [track, gone] of byTrack) {
         const t = next.ids.animations[index].tracks.findIndex((tr) => tr.id === track);
-        const clips = t >= 0 ? trackClips(next.doc.animations![index].tracks[t]) : null;
+        const own = t >= 0 ? next.doc.animations![index].tracks[t] : undefined;
+        const clips = own && isKeyed(own) ? trackClips(own) : null;
         if (clips) next = writeClips(next, index, t, clips.filter((_, n) => !gone.has(n)));
     }
     return next;
@@ -283,8 +286,11 @@ const sequenceLanding = (scene: Scene, index: number, splat: number, time: numbe
     const animation = scene.doc.animations![index];
     const fps = frameRate(animation);
     const frame = 1 / fps;
-    const t = animation.tracks.findIndex((track) => 'splat' in track.target && track.target.splat === splat && 'time' in track.keyframes.values);
-    const clips = t >= 0 ? trackClips(animation.tracks[t]) : [];
+    const t = animation.tracks.findIndex(
+        (track) => isKeyed(track) && 'splat' in track.target && track.target.splat === splat && 'time' in track.keyframes.values
+    );
+    const found = animation.tracks[t];
+    const clips = found && isKeyed(found) ? trackClips(found) : [];
     if (!clips) return null;
     const limit = t >= 0 ? animation.tracks[t].duration : animation.duration;
     const start = clamp(Math.round(time * fps) / fps, 0, limit);

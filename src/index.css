@@ -56,6 +56,11 @@
         @apply size-2 animate-pulse rounded-full bg-kit-accent;
     }
 
+    /* Stop's red square, so the way back to editing stands out */
+    .play-bar-stop {
+        @apply size-2.5 shrink-0 rounded-[2px] bg-kit-error;
+    }
+
     /* an error while playing, which the log has once stopped */
     .play-bar-alert {
         @apply size-2 rounded-full bg-kit-error;
@@ -213,11 +218,6 @@
         flex: 0 0 72px;
     }
 
-    /* the timeline's summary of what plays its animation */
-    .timeline-when {
-        @apply max-w-[260px] truncate;
-    }
-
     /* every event and what it does, in the dock beside the timeline */
     .events-panel {
         @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
@@ -335,8 +335,10 @@
         font-size: var(--kit-font-size);
     }
 
+    /* the gutter is kept, so the content doesn't narrow when the scrollbar comes */
     .panel {
         @apply flex flex-1 flex-col overflow-y-auto pb-2;
+        scrollbar-gutter: stable;
     }
 
     .muted {

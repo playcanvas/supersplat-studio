@@ -1,6 +1,7 @@
 import { loopTime } from '@playcanvas/supersplat-viewer/authoring';
 import type { SplatSequence } from '@playcanvas/supersplat-viewer/authoring';
-import type { ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
+import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
+import type { ExperienceSettingsV3, SceneBounds, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useState } from 'react';
 
 import type { Keying } from '../app/use-keying';
@@ -20,7 +21,9 @@ import {
     keyPose,
     keyTransform,
     moveKeys,
+    madeTrack,
     pasteKeys,
+    played,
     removeCut
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
@@ -39,7 +42,6 @@ import {
     trackClips
 } from '../scene/clips';
 import type { Clip, Sequence } from '../scene/clips';
-import { whenLabel, whensOf } from '../scene/events';
 import { elementLabel } from '../scene/names';
 import type { Scene, Selection } from '../scene/ops';
 import {
@@ -120,8 +122,8 @@ type TimelinePanelProps = {
     sequences: readonly (SplatSequence | null)[];
     /** A splat sequence being dragged from the Scene Manager, which drops in as a clip. */
     incoming: { splat: number; sequence: Sequence; label: string } | null;
-    /** Selects something, as the animation for its events in the inspector. */
-    onSelect: (selection: Selection) => void;
+    /** The splats' bounds, which a generated path set to auto chooses by; null before they're known. */
+    bounds: Readonly<SceneBounds> | null;
 };
 
 /**
@@ -139,7 +141,7 @@ const TimelinePanel = ({
     keyTarget,
     sequences,
     incoming,
-    onSelect
+    bounds
 }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
@@ -154,7 +156,9 @@ const TimelinePanel = ({
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [through, setThrough] = useState(false);
     const [clipboard, setClipboard] = useState<KeyClip | null>(null);
-    const posed = animation ? posedCamera(doc, animation) : null;
+    // as it plays: a generated path's tracks made, which preview and the camera looked through follow
+    const moving = useMemo(() => animation && played(doc, animation, bounds), [doc, animation, bounds]);
+    const posed = moving ? posedCamera(doc, moving) : null;
     // the camera looked through: the one the animation moves, or else the one selected
     const camera = posed ?? (keyTarget?.kind === 'camera' ? keyTarget.index : null);
     const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
@@ -201,10 +205,10 @@ const TimelinePanel = ({
     // moves follow (one changed and not keyed at its change, until the playhead moves), and the
     // view through the posed camera
     useEffect(() => {
-        if (!editor || !animation) return;
+        if (!editor || !moving) return;
         const apply = (t: number, changed: typeof pending) => {
-            const poses = cameraPoses(doc, animation, t);
-            const nodes = nodeTransforms(doc, animation, t);
+            const poses = cameraPoses(doc, moving, t);
+            const nodes = nodeTransforms(doc, moving, t);
             if (changed?.kind === 'camera') poses.set(changed.index, changed.pose);
             if (changed?.kind === 'node') nodes.set(changed.index, changed.transform);
             editor.setPreview({ animation: index, time: t, poses, nodes, through: through ? camera : null });
@@ -219,7 +223,7 @@ const TimelinePanel = ({
             off();
             editor.setPreview(null);
         };
-    }, [editor, doc, animation, index, camera, through, time, pending]);
+    }, [editor, doc, moving, index, camera, through, time, pending]);
 
     // the rows, keys, clips and ranges: a group per target, its tracks under it while it's open
     const animationIds = scene.ids.animations[index];
@@ -236,7 +240,9 @@ const TimelinePanel = ({
         if (!animation) return { rows, keys, clips, sources, ranges, keyTimes: [], rowTracks, incomingRow: null };
         // a dragged sequence lands on its splat's sequence track, open for it, or on a row of its own
         const incomingTrack = incoming
-            ? animation.tracks.findIndex((tr) => 'splat' in tr.target && tr.target.splat === incoming.splat && 'time' in tr.keyframes.values)
+            ? animation.tracks.findIndex(
+                  (tr) => isKeyed(tr) && 'splat' in tr.target && tr.target.splat === incoming.splat && 'time' in tr.keyframes.values
+              )
             : -1;
         let incomingRow: string | null = null;
         for (const group of groupTracks(animation, doc)) {
@@ -252,15 +258,19 @@ const TimelinePanel = ({
             });
             const members = new Map<number, string[]>();
             for (const ti of group.tracks) {
-                const track = animation.tracks[ti];
+                const own = animation.tracks[ti];
                 const { id: trackId, keys: keyIds } = animationIds.tracks[ti];
                 const row = `track:${trackId}`;
                 rowTracks.set(row, [ti]);
                 if (ti === incomingTrack) incomingRow = row;
-                if (open) rows.push({ key: row, depth: 1, label: trackLabel(track) });
+                if (open) rows.push({ key: row, depth: 1, label: trackLabel(own) });
+                // a generated camera path shows the keys the viewer makes, locked: it isn't keyed
+                const generated = !isKeyed(own);
+                const track = isKeyed(own) ? own : madeTrack(doc, own, bounds);
+                if (!track) continue;
                 const { times } = track.keyframes;
                 // a sequence's clips stand for its keys on its row, the repeats of a shorter track locked
-                const trackClipList = trackClips(track);
+                const trackClipList = generated ? null : trackClips(track);
                 if (trackClipList) {
                     const sequence = 'splat' in track.target ? (sequences[track.target.splat] ?? null) : null;
                     const clip = (c: Clip, id: string, locked?: boolean): TimelineClip => ({
@@ -281,6 +291,11 @@ const TimelinePanel = ({
                 }
                 const shown: number[] = [];
                 times.forEach((t, k) => {
+                    if (generated) {
+                        keys.push({ id: `${row}#${k}`, row, time: t, locked: true });
+                        shown.push(t);
+                        return;
+                    }
                     const id = keyIds[k];
                     const cutOut = k + 1 < times.length && Math.abs(times[k + 1] - t) < EPSILON;
                     const cutIn = k > 0 && Math.abs(times[k - 1] - t) < EPSILON;
@@ -309,7 +324,7 @@ const TimelinePanel = ({
         }
         const sorted = [...keyTimes].sort((a, b) => a - b);
         return { rows, keys, clips, sources, ranges, keyTimes: sorted, rowTracks, incomingRow };
-    }, [doc, animation, animationIds, duration, closed, sequences, incoming]);
+    }, [doc, animation, animationIds, duration, closed, sequences, incoming, bounds]);
 
     const span = useMemo(() => ({ start: 0, end: duration }), [duration]);
     const limits = useMemo(
@@ -398,15 +413,6 @@ const TimelinePanel = ({
         onStep: step,
         commands: { 'Shift+Enter': () => cut(activeRow), Enter: () => animation && keySelection() }
     });
-
-    // an animation with keys that nothing starts: no start, and no action plays it
-    // what plays it: the scene starting, and the sources whose events do
-    const onStart = !!doc.start?.animations?.includes(index);
-    const plays = whensOf(doc, (a) => a.action === 'playAnimation' && a.animation === index).map((w) =>
-        whenLabel(doc, w)
-    );
-    const playedBy = [...(onStart ? ['the scene starts'] : []), ...plays];
-    const started = playedBy.length > 0;
 
     const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
         if ('clip' in target) {
@@ -510,34 +516,6 @@ const TimelinePanel = ({
                         }
                         end={
                             <>
-                                {animation.tracks.length > 0 && !started && (
-                                    <Button
-                                        className="timeline-notice"
-                                        title="Nothing starts this animation in the experience: it isn't played on start, and no action plays it"
-                                        onClick={() =>
-                                            onChange({
-                                                ...scene,
-                                                doc: {
-                                                    ...doc,
-                                                    start: { ...doc.start, animations: [...(doc.start?.animations ?? []), index] }
-                                                }
-                                            })
-                                        }
-                                    >
-                                        Play on start
-                                    </Button>
-                                )}
-                                {started && (
-                                    <Button
-                                        className="timeline-when"
-                                        title={`Plays when ${playedBy.join(', or ')}. Its events are in the inspector`}
-                                        onClick={() =>
-                                            onSelect({ kind: 'animation', id: scene.ids.animations[index].id })
-                                        }
-                                    >
-                                        {`Plays when ${playedBy[0]}${playedBy.length > 1 ? ` +${playedBy.length - 1}` : ''}`}
-                                    </Button>
-                                )}
                                 <span className="timeline-facts">
                                     {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the selection'}`}
                                 </span>

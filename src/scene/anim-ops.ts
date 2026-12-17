@@ -7,15 +7,28 @@
 // cutAt; a cut keeps a key either side, so one left at a track's end becomes its inner half; a
 // track left with no keys is removed.
 
-import { sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
-import { isLocked } from '@playcanvas/supersplat-viewer/settings';
-import type { Animation, CameraPose, Track, TrackTarget, Transform } from '@playcanvas/supersplat-viewer/settings';
+import { generatedTrack, playedAnimation, sampleTrack } from '@playcanvas/supersplat-viewer/authoring';
+import type { PlayedAnimation } from '@playcanvas/supersplat-viewer/authoring';
+import { isKeyed, isLocked } from '@playcanvas/supersplat-viewer/settings';
+import type {
+    Animation,
+    CameraPose,
+    ExperienceSettingsV3,
+    GeneratedTrack,
+    SceneBounds,
+    Track,
+    TrackTarget,
+    Transform
+} from '@playcanvas/supersplat-viewer/settings';
+import { Vec3 } from 'playcanvas';
 
+import { writtenValues } from './animation';
 import { cameraPose, focusPoint, lookRotation, poseSpace } from './camera-pose';
+import { setStarted } from './events';
 import { elementLabel } from './names';
-import { addCameraNode, dropMap, makeAnimationIds, newId, rewrite } from './ops';
+import { addCameraNode, dropMap, makeAnimationIds, newId, parents, rewrite } from './ops';
 import type { Scene } from './ops';
-import { toQuaternion } from './transform';
+import { worldMatrix } from './transform';
 
 /** Frames a second an animation is shown and snapped in, when it doesn't say. */
 const DEFAULT_FRAME_RATE = 30;
@@ -38,11 +51,12 @@ type KeyClip = { track: string; offset: number; values: Record<string, number[]>
 type KeyEdit = { scene: Scene; selection: string[]; message?: string };
 
 // what a track writes: keys copy between tracks that write the same values on the same target
-const signature = (track: Track) =>
-    `${JSON.stringify(track.target)} ${Object.keys(track.keyframes.values).sort().join(',')}`;
+const signature = (track: Track | GeneratedTrack) =>
+    `${JSON.stringify(track.target)} ${writtenValues(track).sort().join(',')}`;
 
-// a track's keys with their ids
-const keysOf = (track: Track, ids: readonly string[]): Key[] => {
+// a track's keys with their ids; a generated one has none
+const keysOf = (track: Track | GeneratedTrack, ids: readonly string[]): Key[] => {
+    if (!isKeyed(track)) return [];
     const { times, values } = track.keyframes;
     return times.map((time, k) => ({
         id: ids[k],
@@ -101,11 +115,11 @@ const editTracks = (
 ): Scene => {
     const animation = doc.animations![index];
     const animationIds = ids.animations[index];
-    const tracks: Track[] = [];
+    const tracks: (Track | GeneratedTrack)[] = [];
     const trackIds: Scene['ids']['animations'][number]['tracks'] = [];
     let changed = false;
     animation.tracks.forEach((track, t) => {
-        const next = change(track, keysOf(track, animationIds.tracks[t].keys));
+        const next = isKeyed(track) ? change(track, keysOf(track, animationIds.tracks[t].keys)) : null;
         if (!next) {
             tracks.push(track);
             trackIds.push(animationIds.tracks[t]);
@@ -113,7 +127,7 @@ const editTracks = (
         }
         changed = true;
         if (!next.length) return;
-        const built = withKeys(track, next);
+        const built = withKeys(track as Track, next);
         tracks.push(built.track);
         trackIds.push({ id: animationIds.tracks[t].id, keys: built.ids });
     });
@@ -331,7 +345,7 @@ const sameTarget = (a: TrackTarget, b: TrackTarget) => JSON.stringify(a) === JSO
 // a target's tracks in an animation that write any of `names`
 const targetTracks = (animation: Animation, target: TrackTarget, names: readonly string[]) =>
     animation.tracks.flatMap((track, t) =>
-        sameTarget(track.target, target) && names.some((n) => track.keyframes.values[n]) ? [t] : []
+        sameTarget(track.target, target) && writtenValues(track).some((n) => names.includes(n)) ? [t] : []
     );
 
 /**
@@ -346,6 +360,7 @@ const targetTracks = (animation: Animation, target: TrackTarget, names: readonly
 const valueKeyState = (animation: Animation, target: TrackTarget, name: string, time: number) => {
     const track = targetTracks(animation, target, [name]).map((t) => animation.tracks[t])[0];
     if (!track) return 'none' as const;
+    if (!isKeyed(track)) return 'animated' as const;
     return track.keyframes.times.some((k) => same(k, time)) ? ('keyed' as const) : ('animated' as const);
 };
 
@@ -363,6 +378,9 @@ const keyValues = (
 ): KeyEdit | string => {
     const animation = scene.doc.animations![index];
     const tracks = targetTracks(animation, target, Object.keys(values));
+    if (tracks.some((t) => !isKeyed(animation.tracks[t]))) {
+        return 'Its camera path is generated: turn it into keys in the animation to key it';
+    }
     if (!tracks.length) {
         if (time > animation.duration + EPSILON) return 'The playhead is past the animation’s end';
         const track: Track = {
@@ -517,7 +535,7 @@ const keyPose = (
     const animation = scene.doc.animations![index];
     const values: Record<string, number[]> = { position: [...pose.position] };
     if (turnsBy(animation, cam.node) === 'lookAt') values.lookAt = [...pose.lookAt];
-    else values.rotation = toQuaternion(lookRotation(pose.position, pose.lookAt));
+    else values.rotation = [...lookRotation(pose.position, pose.lookAt)];
     const placed = keyValues(scene, index, { node: cam.node }, values, time, prefer);
     if (typeof placed === 'string') return placed;
     const lens = keyValues(placed.scene, index, { camera }, { fov: [pose.fov] }, time, prefer);
@@ -562,7 +580,7 @@ const keyTransform = (
         if (otherMoved(scene, index, node) >= 0) return 'This animation already moves another camera';
         values.lookAt = focusPoint(transform, camera.focus);
     } else {
-        values.rotation = toQuaternion(transform.rotation);
+        values.rotation = [...transform.rotation];
     }
     return keyValues(scene, index, { node }, values, time, prefer);
 };
@@ -786,10 +804,10 @@ const frameOf = (animation: Animation, time: number) => Math.round(time * frameR
 const setDuration = ({ doc, ids }: Scene, index: number, duration: number): Scene | string => {
     const animation = doc.animations![index];
     if (!(duration > 0)) return 'An animation needs a length';
-    const linked = (track: Track) => same(track.duration, animation.duration);
+    const linked = (track: Track | GeneratedTrack) => same(track.duration, animation.duration);
     const last = Math.max(
         0,
-        ...animation.tracks.filter(linked).flatMap((t) => t.keyframes.times),
+        ...animation.tracks.filter(linked).flatMap((t) => (isKeyed(t) ? t.keyframes.times : [])),
         ...(animation.markers ?? []).map((m) => m.time)
     );
     if (last > duration + EPSILON) return `There are keys up to frame ${frameOf(animation, last)}`;
@@ -815,7 +833,7 @@ const setTrackDuration = ({ doc, ids }: Scene, index: number, track: number, dur
     const animation = doc.animations![index];
     const current = animation.tracks[track];
     if (!(duration > 0)) return 'A track needs a length';
-    const last = Math.max(...current.keyframes.times);
+    const last = isKeyed(current) ? Math.max(...current.keyframes.times) : 0;
     if (last > duration + EPSILON) return `The track has keys up to frame ${frameOf(animation, last)}`;
     const tracks = animation.tracks.slice();
     tracks[track] = { ...current, duration };
@@ -824,9 +842,184 @@ const setTrackDuration = ({ doc, ids }: Scene, index: number, track: number, dur
     return { doc: { ...doc, animations }, ids };
 };
 
+/** How long a camera path takes to go round in an animation that had nothing in it, seconds. */
+const PATH_DURATION = 20;
+
+/**
+ * Whether a node rests inside the splats' bounds, world space, edges included: what an `auto`
+ * camera path chooses by, as the viewer does.
+ *
+ * @param doc - The document.
+ * @param node - The node.
+ * @param bounds - The splats' bounds, or null before they're known (then outside).
+ * @returns Whether it does.
+ */
+const restsInside = (doc: ExperienceSettingsV3, node: number, bounds: Readonly<SceneBounds> | null) => {
+    if (!bounds || !doc.nodes[node]) return false;
+    const p = worldMatrix(doc, node, parents(doc)).getTranslation(new Vec3());
+    const { center, halfExtents } = bounds;
+    return [p.x, p.y, p.z].every((v, i) => Math.abs(v - center[i]) <= halfExtents[i]);
+};
+
+/**
+ * A generated track as the viewer plays it: keyed.
+ *
+ * @param doc - The document.
+ * @param track - The generated track.
+ * @param bounds - The splats' bounds, which `auto` chooses by; null before they're known.
+ * @returns The keyed track, or null when its node places no camera.
+ */
+const madeTrack = (doc: ExperienceSettingsV3, track: GeneratedTrack, bounds: Readonly<SceneBounds> | null) =>
+    generatedTrack(doc, track, () => restsInside(doc, track.target.node, bounds));
+
+/**
+ * An animation as it plays: each generated track made, keyed.
+ *
+ * @param doc - The document.
+ * @param animation - The animation.
+ * @param bounds - The splats' bounds, which `auto` chooses by; null before they're known.
+ * @returns The animation, every track keyed.
+ */
+const played = (
+    doc: ExperienceSettingsV3,
+    animation: Animation,
+    bounds: Readonly<SceneBounds> | null
+): PlayedAnimation => playedAnimation(doc, animation, (node) => restsInside(doc, node, bounds));
+
+/**
+ * The camera path an animation gives a camera: on its node, or on the locked camera handing the
+ * view to it, which moves for it.
+ *
+ * @param doc - The document.
+ * @param animation - The animation.
+ * @param camera - The camera's index.
+ * @returns The generated track, or undefined.
+ */
+const cameraPath = (doc: ExperienceSettingsV3, animation: Animation, camera: number) => {
+    const cameras = doc.elements?.camera ?? [];
+    const nodes = new Set(
+        cameras.flatMap((c, i) => (i === camera || (isLocked(c) && c.controls?.takeover === camera) ? [c.node] : []))
+    );
+    return animation.tracks.find((t): t is GeneratedTrack => !isKeyed(t) && nodes.has(t.target.node));
+};
+
+/**
+ * Gives an animation a camera path the viewer generates, changes its path or camera, or takes it
+ * away (null). Only a locked camera is animated: one the user moves gets the locked camera
+ * handing the view to it, a new "Tour" if there's none, as keying does. Refused while the
+ * animation moves a camera with keys, as one animation moves one camera. An animation with
+ * nothing in it yet takes the path's length, 20 seconds, and loops.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param camera - The camera it moves.
+ * @param path - The path, or null for none.
+ * @returns The scene, or why it can't be done.
+ */
+const setCameraPath = (
+    scene: Scene,
+    index: number,
+    camera: number,
+    path: GeneratedTrack['generate'] | null
+): Scene | string => {
+    const animation = scene.doc.animations?.[index];
+    const cameras = scene.doc.elements?.camera ?? [];
+    if (!animation || !cameras[camera]) return scene;
+    const at = animation.tracks.findIndex((t) => !isKeyed(t));
+    if (path === null) {
+        if (at < 0) return scene;
+        const animations = scene.doc.animations!.slice();
+        animations[index] = { ...animation, tracks: animation.tracks.filter((_, t) => t !== at) };
+        const idList = scene.ids.animations.slice();
+        idList[index] = { ...idList[index], tracks: idList[index].tracks.filter((_, t) => t !== at) };
+        return { doc: { ...scene.doc, animations }, ids: { ...scene.ids, animations: idList } };
+    }
+    let next = scene;
+    let moved = camera;
+    if (!isLocked(cameras[camera])) {
+        const handing = cameras.findIndex((c) => isLocked(c) && c.controls?.takeover === camera);
+        if (handing >= 0) moved = handing;
+        else ({ scene: next, camera: moved } = keyedCamera(scene, index, camera));
+    }
+    const node = next.doc.elements!.camera![moved].node;
+    const keyed = animation.tracks.find(
+        (t) => isKeyed(t) && 'node' in t.target && writtenValues(t).some((n) => PLACE_NAMES.includes(n))
+    );
+    if (keyed) {
+        const by = cameras.findIndex((c) => 'node' in keyed.target && c.node === keyed.target.node);
+        return `It moves ${by >= 0 ? cameraName(scene, by) : 'a camera'} with keys already: one animation moves one camera`;
+    }
+    const fresh = animation.tracks.length === 0;
+    const duration = fresh ? PATH_DURATION : animation.duration;
+    const track: GeneratedTrack = {
+        target: { node },
+        generate: path,
+        duration: at >= 0 ? animation.tracks[at].duration : duration,
+        loopMode: at >= 0 ? animation.tracks[at].loopMode : 'repeat'
+    };
+    const tracks = at >= 0 ? animation.tracks.map((t, i) => (i === at ? track : t)) : [...animation.tracks, track];
+    const animations = next.doc.animations!.slice();
+    animations[index] = { ...animation, ...(fresh && { duration, loopMode: 'repeat' as const }), tracks };
+    const idList = next.ids.animations.slice();
+    if (at < 0) idList[index] = { ...idList[index], tracks: [...idList[index].tracks, { id: newId(), keys: [] }] };
+    return { doc: { ...next.doc, animations }, ids: { ...next.ids, animations: idList } };
+};
+
+/**
+ * Turns a generated camera path into keys, as the viewer makes it, to edit them.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param track - The generated track's index.
+ * @param bounds - The splats' bounds, which an `auto` path chooses by; null before they're known.
+ * @returns The scene.
+ */
+const keyCameraPath = (
+    { doc, ids }: Scene,
+    index: number,
+    track: number,
+    bounds: Readonly<SceneBounds> | null
+): Scene => {
+    const animation = doc.animations?.[index];
+    const generated = animation?.tracks[track];
+    if (!animation || !generated || isKeyed(generated)) return { doc, ids };
+    const made = madeTrack(doc, generated, bounds);
+    if (!made) return { doc, ids };
+    const animations = doc.animations!.slice();
+    animations[index] = { ...animation, tracks: animation.tracks.map((t, i) => (i === track ? made : t)) };
+    const idList = ids.animations.slice();
+    const trackIds = idList[index].tracks.slice();
+    trackIds[track] = { id: trackIds[track].id, keys: made.keyframes.times.map(newId) };
+    idList[index] = { ...idList[index], tracks: trackIds };
+    return { doc: { ...doc, animations }, ids: { ...ids, animations: idList } };
+};
+
+/**
+ * Adds the idle animation a new experience starts with, as every v2 scene without an animation of
+ * its own had: an automatic path, on a camera (the locked one handing over to it), started with
+ * the experience and shown first in the timeline.
+ *
+ * @param scene - The document and its ids.
+ * @param camera - The camera.
+ * @returns The scene.
+ */
+const addIdle = (scene: Scene, camera: number): Scene => {
+    const added = addAnimation(scene).scene;
+    const index = added.doc.animations!.length - 1;
+    const animations = added.doc.animations!.slice();
+    animations[index] = { ...animations[index], name: freeName(scene.doc.animations ?? [], 'Idle', 'Idle') };
+    const made = setCameraPath({ ...added, doc: { ...added.doc, animations } }, index, camera, 'auto');
+    if (typeof made === 'string') return scene;
+    // it opens the experience on the camera it moves
+    const started = setStarted(made.doc, index, true);
+    return { ...made, doc: { ...started, start: { ...started.start, timeline: started.start?.timeline ?? index } } };
+};
+
 export type { KeyClip, KeyEdit };
 export {
     addAnimation,
+    addIdle,
+    cameraPath,
     addSequence,
     keyFade,
     keyPose,
@@ -847,7 +1040,12 @@ export {
     duplicateKeys,
     EPSILON,
     frameRate,
+    keyCameraPath,
+    madeTrack,
     moveKeys,
+    played,
+    restsInside,
+    setCameraPath,
     pasteKeys,
     removeCut
 };

@@ -1,8 +1,9 @@
-import type { CameraPose } from '@playcanvas/supersplat-viewer/settings';
+import type { CameraPose, GeneratedTrack } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { EditorTarget } from '../editor/editor';
 import {
+    cameraPath,
     DEFAULT_FRAME_RATE,
     frameRate,
     keyFade,
@@ -10,6 +11,7 @@ import {
     keySound,
     keyTransform,
     keyVisible,
+    setCameraPath,
     unkey,
     valueKeyState
 } from '../scene/anim-ops';
@@ -17,6 +19,7 @@ import type { KeyEdit } from '../scene/anim-ops';
 import { cameraFade, cameraPoses, nodeTransforms, soundValue, splatVisible, timelineIndex } from '../scene/animation';
 import type { NodeTransform } from '../scene/animation';
 import type { Scene } from '../scene/ops';
+import { nearAngles } from '../scene/transform';
 import { createTimeSignal } from '../ui-kit';
 import type { KeyState } from '../ui-kit';
 
@@ -169,6 +172,42 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
          */
         unkeyVisible: (splat: number) => {
             if (scene && animation) commit(unkey(scene, index, { splat }, at()));
+        },
+        /**
+         * The camera path the previewed animation gives a camera, on it or the locked camera
+         * handing the view to it.
+         *
+         * @param camera - The camera's index.
+         * @returns The generated track, or undefined.
+         */
+        cameraPath: (camera: number) => (scene && animation ? cameraPath(scene.doc, animation, camera) : undefined),
+        /**
+         * Gives a camera a path the viewer generates in the previewed animation, changes it, or
+         * takes it away (null), as keying its pose would place it.
+         *
+         * @param camera - The camera's index.
+         * @param path - The path, or null for none.
+         */
+        setCameraPath: (camera: number, path: GeneratedTrack['generate'] | null) => {
+            if (scene && animation) commit(setCameraPath(scene, index, camera, path));
+        },
+        /**
+         * A transform the gizmo made, its rotation unwrapped toward the one shown at the playhead,
+         * so a turn past 180° keys as far as it went.
+         *
+         * @param node - The node's index.
+         * @param transform - Its transform, as the entity reports it.
+         * @returns The transform.
+         */
+        turnedFromShown: (node: number, transform: NodeTransform): NodeTransform => {
+            const shown =
+                current?.kind === 'node' && current.index === node
+                    ? current.transform
+                    : scene && animation
+                      ? nodeTransforms(scene.doc, animation, at()).get(node)
+                      : undefined;
+            const near = shown?.rotation ?? scene?.doc.nodes[node]?.transform?.rotation ?? [0, 0, 0];
+            return { ...transform, rotation: nearAngles(transform.rotation, near) };
         },
         shownTransform: (node: number, t: number): NodeTransform | undefined => {
             if (!scene || !animation) return undefined;

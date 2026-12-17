@@ -7,6 +7,7 @@ import { Mat4, Quat, Vec3 } from 'playcanvas';
 import type { FitSplat } from '../convert/collision/fit';
 import type { Generation, ShapeIn } from '../convert/collision/generate';
 
+import { writtenValues } from './animation';
 import { cameraPose, poseSpace } from './camera-pose';
 import { parents } from './ops';
 import type { CollisionSettings } from './studio-file';
@@ -38,7 +39,7 @@ const splatMoves = (doc: ExperienceSettingsV3, index: number): string | null => 
             (track) =>
                 'node' in track.target &&
                 chain.has(track.target.node) &&
-                Object.keys(track.keyframes.values).some((name) => TRANSFORM_VALUES.includes(name))
+                writtenValues(track).some((name) => TRANSFORM_VALUES.includes(name))
         )
     );
     return keyed ? 'Moves in an animation' : null;

@@ -22,6 +22,8 @@ const GROUP_LABELS: Record<string, string> = { volume: 'Volumes', annotation: 'A
 // the row standing for the scene starting, which the `start` fields hold
 const START = 'scene:start';
 
+const isSame = (a: Action, b: Action) => JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * Every source, grouped by kind, with the events not already among a target's rows, for a picker.
  *
@@ -55,10 +57,12 @@ type WhenRowsProps = {
     matches: (action: Action) => boolean;
     /** The action a new row adds. */
     action: Action;
+    /** An action a new row adds before it, unless its list has it already. */
+    also?: Action;
     /** Something to know about a row. */
     warning?: (when: When) => string | undefined;
-    /** "The scene starts", where the target has a start field for it. */
-    start?: { on: boolean; set: (on: boolean) => void };
+    /** "The scene starts", where the target has a start field for it, and something to know about it. */
+    start?: { on: boolean; set: (on: boolean) => void; warning?: string };
     /** What shows with no rows. */
     empty?: string;
 };
@@ -71,10 +75,10 @@ type WhenRowsProps = {
  * @param props - The document, what a change does, and what the rows mean.
  * @returns The rows.
  */
-const WhenRows = ({ doc, onChange, title, matches, action, warning, start, empty }: WhenRowsProps) => {
+const WhenRows = ({ doc, onChange, title, matches, action, also, warning, start, empty }: WhenRowsProps) => {
     const whens = whensOf(doc, matches);
     const rows = [
-        ...(start?.on ? [{ key: START, label: 'the scene starts', icon: 'colors' }] : []),
+        ...(start?.on ? [{ key: START, label: 'the scene starts', icon: 'colors', warning: start.warning }] : []),
         ...whens.map((when) => ({
             key: whenKey(when),
             label: whenLabel(doc, when),
@@ -116,7 +120,11 @@ const WhenRows = ({ doc, onChange, title, matches, action, warning, start, empty
                     empty="Add a volume, an annotation or an animation first"
                     onPick={(source, event) => {
                         if (source === 'scene') start?.set(true);
-                        else onChange(addWhen(doc, parseWhenKey(`${source}:${event}`), action, matches));
+                        else {
+                            const when = parseWhenKey(`${source}:${event}`);
+                            const before = also ? addWhen(doc, when, also, (a) => isSame(a, also)) : doc;
+                            onChange(addWhen(before, when, action, matches));
+                        }
                     }}
                 />
             }
