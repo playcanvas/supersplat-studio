@@ -4,7 +4,7 @@
 // shape gizmo on a selected volume or 3D sound to size it. The viewer's own controls move the view.
 // A click selects what's under the pointer (a camera's frustum, else a volume's outline, else a
 // sound's sphere, else the node of the splat there), and a double-click
-// focuses on it. Place puts a volume where the user clicks and sizes it by dragging out, or an
+// turns the view to face it. Place puts a volume where the user clicks and sizes it by dragging out, or an
 // annotation (its node) on the splat the user clicks. None of
 // it shows while the experience plays, or in preview, which shows the scene as a visitor sees it
 // from wherever the view is. A splat's bounds and a camera's path show only while it's selected.
@@ -1050,8 +1050,9 @@ class Editor {
     }
 
     // A double-click on a camera's icon or frustum frames it (the first click selected it); on a
-    // gizmo's handle, nothing; elsewhere, the view glides to orbit the point of the splats under
-    // the pointer, keeping its distance, or stays where it is if there are none there
+    // gizmo's handle, nothing; elsewhere, the view turns where it stands to face the point of the
+    // splats under the pointer, and orbits it, as the viewer's double-click does; or stays as it is
+    // if there are none there
     private async doubleClick(e: MouseEvent) {
         if (!this.editing || e.button !== 0) return;
         // the camera pressed, not the selection, which reaches the editor after the first click
@@ -1068,7 +1069,7 @@ class Editor {
             return;
         }
         const point = await this.pickAt(e);
-        if (point && this.editing) this.glideTo(point);
+        if (point && this.editing) this.face(point);
     }
 
     // Which splat a picked point is on: the picker gives a point, not a splat, so the one whose
@@ -1684,8 +1685,15 @@ class Editor {
         this.readView();
     }
 
-    // Glides the view to orbit a point, keeping its direction, from a distance: its own when omitted
-    private glideTo(target: Vec3, distance = this.view.distance) {
+    // Turns the view where it stands to face a point, gliding, and orbits it
+    private face(target: Vec3) {
+        const { eye, fov } = this.view;
+        this.viewer.state.cameraMode = 'orbit';
+        setEditView(this.viewer, array(eye, 6), array(target, 6), fov, true);
+    }
+
+    // Glides the view to orbit a point, keeping its direction, from a distance
+    private glideTo(target: Vec3, distance: number) {
         const { eye, fov } = this.view;
         const back = eye.clone().sub(this.view.target).normalize().mulScalar(distance);
         this.viewer.state.cameraMode = 'orbit';
