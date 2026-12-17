@@ -13,7 +13,10 @@ type Shortcuts = {
     splat: number | null;
     undo: () => void;
     redo: () => void;
-    setTool: (tool: Tool) => void;
+    /** Chooses a tool, or puts it down if it's the one chosen. */
+    toggleTool: (tool: Tool) => void;
+    /** Switches the view between orbit and fly. */
+    toggleCameraMode: () => void;
     toggleTimeline: () => void;
     togglePreview: () => void;
 };
@@ -25,8 +28,10 @@ const typingIn = (target: EventTarget | null) =>
     (target instanceof HTMLInputElement && target.type === 'text');
 
 /**
- * Studio's keyboard: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing W move, E rotate, F frame
- * the selection, T show or hide the timeline and P preview. None while typing, flying, or with Alt held.
+ * Studio's keyboard, as SuperSplat's editor has it: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing
+ * 1 move, 2 rotate, 3 scale (each again puts the tool down), V orbit or fly, F frame the selection,
+ * ⇧F back to the first view, T show or hide the timeline and P preview. W A S D, Q E and the arrows
+ * are the view's own, as the visitor's. None while typing, or with Alt held.
  *
  * @param shortcuts - Whether a dialog is up or editing, and what the keys do.
  */
@@ -38,7 +43,8 @@ const useShortcuts = ({
     splat,
     undo,
     redo,
-    setTool,
+    toggleTool,
+    toggleCameraMode,
     toggleTimeline,
     togglePreview
 }: Shortcuts) => {
@@ -54,12 +60,18 @@ const useShortcuts = ({
                 if (key === 'z' && !e.shiftKey) undo();
                 else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
                 else return;
-            } else if (e.altKey || editor?.camera.flying) {
+            } else if (e.altKey) {
                 return;
-            } else if (key === 'w') {
-                setTool('translate');
-            } else if (key === 'e') {
-                setTool('rotate');
+            } else if (e.code === 'Digit1') {
+                toggleTool('translate');
+            } else if (e.code === 'Digit2') {
+                toggleTool('rotate');
+            } else if (e.code === 'Digit3') {
+                toggleTool('scale');
+            } else if (key === 'v') {
+                toggleCameraMode();
+            } else if (key === 'f' && e.shiftKey) {
+                editor?.resetView();
             } else if (key === 'f') {
                 editor?.focus(splat ?? undefined);
             } else if (key === 't') {
@@ -73,7 +85,19 @@ const useShortcuts = ({
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [dialog, onCancelDialog, editing, editor, splat, undo, redo, setTool, toggleTimeline, togglePreview]);
+    }, [
+        dialog,
+        onCancelDialog,
+        editing,
+        editor,
+        splat,
+        undo,
+        redo,
+        toggleTool,
+        toggleCameraMode,
+        toggleTimeline,
+        togglePreview
+    ]);
 };
 
 export { useShortcuts };

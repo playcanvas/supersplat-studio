@@ -17,9 +17,10 @@ type ViewerViewProps = {
     document: ExperienceSettingsV3;
     /** Whether the experience plays, rather than being edited. */
     playing: boolean;
-    /** What the move and rotate gizmos are on. */
+    /** What the transform gizmo is on. */
     target: EditorTarget | null;
-    tool: Tool;
+    /** The transform tool, or none. */
+    tool: Tool | null;
     onSelect: (target: Picked | null) => void;
     onCommit: (edit: ViewportEdit) => void;
     /** Place was armed on a volume or one of its shapes, or ended (null). */

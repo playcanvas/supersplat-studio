@@ -26,6 +26,8 @@
     /* toolbar controls only */
     --kit-toolbar-hover: #2c2c2c;
     --kit-toolbar-well: #232323;
+    --kit-switch-ghost: #1f1f1f;
+    --kit-switch-dimmed: #242424;
 
     /* --- text and glyphs --- */
     --kit-text-primary: #fff;

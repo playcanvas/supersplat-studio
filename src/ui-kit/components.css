@@ -929,6 +929,149 @@
         background: var(--kit-accent);
     }
 
+    /* two modes on a dark well, the knob sliding to the chosen one: the editor's .toolbar-switch */
+    .kit-toolbar-switch {
+        position: relative;
+        display: flex;
+        flex-shrink: 0;
+        margin: 0 1px;
+        overflow: hidden;
+        border-radius: var(--kit-radius-island);
+        background: var(--kit-bg-darkest);
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-switch {
+        flex-direction: column;
+        margin: 1px 0;
+    }
+
+    .kit-toolbar-switch-knob {
+        position: absolute;
+        top: 0;
+        left: 0;
+        box-sizing: border-box;
+        width: var(--kit-toolbar-control);
+        height: var(--kit-toolbar-control);
+        border: 2px solid var(--kit-bg-darkest);
+        border-radius: var(--kit-radius-island) 0 0 var(--kit-radius-island);
+        background: var(--kit-bg-dark);
+        background-clip: padding-box;
+        pointer-events: none;
+        transition:
+            transform var(--kit-transition-switch),
+            border-radius var(--kit-transition-switch),
+            background-color 0.06s ease-out;
+    }
+
+    .kit-toolbar-switch.second .kit-toolbar-switch-knob {
+        border-radius: 0 var(--kit-radius-island) var(--kit-radius-island) 0;
+        transform: translateX(100%);
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-switch .kit-toolbar-switch-knob {
+        border-radius: var(--kit-radius-island) var(--kit-radius-island) 0 0;
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-switch.second .kit-toolbar-switch-knob {
+        border-radius: 0 0 var(--kit-radius-island) var(--kit-radius-island);
+        transform: translateY(100%);
+    }
+
+    .kit-toolbar-switch-option {
+        position: relative;
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: var(--kit-toolbar-control);
+        height: var(--kit-toolbar-control);
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--kit-glyph-disabled);
+        cursor: pointer;
+    }
+
+    /* the ghost knob, where the knob would go, inset as it is */
+    .kit-toolbar-switch-option::before {
+        position: absolute;
+        inset: 2px;
+        border-radius: 0 calc(var(--kit-radius-island) - 2px) calc(var(--kit-radius-island) - 2px) 0;
+        background: var(--kit-switch-ghost);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.06s ease-out;
+        content: '';
+    }
+
+    .kit-toolbar-switch.second .kit-toolbar-switch-option::before {
+        border-radius: calc(var(--kit-radius-island) - 2px) 0 0 calc(var(--kit-radius-island) - 2px);
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-switch .kit-toolbar-switch-option::before {
+        border-radius: 0 0 calc(var(--kit-radius-island) - 2px) calc(var(--kit-radius-island) - 2px);
+    }
+
+    .kit-toolbar.vertical > .kit-toolbar-switch.second .kit-toolbar-switch-option::before {
+        border-radius: calc(var(--kit-radius-island) - 2px) calc(var(--kit-radius-island) - 2px) 0 0;
+    }
+
+    .kit-toolbar-switch-option svg {
+        position: relative;
+        flex-shrink: 0;
+        transition:
+            color var(--kit-transition-switch),
+            transform 0.1s ease-out;
+    }
+
+    .kit-toolbar-switch-option > svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .kit-toolbar-switch-option.active {
+        color: var(--kit-glyph-active);
+        cursor: default;
+    }
+
+    .kit-toolbar-switch-option:not(:disabled, .active):hover:not(:active) {
+        color: var(--kit-glyph-active);
+    }
+
+    .kit-toolbar-switch-option:not(:disabled, .active):hover:not(:active)::before {
+        opacity: 1;
+        transition: none;
+    }
+
+    .kit-toolbar-switch-option:not(:disabled):active svg {
+        transform: scale(0.92);
+        transition: none;
+    }
+
+    .kit-toolbar-switch-option:focus-visible {
+        outline: none;
+        box-shadow: var(--kit-ring-focus);
+    }
+
+    .kit-toolbar-switch-option:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    /* previewing the other mode dims the chosen one */
+    .kit-toolbar-switch:has(.kit-toolbar-switch-option:not(:disabled, .active):hover:not(:active))
+        .kit-toolbar-switch-knob {
+        background-color: var(--kit-switch-dimmed);
+        transition:
+            transform var(--kit-transition-switch),
+            border-radius var(--kit-transition-switch);
+    }
+
+    .kit-toolbar-switch:has(.kit-toolbar-switch-option:not(:disabled, .active):hover:not(:active))
+        .kit-toolbar-switch-option.active {
+        color: var(--kit-glyph-default);
+    }
+
     .kit-toolbar-separator {
         flex-shrink: 0;
         background: var(--kit-bg-primary);

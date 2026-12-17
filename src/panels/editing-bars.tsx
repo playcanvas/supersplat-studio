@@ -12,6 +12,7 @@ import {
     Toolbar,
     ToolbarButton,
     ToolbarSeparator,
+    ToolbarSwitch,
     ToolbarTool,
     ToolbarWell,
     ToggleRow
@@ -22,8 +23,12 @@ type EditToolbarProps = {
     canRedo: boolean;
     onUndo: () => void;
     onRedo: () => void;
-    tool: Tool;
+    /** The tool chosen, or none; choosing it again puts it down. */
+    tool: Tool | null;
     onTool: (tool: Tool) => void;
+    /** How the view moves, and what switches it. */
+    cameraMode: 'orbit' | 'fly';
+    onCameraMode: (mode: 'orbit' | 'fly') => void;
     canPlay: boolean;
     onPlay: () => void;
     /** What the view shows, by kind, and what changes it. */
@@ -84,7 +89,7 @@ const ShowButton = ({ shown, onShown, disabled }: { shown: Shown; onShown: (show
 
 /**
  * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
- * move and rotate, what the view shows, preview, and play.
+ * move, rotate and scale, orbit or fly, what the view shows, preview, and play.
  *
  * @param props - What can be done, the tool chosen, and what each does.
  * @returns The toolbar.
@@ -96,6 +101,8 @@ const EditToolbar = ({
     onRedo,
     tool,
     onTool,
+    cameraMode,
+    onCameraMode,
     canPlay,
     onPlay,
     shown,
@@ -111,19 +118,35 @@ const EditToolbar = ({
             <ToolbarTool
                 icon="move"
                 label="Move"
-                title="Move (W)"
+                title="Move (1)"
                 active={tool === 'translate'}
                 onClick={() => onTool('translate')}
             />
             <ToolbarTool
                 icon="rotate"
                 label="Rotate"
-                title="Rotate (E)"
+                title="Rotate (2)"
                 active={tool === 'rotate'}
                 onClick={() => onTool('rotate')}
             />
+            <ToolbarTool
+                icon="scale"
+                label="Scale"
+                title="Scale (3)"
+                active={tool === 'scale'}
+                onClick={() => onTool('scale')}
+            />
         </ToolbarWell>
         <ToolbarSeparator />
+        <ToolbarSwitch
+            label="Camera"
+            options={[
+                { value: 'orbit', icon: 'orbit-camera', label: 'Orbit', title: 'Orbit (V)' },
+                { value: 'fly', icon: 'fly-camera', label: 'Fly', title: 'Fly: W A S D, Q E (V)' }
+            ]}
+            value={cameraMode}
+            onChange={onCameraMode}
+        />
         <ShowButton shown={shown} onShown={onShown} disabled={preview} />
         <ToolbarTool
             icon="rendering"

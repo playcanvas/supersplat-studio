@@ -47,7 +47,15 @@ export { rowHeight, TRACK_ROW_HEIGHT, TrackList } from './track-list';
 export type { TrackRow } from './track-list';
 export { Transport, TransportButton, useTimelineShortcuts } from './transport';
 export type { StepUnit } from './transport';
-export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell } from './toolbar';
+export {
+    Toolbar,
+    ToolbarButton,
+    ToolbarPanelButton,
+    ToolbarSeparator,
+    ToolbarSwitch,
+    ToolbarTool,
+    ToolbarWell
+} from './toolbar';
 export { TreeView } from './tree';
 export { SourcePicker, WhenList } from './when-list';
 export type { PickerEvent, PickerGroup, PickerSource, WhenRow } from './when-list';

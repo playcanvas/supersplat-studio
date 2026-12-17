@@ -90,7 +90,9 @@ const App = () => {
     const [editor, setEditor] = useState<Editor | null>(null);
     // playing the experience, rather than editing it
     const [playing, setPlaying] = useState(false);
-    const [tool, setTool] = useState<Tool>('translate');
+    const [tool, setTool] = useState<Tool | null>('translate');
+    // a tool chosen again is put down
+    const toggleTool = useCallback((next: Tool) => setTool((was) => (was === next ? null : next)), []);
     // what the view shows, by kind, and the volume Place is armed on
     const [shown, setShown] = useState<Shown>(SHOW_ALL);
     const [preview, setPreview] = useState(false);
@@ -536,6 +538,22 @@ const App = () => {
         setDiscarding(null);
         restoring.current();
     }, []);
+    // How the editing view moves, as the viewer has it: V and the toolbar switch it, and the
+    // movement keys in orbit switch to fly
+    const [cameraMode, setCameraMode] = useState<'orbit' | 'fly'>('orbit');
+    useEffect(() => {
+        if (!viewer) return;
+        const read = () => setCameraMode(viewer.state.cameraMode === 'fly' ? 'fly' : 'orbit');
+        read();
+        const handle = viewer.events.on('cameraMode:changed', read);
+        return () => handle.off();
+    }, [viewer]);
+    const chooseCameraMode = useCallback((mode: 'orbit' | 'fly') => editor?.setCameraMode(mode), [editor]);
+    const toggleCameraMode = useCallback(
+        () => chooseCameraMode(cameraMode === 'orbit' ? 'fly' : 'orbit'),
+        [chooseCameraMode, cameraMode]
+    );
+
     // a splat selected in the outliner, which F frames (the viewport has no gizmo on it)
     const selectedSplat =
         scene && selection.kind === 'element' && selection.type === 'splat' ? indexOf(scene.ids, selection) : -1;
@@ -547,7 +565,8 @@ const App = () => {
         splat: selectedSplat >= 0 ? selectedSplat : null,
         undo,
         redo,
-        setTool,
+        toggleTool,
+        toggleCameraMode,
         toggleTimeline,
         togglePreview: () => setPreview((on) => !on)
     });
@@ -1368,7 +1387,9 @@ const App = () => {
                                 onUndo={undo}
                                 onRedo={redo}
                                 tool={tool}
-                                onTool={setTool}
+                                onTool={toggleTool}
+                                cameraMode={cameraMode}
+                                onCameraMode={chooseCameraMode}
                                 canPlay={loaded}
                                 onPlay={() => setPlaying(true)}
                                 shown={shown}

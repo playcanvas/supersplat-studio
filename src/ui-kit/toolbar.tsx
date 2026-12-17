@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { Icon } from './icon';
 
 // The editor's toolbar vocabulary (toolbar.scss): 38px square icon controls on a bar. A button is
-// an action; tools sit in a well, one of them chosen; a panel button opens a side panel and shows
-// it's open with an accent bar. Contents are the app's.
+// an action; tools sit in a well, one of them chosen or none; a switch chooses between two modes; a
+// panel button opens a side panel and shows it's open with an accent bar. Contents are the app's.
 
 type ToolbarProps = {
     /** Laid out down, as the editor's right toolbar, or across, as its bottom toolbar. */
@@ -74,7 +74,7 @@ const control = (kind: string, { icon, label, title, onClick, disabled, classNam
 const ToolbarButton = (props: ControlProps) => control('kit-toolbar-button', props);
 
 /**
- * A well holding a set of tools, one of them chosen.
+ * A well holding a set of tools, one of them chosen, or none.
  *
  * @param props - The tools.
  * @param props.children - The tools.
@@ -90,6 +90,61 @@ const ToolbarWell = ({ children }: { children?: ReactNode }) => <div className="
  */
 const ToolbarTool = ({ active, ...props }: ControlProps & { active: boolean }) =>
     control('kit-toolbar-tool', props, active);
+
+type SwitchOption<T extends string> = {
+    value: T;
+    /** A kit icon's name, or any element. */
+    icon: string | ReactNode;
+    /** Its accessible name, also shown on hover unless it has a title. */
+    label: string;
+    /** A longer tooltip than its name, as one with its shortcut. */
+    title?: string;
+};
+
+type ToolbarSwitchProps<T extends string> = {
+    /** The two modes, in order: across the bar, or down a vertical one. */
+    options: [SwitchOption<T>, SwitchOption<T>];
+    /** The chosen mode. */
+    value: T;
+    onChange: (value: T) => void;
+    /** Its accessible name. */
+    label: string;
+    disabled?: boolean;
+};
+
+/**
+ * Two modes as one control, as the editor's camera and editing modes are (toolbar-switch.ts): a
+ * dark well with a knob that slides to the chosen mode, whose glyph is white while the other's is
+ * dim. Hovering the other shows a ghost knob there and dims the chosen one. No accent, so a mode
+ * reads apart from a chosen tool. It lies across the bar, or down a vertical one.
+ *
+ * @param props - The modes, the chosen one, what choosing does, its name, and whether it's off.
+ * @returns The switch.
+ */
+const ToolbarSwitch = <T extends string>({ options, value, onChange, label, disabled }: ToolbarSwitchProps<T>) => (
+    <div
+        role="radiogroup"
+        aria-label={label}
+        className={['kit-toolbar-switch', options[1].value === value && 'second'].filter(Boolean).join(' ')}
+    >
+        <span className="kit-toolbar-switch-knob" aria-hidden="true" />
+        {options.map((option) => (
+            <button
+                key={option.value}
+                type="button"
+                role="radio"
+                className={['kit-toolbar-switch-option', option.value === value && 'active'].filter(Boolean).join(' ')}
+                aria-label={option.label}
+                aria-checked={option.value === value}
+                data-tooltip={option.title ?? option.label}
+                disabled={disabled}
+                onClick={() => onChange(option.value)}
+            >
+                {glyph(option.icon)}
+            </button>
+        ))}
+    </div>
+);
 
 /**
  * A button that opens a side panel, with a bar in the accent while it's open.
@@ -107,4 +162,4 @@ const ToolbarPanelButton = ({ active, ...props }: ControlProps & { active: boole
  */
 const ToolbarSeparator = () => <span role="separator" className="kit-toolbar-separator" />;
 
-export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarTool, ToolbarWell };
+export { Toolbar, ToolbarButton, ToolbarPanelButton, ToolbarSeparator, ToolbarSwitch, ToolbarTool, ToolbarWell };

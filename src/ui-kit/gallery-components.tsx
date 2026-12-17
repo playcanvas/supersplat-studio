@@ -28,6 +28,7 @@ import {
     ToolbarButton,
     ToolbarPanelButton,
     ToolbarSeparator,
+    ToolbarSwitch,
     ToolbarTool,
     ToolbarWell,
     Tooltips,
@@ -75,7 +76,8 @@ const GalleryComponents = () => {
     const [closed, setClosed] = useState<Set<string>>(new Set());
     const [hidden, setHidden] = useState<Set<string>>(new Set(['sky']));
     const [names, setNames] = useState<Record<string, string>>({});
-    const [tool, setTool] = useState<'select' | 'brush'>('select');
+    const [tool, setTool] = useState<'select' | 'brush' | null>('select');
+    const [camera, setCamera] = useState<'orbit' | 'fly'>('orbit');
     const [panel, setPanel] = useState<'overlays' | 'colors' | null>('colors');
     const [needed, setNeeded] = useState(true);
     const [dialog, setDialog] = useState(false);
@@ -136,17 +138,26 @@ const GalleryComponents = () => {
                             icon="select-box"
                             label="Box"
                             active={tool === 'select'}
-                            onClick={() => setTool('select')}
+                            onClick={() => setTool(tool === 'select' ? null : 'select')}
                         />
                         <ToolbarTool
                             icon="select-brush"
                             label="Brush"
                             active={tool === 'brush'}
-                            onClick={() => setTool('brush')}
+                            onClick={() => setTool(tool === 'brush' ? null : 'brush')}
                         />
                     </ToolbarWell>
                     <ToolbarSeparator />
                     <ToolbarButton icon="camera-frame-selection" label="Frame" />
+                    <ToolbarSwitch
+                        label="Camera"
+                        options={[
+                            { value: 'orbit', icon: 'orbit-camera', label: 'Orbit' },
+                            { value: 'fly', icon: 'fly-camera', label: 'Fly' }
+                        ]}
+                        value={camera}
+                        onChange={setCamera}
+                    />
                 </Toolbar>
                 <Toolbar vertical label="Gallery panels" className="rounded-kit-island">
                     <ToolbarPanelButton
@@ -154,6 +165,16 @@ const GalleryComponents = () => {
                         label="Overlays"
                         active={panel === 'overlays'}
                         onClick={() => setPanel(panel === 'overlays' ? null : 'overlays')}
+                    />
+                    <ToolbarSeparator />
+                    <ToolbarSwitch
+                        label="Camera"
+                        options={[
+                            { value: 'orbit', icon: 'orbit-camera', label: 'Orbit' },
+                            { value: 'fly', icon: 'fly-camera', label: 'Fly' }
+                        ]}
+                        value={camera}
+                        onChange={setCamera}
                     />
                     <ToolbarSeparator />
                     <ToolbarPanelButton

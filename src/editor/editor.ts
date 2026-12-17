@@ -1,7 +1,7 @@
 // The edit viewport's widgets, drawn by the viewer's own engine over the scene: a frustum for each
 // camera, each animated camera's path, each splat's bounds, each volume's outline, the sphere each
 // 3D sound is heard in, a ground grid, move and rotate gizmos on the selection, and the engine's
-// shape gizmo on a selected volume or 3D sound to size it. Studio's editor camera places the view.
+// shape gizmo on a selected volume or 3D sound to size it. The viewer's own controls move the view.
 // A click selects what's under the pointer (a camera's frustum, else a volume's outline, else a
 // sound's sphere, else the node of the splat there), and a double-click
 // focuses on it. Place puts a volume where the user clicks and sizes it by dragging out, or an
@@ -14,7 +14,9 @@ import {
     getViewPose,
     pick,
     previewAnimation,
+    releaseEditInput,
     setEditHidden,
+    setEditReach,
     setViewThrough,
     sampleTrack,
     setEditView
@@ -43,6 +45,7 @@ import {
     Mat4,
     Quat,
     RotateGizmo,
+    ScaleGizmo,
     SphereGizmo,
     TranslateGizmo,
     Vec3
@@ -54,7 +57,6 @@ import { shapeOn, subtree } from '../scene/ops';
 import { scaleVolume, volumeRadius } from '../scene/volume';
 import type { ShapeType, VolumeSize } from '../scene/volume';
 
-import { EditorCamera } from './editor-camera';
 import { volumeLines } from './volume-lines';
 
 /** What the editor can select and move: a node, a camera element, or a volume (on its node). */
@@ -66,7 +68,8 @@ type Point = [number, number, number];
 /** What placing an annotation puts down: a new one, or one that exists (its node). */
 type AnnotationPlace = 'new' | { index: number };
 
-type Tool = 'translate' | 'rotate';
+/** The transform tool on the selection: move, rotate or (uniform) scale. */
+type Tool = 'translate' | 'rotate' | 'scale';
 
 /** What the edit view shows, by kind; none of it is the experience's. */
 type Shown = {
@@ -314,8 +317,6 @@ const markDepthClear = (passes: PassLike[] | undefined, layer: Layer) => {
 };
 
 class Editor {
-    readonly camera: EditorCamera;
-
     private viewer: ViewerHandle;
 
     private scene: EditorScene;
@@ -342,7 +343,15 @@ class Editor {
 
     private destroyed = false;
 
-    private tool: Tool = 'translate';
+    // the view as the viewer has it this frame, world space: the eye, the point it orbits, how far
+    // that is, and the field of view
+    private view = { eye: new Vec3(), target: new Vec3(), distance: 1, fov: 60 };
+
+    // the scene's size, which sets what counts as at the eye, and how deep cameras are drawn
+    private sceneRadius = 1;
+
+    // the transform tool, or none
+    private tool: Tool | null = 'translate';
 
     private editing = true;
 
@@ -358,6 +367,8 @@ class Editor {
     private translate: TranslateGizmo;
 
     private rotate: RotateGizmo;
+
+    private scale: ScaleGizmo;
 
     // the engine's shape gizmos, one shows on a selected volume
     private shapes: Record<ShapeType, ShapeGizmo>;
@@ -454,10 +465,6 @@ class Editor {
         const cameraComponent = this.scene.camera.camera!;
         this.canvas = app.graphicsDevice.canvas as HTMLCanvasElement;
 
-        this.camera = new EditorCamera(this.canvas, () => {
-            this.placeView();
-        });
-        this.camera.attach();
         this.canvas.addEventListener('dblclick', this.onDoubleClick);
 
         // one layer over the scene, keeping its depth, for the gizmos and lines
@@ -487,7 +494,7 @@ class Editor {
         for (const gizmo of [this.frustums, this.selectedFrustum]) {
             gizmo.on('icon:select', (entity: Entity) => {
                 // looking through a camera, its icon is at the eye, under every click
-                if (entity.getPosition().distance(this.camera.position) < this.camera.sceneRadius * 1e-4) return;
+                if (entity.getPosition().distance(this.view.eye) < this.sceneRadius * 1e-4) return;
                 const index = this.proxies.indexOf(entity);
                 this.widgetPress = { at: performance.now(), kind: 'icon' };
                 this.iconPress = { at: performance.now(), camera: index };
@@ -495,7 +502,7 @@ class Editor {
             });
             gizmo.on('handle:start', () => {
                 this.widgetPress = { at: performance.now(), kind: 'handle' };
-                this.camera.release();
+                releaseEditInput(this.viewer);
             });
             gizmo.on('handle:end', (entity: Entity, name: string) => this.commitCamera(entity, name));
         }
@@ -517,7 +524,7 @@ class Editor {
             gizmo.enabled = false;
             gizmo.on('handle:start', () => {
                 this.widgetPress = { at: performance.now(), kind: 'handle' };
-                this.camera.release();
+                releaseEditInput(this.viewer);
                 this.sizing = true;
             });
             gizmo.on('handle:end', () => {
@@ -528,10 +535,14 @@ class Editor {
         }
         this.translate = new TranslateGizmo(cameraComponent, this.transformLayer);
         this.rotate = new RotateGizmo(cameraComponent, this.transformLayer);
-        for (const gizmo of [this.translate, this.rotate] as TransformGizmo[]) {
+        // a node's scale is uniform: only the centre handle, as SuperSplat's editor has it
+        this.scale = new ScaleGizmo(cameraComponent, this.transformLayer);
+        for (const axis of ['x', 'y', 'z', 'yz', 'xz', 'xy'] as const) this.scale.setShapeEnabled(axis, false);
+        this.scale.lowerBoundScale.set(1e-6, 1e-6, 1e-6);
+        for (const gizmo of [this.translate, this.rotate, this.scale] as TransformGizmo[]) {
             gizmo.on('transform:start', () => {
                 this.widgetPress = { at: performance.now(), kind: 'handle' };
-                this.camera.release();
+                releaseEditInput(this.viewer);
                 this.dragging = true;
             });
             gizmo.on('transform:move', () => {
@@ -555,10 +566,10 @@ class Editor {
         }
 
         this.handles.push(
-            app.on('update', (dt: number) => {
+            app.on('update', () => {
                 this.frameOnLoad();
                 this.followBounds();
-                this.camera.update(dt);
+                this.readView();
             }),
             app.on('prerender', () => {
                 this.sizeTransforms();
@@ -566,7 +577,7 @@ class Editor {
             })
         );
 
-        // a press on a camera's focus point, before the editor camera and the gizmos
+        // a press on a camera's focus point, before the view's controls and the gizmos
         window.addEventListener('pointerdown', this.onFocusDown, true);
         // after the gizmos' own listeners, so a press one of them takes shows as taken
         this.canvas.addEventListener('pointerdown', this.onPointerDown);
@@ -603,7 +614,12 @@ class Editor {
         this.buildLines();
     }
 
-    setTool(tool: Tool) {
+    /** Switches the view between orbiting and flying, as the viewer's own controls do. */
+    setCameraMode(mode: 'orbit' | 'fly') {
+        this.viewer.state.cameraMode = mode;
+    }
+
+    setTool(tool: Tool | null) {
         this.tool = tool;
         this.attachGizmo();
     }
@@ -615,12 +631,7 @@ class Editor {
         this.layer.enabled = editing && !this.visitorView;
         this.transformLayer.enabled = this.layer.enabled;
         this.proxyRoot.enabled = editing;
-        if (editing) {
-            this.camera.attach();
-            // the view goes back to where editing left it
-            this.placeView();
-        } else {
-            this.camera.detach();
+        if (!editing) {
             this.endPlace(true);
             this.endPlaceAnnotation();
         }
@@ -716,14 +727,14 @@ class Editor {
      * @returns The point and the size.
      */
     focusIn(node: number) {
-        const point = this.camera.target.clone();
+        const point = this.view.target.clone();
         let scale = 1;
         if (node >= 0) {
             const world = this.scene.nodeEntity(node).getWorldTransform();
             scale = world.getScale(worldScale).x || 1;
             new Mat4().copy(world).invert().transformPoint(point, point);
         }
-        return { position: array(point), radius: Math.max((this.camera.distance * 0.15) / scale, 0.01) };
+        return { position: array(point), radius: Math.max((this.view.distance * 0.15) / scale, 0.01) };
     }
 
     /**
@@ -770,7 +781,7 @@ class Editor {
         this.callbacks.placingAnnotation?.(place);
     }
 
-    // Placing an annotation: a press on the canvas, taken before the editor camera and the gizmos
+    // Placing an annotation: a press on the canvas, taken before the view's controls and the gizmos
     // see it. A press on no splat leaves it armed
     private onPlaceAnnotationDown = (e: PointerEvent) => {
         const place = this.placingAnnotation;
@@ -780,14 +791,14 @@ class Editor {
         const armed = this.placings;
         void this.pickAt(e).then((hit) => {
             if (this.placingAnnotation !== place || this.placings !== armed || !hit || !this.doc) return;
-            const eye = this.camera.position.clone();
+            const eye = this.view.eye.clone();
             const point = hit.clone().sub(eye).mulScalar(1 - SURFACE_OFFSET).add(eye);
             if (place === 'new') {
                 const splat = this.splatAt(hit);
                 const parent = splat >= 0 ? this.doc.elements?.splat?.[splat]?.node : undefined;
                 if (parent === undefined) return;
                 // seen as the view sees it, orbiting at the annotation's depth
-                const forward = this.camera.target.clone().sub(eye).normalize();
+                const forward = this.view.target.clone().sub(eye).normalize();
                 const target = forward.clone().mulScalar(forward.dot(point.clone().sub(eye))).add(eye);
                 this.callbacks.commit({
                     kind: 'annotation-placed',
@@ -840,7 +851,7 @@ class Editor {
      * @param fov - The field of view, degrees.
      */
     lookFrom(node: number, view: { position: readonly number[]; target: readonly number[] }, fov: number) {
-        this.camera.look(this.scene.toWorld(node, view.position), this.scene.toWorld(node, view.target), fov);
+        this.look(this.scene.toWorld(node, view.position), this.scene.toWorld(node, view.target), fov);
     }
 
     /**
@@ -892,7 +903,7 @@ class Editor {
         if (!own) return;
         const { position, lookAt, fov } = pose ?? own;
         const space = this.poseNode(index);
-        this.camera.look(this.scene.toWorld(space, position), this.scene.toWorld(space, lookAt), fov);
+        this.look(this.scene.toWorld(space, position), this.scene.toWorld(space, lookAt), fov);
         this.setThrough(index);
     }
 
@@ -918,8 +929,8 @@ class Editor {
         const space = this.poseNode(index);
         const eye = this.scene.toWorld(space, pose.position);
         const ahead = this.scene.toWorld(space, pose.lookAt).sub(eye).normalize();
-        const view = this.camera.target.clone().sub(this.camera.position).normalize();
-        return eye.distance(this.camera.position) < this.camera.sceneRadius * 1e-4 && ahead.dot(view) > 0.9999;
+        const view = this.view.target.clone().sub(this.view.eye).normalize();
+        return eye.distance(this.view.eye) < this.sceneRadius * 1e-4 && ahead.dot(view) > 0.9999;
     }
 
     /**
@@ -949,21 +960,21 @@ class Editor {
         const selected = this.selectedEntity();
         const held = splat !== undefined ? this.splatBoxes()[splat] : this.selectionBounds();
         if (held) {
-            this.camera.frame(held.center, held.halfExtents.length());
+            this.frame(held.center, held.halfExtents.length());
         } else if (this.selection?.kind === 'camera') {
             this.frameCamera(this.selection.index);
         } else if (selected) {
             // a node holding nothing shown: its place, with room around
-            this.camera.frame(selected.getPosition(), this.room());
+            this.frame(selected.getPosition(), this.room());
         } else if (bounds) {
-            this.camera.frame(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), Math.hypot(...bounds.halfExtents));
+            this.frame(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), Math.hypot(...bounds.halfExtents));
         }
     }
 
     // Frames a camera, as focus frames a selected one
     private frameCamera(index: number) {
         const around = this.cameraAround(index);
-        if (around) this.camera.frame(around.center, around.radius);
+        if (around) this.frame(around.center, around.radius);
     }
 
     // The space a camera's widget takes, to frame it: about its frustum, with room around
@@ -991,7 +1002,6 @@ class Editor {
         window.removeEventListener('pointerup', this.onFocusUp, true);
         this.endPlace(true);
         this.endPlaceAnnotation();
-        this.camera.detach();
         for (const gizmo of this.gizmos()) gizmo.destroy();
         this.proxyRoot.destroy();
         this.app.scene.layers.remove(this.layer);
@@ -1005,6 +1015,7 @@ class Editor {
         if (this.translate.size === size) return;
         this.translate.size = size;
         this.rotate.size = size;
+        this.scale.size = size;
     }
 
     // A click chooses a camera whose frustum it is on, a shape or sound whose outline it is on,
@@ -1057,7 +1068,7 @@ class Editor {
             return;
         }
         const point = await this.pickAt(e);
-        if (point && this.editing) this.camera.focus(point);
+        if (point && this.editing) this.glideTo(point);
     }
 
     // Which splat a picked point is on: the picker gives a point, not a splat, so the one whose
@@ -1156,7 +1167,7 @@ class Editor {
         const bounds = this.viewer.sceneBounds;
         if (!this.framed || bounds === this.bounds) return;
         this.bounds = bounds;
-        if (bounds) this.camera.sceneRadius = Math.hypot(...bounds.halfExtents);
+        if (bounds) this.sceneRadius = Math.hypot(...bounds.halfExtents);
         this.syncProxies();
         this.buildLines();
     }
@@ -1238,7 +1249,7 @@ class Editor {
         return at(this.focusPoint(index)) < FOCUS_HIT_PX && !onIcon ? index : -1;
     }
 
-    // Dragging the selected camera's focus: a press on its point, taken before the editor camera
+    // Dragging the selected camera's focus: a press on its point, taken before the view's controls
     // sees it, slides the point along its view to where the pointer's ray passes nearest; letting
     // go commits it
     private onFocusDown = (e: PointerEvent) => {
@@ -1248,7 +1259,7 @@ class Editor {
         if (index < 0) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        this.camera.release();
+        releaseEditInput(this.viewer);
         this.focusDrag = { index, id: e.pointerId, distance: this.focusDistances[index] };
         window.addEventListener('pointermove', this.onFocusMove, true);
         window.addEventListener('pointerup', this.onFocusUp, true);
@@ -1272,7 +1283,7 @@ class Editor {
         const denom = 1 - b * b;
         if (denom < 1e-6) return;
         const t = (b * ray.dot(w) - dir.dot(w)) / denom;
-        drag.distance = Math.max(t, this.camera.sceneRadius * 1e-3);
+        drag.distance = Math.max(t, this.sceneRadius * 1e-3);
         this.app.renderNextFrame = true;
     };
 
@@ -1508,7 +1519,7 @@ class Editor {
         this.callbacks.commit({ kind: 'shape', volume: sized.volume, shape: sized.shape, size, position });
     }
 
-    // Place: a press on the canvas, taken before the editor camera and the gizmos see it
+    // Place: a press on the canvas, taken before the view's controls and the gizmos see it
     private onPlaceDown = (e: PointerEvent) => {
         const placing = this.placing;
         if (!placing || placing.drag || e.target !== this.canvas || e.button !== 0) return;
@@ -1521,12 +1532,12 @@ class Editor {
         placing.drag = drag;
         void pick(this.viewer, x / rect.width, y / rect.height).then((hit) => {
             if (this.placing !== placing || placing.drag !== drag) return;
-            const eye = this.camera.position;
-            const forward = this.camera.target.clone().sub(eye).normalize();
+            const { eye } = this.view;
+            const forward = this.view.target.clone().sub(eye).normalize();
             // the surface under the pointer, or as far away as the view's focus
             const centre = hit
                 ? new Vec3(hit.x, hit.y, hit.z)
-                : this.scene.camera.camera!.screenToWorld(x, y, this.camera.distance, new Vec3());
+                : this.scene.camera.camera!.screenToWorld(x, y, this.view.distance, new Vec3());
             Object.assign(drag, { centre, depth: forward.dot(centre.clone().sub(eye)) });
             this.applyPlace();
             if (drag.ended) this.finishPlace();
@@ -1644,17 +1655,46 @@ class Editor {
             this.selectedFrustum,
             this.translate,
             this.rotate,
+            this.scale,
             ...Object.values(this.shapes),
             this.soundSphere
         ];
     }
 
-    // The view goes to the viewer, with the clipping planes reaching every widget
-    private placeView() {
-        const { camera } = this;
-        setEditView(this.viewer, array(camera.position, 6), array(camera.target, 6), camera.fov, this.reach);
+    // The view as the viewer has it this frame, while editing. Moving it leaves the camera it looked
+    // through, and shows a camera whose eye it left
+    private readView() {
+        if (!this.viewer.state.loaded || !this.editing) return;
+        const { position, lookAt, fov } = getViewPose(this.viewer);
+        const { view } = this;
+        const eye = new Vec3(position[0], position[1], position[2]);
+        const target = new Vec3(lookAt[0], lookAt[1], lookAt[2]);
+        if (eye.equals(view.eye) && target.equals(view.target) && fov === view.fov) return;
+        view.eye.copy(eye);
+        view.target.copy(target);
+        view.distance = eye.distance(target);
+        view.fov = fov;
         if (this.through !== null && !this.atEye(this.through)) this.setThrough(null);
         this.attachProxies();
+    }
+
+    // Cuts the view to look from a point at another, and orbit it, world space
+    private look(eye: Vec3, target: Vec3, fov = this.view.fov) {
+        setEditView(this.viewer, array(eye, 6), array(target, 6), fov);
+        this.readView();
+    }
+
+    // Glides the view to orbit a point, keeping its direction, from a distance: its own when omitted
+    private glideTo(target: Vec3, distance = this.view.distance) {
+        const { eye, fov } = this.view;
+        const back = eye.clone().sub(this.view.target).normalize().mulScalar(distance);
+        this.viewer.state.cameraMode = 'orbit';
+        setEditView(this.viewer, array(target.clone().add(back), 6), array(target, 6), fov, true);
+    }
+
+    // Frames a sphere, keeping the direction of view
+    private frame(center: Vec3, radius: number) {
+        this.glideTo(center, Math.max(radius, 1e-3) / Math.sin((this.view.fov * Math.PI) / 360));
     }
 
     // The first view, once the splat's bounds are known: through the start camera, else framing
@@ -1666,26 +1706,44 @@ class Editor {
         this.bounds = bounds;
         const center = new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]);
         const radius = Math.hypot(...bounds.halfExtents);
-        this.camera.sceneRadius = radius;
+        this.sceneRadius = radius;
         this.syncProxies();
         this.buildLines();
-        const start = this.doc.start?.camera;
-        if (start !== undefined && this.doc.elements?.camera?.[start]) {
+        this.startView(center, radius, false);
+    }
+
+    /** Goes back to the first view: through the start camera, else gliding to frame the scene. */
+    resetView() {
+        const bounds = this.viewer.sceneBounds;
+        if (!this.framed || !bounds) return;
+        this.startView(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), Math.hypot(...bounds.halfExtents), true);
+    }
+
+    // The first view: through the start camera, else framing the scene, about its center and radius,
+    // as the viewer would
+    private startView(center: Vec3, radius: number, glide: boolean) {
+        const start = this.doc?.start?.camera;
+        if (start !== undefined && this.doc?.elements?.camera?.[start]) {
             this.lookThrough(start);
-        } else {
-            const eye = new Vec3(2, 1, 2)
-                .normalize()
-                .mulScalar(radius / Math.sin((85 * Math.PI) / 360))
-                .add(center);
-            this.camera.look(eye, center, 85);
+            return;
         }
+        const eye = new Vec3(2, 1, 2)
+            .normalize()
+            .mulScalar(radius / Math.sin((85 * Math.PI) / 360))
+            .add(center);
+        if (!glide) {
+            this.look(eye, center, 85);
+            return;
+        }
+        this.viewer.state.cameraMode = 'orbit';
+        setEditView(this.viewer, array(eye, 6), array(center, 6), 85, true);
     }
 
     // A proxy entity per document camera, at its pose in world space
     private syncProxies() {
         const cameras = this.doc?.elements?.camera ?? [];
         const depth = this.frustumDepth();
-        const radius = this.camera.sceneRadius;
+        const radius = this.sceneRadius;
         while (this.proxies.length < cameras.length) {
             const entity = new Entity(`camera ${this.proxies.length}`);
             entity.addComponent('camera', { enabled: false });
@@ -1716,7 +1774,7 @@ class Editor {
 
     // How deep a camera's frustum is drawn
     private frustumDepth() {
-        return Math.min(FRUSTUM_DEPTH, this.camera.sceneRadius * FRUSTUM_SHARE);
+        return Math.min(FRUSTUM_DEPTH, this.sceneRadius * FRUSTUM_SHARE);
     }
 
     // Whether a camera shows: cameras shown, and its node
@@ -1731,11 +1789,11 @@ class Editor {
     private attachProxies(always = false) {
         // the view is placed once before the gizmos exist
         if (!this.frustums) return;
-        const near = this.camera.sceneRadius * 1e-3;
+        const near = this.sceneRadius * 1e-3;
         const shown = this.visitorView
             ? []
             : this.proxies.filter(
-                  (p, i) => this.cameraShown(i) && p.getPosition().distance(this.camera.position) >= near
+                  (p, i) => this.cameraShown(i) && p.getPosition().distance(this.view.eye) >= near
               );
         const key = shown.map((p) => this.proxies.indexOf(p)).join();
         if (!always && key === this.attached) return;
@@ -1772,17 +1830,19 @@ class Editor {
 
     private attachGizmo() {
         const entity = this.editing && !this.visitorView ? this.selectedEntity() : null;
-        const active = this.tool === 'translate' ? this.translate : this.rotate;
-        const idle = this.tool === 'translate' ? this.rotate : this.translate;
-        idle.detach();
-        if (entity) active.attach([entity]);
-        else active.detach();
+        // a camera has no scale
+        const tool = this.tool === 'scale' && this.selection?.kind === 'camera' ? null : this.tool;
+        const gizmos = { translate: this.translate, rotate: this.rotate, scale: this.scale };
+        for (const [name, gizmo] of Object.entries(gizmos)) {
+            if (entity && name === tool) gizmo.attach([entity]);
+            else gizmo.detach();
+        }
         this.syncShape();
         this.syncSound();
         this.app.renderNextFrame = true;
     }
 
-    // A move or turn in the viewport, written back as one edit
+    // A move, turn or scale in the viewport, written back as one edit
     private commitSelection() {
         const s = this.selection;
         const entity = this.selectedEntity();
@@ -1951,7 +2011,7 @@ class Editor {
             for (const proxy of this.proxies) reach = Math.max(reach, proxy.getPosition().distance(center) * 1.2);
             if (reach !== this.reach) {
                 this.reach = reach;
-                if (this.editing) this.placeView();
+                setEditReach(this.viewer, reach);
             }
         }
         this.app.renderNextFrame = true;
