@@ -27,6 +27,7 @@ import {
     writeStudio
 } from '../scene/project';
 import type { OpenScene } from '../scene/project';
+import { pickSkybox, skyboxImage } from '../scene/skybox-files';
 import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
 import type { DocumentStore } from '../scene/store';
 import { fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf, upToDate } from '../scene/studio-file';
@@ -482,6 +483,36 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
+    // A skybox image copied into build/ under a free name, a .hdr converted to an RGBP .webp
+    // first: its url. Null when Studio couldn't (it says why)
+    const copySkybox = async (source: FileSystemFileHandle | File): Promise<string | null> => {
+        const folder = opened?.source?.handle;
+        if (!folder) return null;
+        try {
+            const file = source instanceof File ? source : await source.getFile();
+            const hdr = /\.hdr$/i.test(file.name);
+            if (hdr) say(`Converting ${file.name} to a skybox…`);
+            const url = await copyIn(folder, await skyboxImage(file));
+            if (hdr) say(`Converted ${file.name} to ${url}`);
+            setSession((s) => s && { ...s, created: [...s.created, url] });
+            return url;
+        } catch (err) {
+            fail(err);
+            return null;
+        }
+    };
+
+    // A skybox image picked, copied in as copySkybox does
+    const pickSkyboxFile = async () => {
+        try {
+            const handle = await pickSkybox();
+            return handle ? await copySkybox(handle) : null;
+        } catch (err) {
+            fail(err);
+            return null;
+        }
+    };
+
     // Splat files picked, added as addFiles does
     const pickAndAdd = async (place?: Placement) => {
         try {
@@ -804,6 +835,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         pickAudioFiles,
         copyCollision,
         pickCollisionFile,
+        copySkybox,
+        pickSkyboxFile,
         finish,
         discardList,
         discard,

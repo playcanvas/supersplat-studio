@@ -1,7 +1,7 @@
 import type { DynamicSkybox, ExperienceSettingsV3, Fog, Skybox } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Path } from '../scene/edit';
-import { ColorRow, PanelSection, SelectRow, ToggleRow } from '../ui-kit';
+import { Button, ColorRow, PanelSection, PropertyRow, SelectInput, SelectRow, ToggleRow } from '../ui-kit';
 
 import { ValueSliderRow } from './value-events';
 
@@ -21,7 +21,14 @@ const CLOUDS: { value: NonNullable<DynamicSkybox['clouds']>; label: string }[] =
     { value: 'volumetric', label: 'Volumetric' }
 ];
 
-const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit }) => {
+type BackgroundPanelProps = {
+    doc: ExperienceSettingsV3;
+    edit: Edit;
+    /** Asks for a skybox image to show; null outside a project opened from a folder. */
+    onImport: (() => void) | null;
+};
+
+const BackgroundPanel = ({ doc, edit, onImport }: BackgroundPanelProps) => {
     const { background, rendering } = doc;
     const rp = (...keys: (string | number)[]) => ['rendering', ...keys];
     // its settings show and edit while it's off; a scene with none edits the default, off
@@ -30,9 +37,14 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
     const images = doc.assets.image ?? [];
     const sp = (...keys: (string | number)[]) => ['background', 'skybox', ...keys];
 
-    // switching type writes every value of the new type explicitly
+    // switching type writes every value of the new type explicitly; an image with none in the
+    // project asks for one
     const chooseSky = (choice: SkyChoice) => {
         let next: Skybox | undefined;
+        if (choice === 'image' && images.length === 0) {
+            onImport?.();
+            return;
+        }
         if (choice === 'image') {
             next = { type: 'image', image: 0, rotation: 0, brightness: 1, contrast: 1 };
         } else if (choice === 'dynamic') {
@@ -51,7 +63,7 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
 
     const skyOptions: { value: SkyChoice; label: string }[] = [
         { value: 'none', label: 'Colour only' },
-        ...(images.length > 0 ? [{ value: 'image' as const, label: 'Image' }] : []),
+        ...(images.length > 0 || onImport ? [{ value: 'image' as const, label: 'Image' }] : []),
         { value: 'dynamic', label: 'Dynamic sky' }
     ];
 
@@ -95,12 +107,32 @@ const BackgroundPanel = ({ doc, edit }: { doc: ExperienceSettingsV3; edit: Edit 
             {skybox && (
                 <PanelSection title={skybox.type === 'image' ? 'Image skybox' : 'Dynamic sky'} icon="sky">
                     {skybox.type === 'image' && (
-                        <SelectRow
+                        <PropertyRow
                             label="Image"
-                            value={String(skybox.image)}
-                            options={images.map((image, i) => ({ value: String(i), label: image.name ?? image.url }))}
-                            onChange={(v) => edit(sp('image'), Number(v))}
-                        />
+                            title="An equirect image the scene is seen inside"
+                            adornment={
+                                <Button
+                                    small
+                                    icon="import"
+                                    title={
+                                        onImport
+                                            ? 'Import an image: a .hdr, converted, or an RGBP .webp'
+                                            : 'A project opened from a folder can add images'
+                                    }
+                                    disabled={!onImport}
+                                    onClick={() => onImport?.()}
+                                />
+                            }
+                        >
+                            <SelectInput
+                                value={String(skybox.image)}
+                                options={images.map((image, i) => ({
+                                    value: String(i),
+                                    label: image.name ?? image.url
+                                }))}
+                                onChange={(v) => edit(sp('image'), Number(v))}
+                            />
+                        </PropertyRow>
                     )}
                     {skybox.type === 'dynamic' && (
                         <>

@@ -637,6 +637,29 @@ const setCollision = ({ doc, ids }: Scene, file: CollisionFile, place: Placement
 };
 
 /**
+ * Shows an image as the skybox, adding the file to the image table unless it's there. A skybox
+ * shown already keeps its rotation, brightness and contrast.
+ *
+ * @param scene - The document and its ids.
+ * @param url - The image's url: an equirect RGBP .webp.
+ * @returns The scene.
+ */
+const setSkybox = ({ doc, ids }: Scene, url: string): Scene => {
+    const table = doc.assets.image ?? [];
+    const found = table.findIndex((a) => a.url === url);
+    const assets = found >= 0 ? doc.assets : { ...doc.assets, image: [...table, { url }] };
+    const was = doc.background.skybox;
+    const skybox = {
+        type: 'image' as const,
+        image: found >= 0 ? found : table.length,
+        rotation: was?.rotation ?? 0,
+        brightness: was?.brightness ?? 1,
+        contrast: was?.contrast ?? 1
+    };
+    return { doc: { ...doc, assets, background: { ...doc.background, skybox } }, ids };
+};
+
+/**
  * Adds a camera on a new node of its own under a parent, named for it, the node at a pose.
  *
  * @param scene - The document and its ids.
@@ -1061,6 +1084,7 @@ export {
     addVolume,
     addBoxVolume,
     setCollision,
+    setSkybox,
     deleteElement,
     deleteNode,
     indexOf,

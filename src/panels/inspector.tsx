@@ -73,6 +73,8 @@ type InspectorProps = {
     onCollisionFile: (file: CollisionFile) => void;
     /** Asks for a new collision file; null outside a project opened from a folder. */
     onChooseCollision: (() => void) | null;
+    /** Asks for a skybox image to show; null outside a project opened from a folder. */
+    onImportSkybox: (() => void) | null;
     /** Switches the collision to generated; null outside a project opened from a folder. */
     onGenerateCollision: (() => void) | null;
     /** The generated collision's settings changed. */
@@ -127,6 +129,7 @@ const InspectorBody = ({
     onCompression,
     onCollisionFile,
     onChooseCollision,
+    onImportSkybox,
     onGenerateCollision,
     onCollisionSettings,
     onSeedAtView,
@@ -379,7 +382,7 @@ const InspectorBody = ({
         <>
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
-                <BackgroundPanel doc={doc} edit={edit} />
+                <BackgroundPanel doc={doc} edit={edit} onImport={onImportSkybox} />
             </div>
         </>
     );

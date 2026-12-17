@@ -37,6 +37,7 @@ import {
     addShape,
     addSound,
     setCollision,
+    setSkybox,
     addBoxVolume,
     addVolume,
     parents,
@@ -53,6 +54,7 @@ import { createProject, isProject, openProject } from '../scene/project';
 import type { OpenScene } from '../scene/project';
 import { addRecent, listRecent, removeRecent, requestAccess } from '../scene/recent';
 import type { RecentFolder } from '../scene/recent';
+import { isSkybox } from '../scene/skybox-files';
 import { useDocumentStore } from '../scene/store';
 import { worldMatrix } from '../scene/transform';
 import { withSize } from '../scene/volume';
@@ -589,6 +591,12 @@ const App = () => {
         if (next && id) apply(next, { kind: 'element', type: 'sound', id });
     };
 
+    // The scene's skybox showing an image in the project
+    const pointSkybox = (url: string | null) => {
+        const current = sceneRef.current;
+        if (url && current) apply(setSkybox(current, url));
+    };
+
     // The scene's collision pointed at a file in the project, or added at a placement, and selected
     const pointCollision = (file: CollisionFile | null, place: Placement = { parent: -1 }) => {
         const current = sceneRef.current;
@@ -653,7 +661,7 @@ const App = () => {
         project.updateCollision({ seed: position.map((v) => Math.round(v * 1000) / 1000) as [number, number, number] });
     };
 
-    // Splat, audio and collision files dropped on the window go to the project, or splats to Convert, which keeps their
+    // Splat, audio, collision and skybox files dropped on the window go to the project, or splats to Convert, which keeps their
     // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
     // says what a drop will do, or why it can't
     const dropRefusal = converting
@@ -669,11 +677,14 @@ const App = () => {
         dropRefusal,
         (files) => {
             if (!converting) {
-                // audio becomes sounds where the view looks; collision files, the collision; the rest, splats
+                // audio becomes sounds where the view looks; collision files, the collision; an image, the
+                // skybox (the last, as a scene shows one); the rest, splats
                 const audio = files.filter(({ file }) => isAudio(file.name));
                 const collision = files.filter(({ file }) => isCollision(file.name));
-                const rest = files.filter((f) => !audio.includes(f) && !collision.includes(f));
+                const sky = files.filter(({ file }) => isSkybox(file.name));
+                const rest = files.filter((f) => !audio.includes(f) && !collision.includes(f) && !sky.includes(f));
                 if (collision.length) void project.copyCollision(collision.map((f) => f.file)).then((f) => pointCollision(f));
+                if (sky.length) void project.copySkybox(sky[sky.length - 1].file).then(pointSkybox);
                 if (audio.length && editor) {
                     const { position, radius } = editor.focusIn(-1);
                     void project
@@ -1418,6 +1429,7 @@ const App = () => {
                                 checks={project.checks}
                                 onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
                                 onCollisionFile={pointCollision}
+                                onImportSkybox={opened ? () => void project.pickSkyboxFile().then(pointSkybox) : null}
                                 onGenerateCollision={opened && loaded ? toGenerated : null}
                                 onCollisionSettings={project.updateCollision}
                                 onSeedAtView={loaded && viewer ? seedAtView : null}
