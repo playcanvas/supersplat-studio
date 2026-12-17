@@ -34,7 +34,6 @@ import {
     BoxGizmo,
     CameraGizmo,
     CapsuleGizmo,
-    CLEARFLAG_DEPTH,
     Color,
     ConeGizmo,
     CylinderGizmo,
@@ -296,6 +295,24 @@ const niceStep = (span: number) => {
     return (unit < 2 ? 1 : unit < 5 ? 2 : 5) * power;
 };
 
+// A render pass as far as finding a layer's render steps goes
+type PassLike = {
+    layerRenderSteps?: { layer: Layer; transparent: boolean; clearDepth: boolean }[];
+    beforePasses?: PassLike[];
+    afterPasses?: PassLike[];
+};
+
+// Marks a layer's opaque render step, in the passes or any they run before or after, to clear depth
+const markDepthClear = (passes: PassLike[] | undefined, layer: Layer) => {
+    for (const pass of passes ?? []) {
+        for (const step of pass.layerRenderSteps ?? []) {
+            if (step.layer === layer && !step.transparent) step.clearDepth = true;
+        }
+        markDepthClear(pass.beforePasses, layer);
+        markDepthClear(pass.afterPasses, layer);
+    }
+};
+
 class Editor {
     readonly camera: EditorCamera;
 
@@ -447,13 +464,13 @@ class Editor {
         this.layer = Gizmo.createLayer(app, 'Studio overlay', undefined, true);
         this.transformLayer = Gizmo.createLayer(app, 'Studio transform');
         // CameraFrame renders the layers after the scene's with their clears off, so the transform
-        // layer's depth clear is made here, as it starts
+        // layer's render step is marked to clear depth as it starts. The forward pass reads the mark
+        // just after this event, and clears once it has bound the camera's view; clearing the device
+        // here instead fails on WebGPU when nothing has drawn in the pass yet (splats still loading)
         this.handles.push(
             app.scene.on(EVENT_PRERENDER_LAYER, (camera: CameraComponent, layer: Layer, transparent: boolean) => {
                 if (layer === this.transformLayer && !transparent && camera === cameraComponent) {
-                    // both devices clear, the base type doesn't say so
-                    const device = app.graphicsDevice as unknown as { clear(options: { depth: number; flags: number }): void };
-                    device.clear({ depth: 1, flags: CLEARFLAG_DEPTH });
+                    markDepthClear(cameraComponent.framePasses as unknown as PassLike[], layer);
                 }
             })
         );
