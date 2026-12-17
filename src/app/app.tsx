@@ -15,6 +15,7 @@ import { EditToolbar, ProjectStatus } from '../panels/editing-bars';
 import { EventsPanel } from '../panels/events-panel';
 import { Inspector, SCENE_PANELS } from '../panels/inspector';
 import type { SceneTab } from '../panels/inspector';
+import { LogPanel } from '../panels/log-panel';
 import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
@@ -63,6 +64,7 @@ import type { Route } from './route';
 import { useDevHooks } from './use-dev-hooks';
 import { useFileDrop } from './use-file-drop';
 import { useKeying } from './use-keying';
+import { useLog } from './use-log';
 import { useProject } from './use-project';
 import type { Session } from './use-project';
 import { useShortcuts } from './use-shortcuts';
@@ -99,8 +101,8 @@ const App = () => {
     const justAdded = useRef<string | null>(null);
     // what Place arms on next, once the viewport has it: a volume or a shape (by its node) just added
     const placeNext = useRef<{ volume: string } | { shapeNode: string } | null>(null);
-    // the bottom dock's tab: the timeline, the events, or closed
-    const [dock, setDock] = useState<'timeline' | 'events' | null>(null);
+    // the bottom dock's tab: the timeline, the events, the log, or closed
+    const [dock, setDock] = useState<'timeline' | 'events' | 'log' | null>(null);
     const timeline = dock === 'timeline';
     // splat sequences just added (by element id), waiting to load to get their animation
     const awaitingSequences = useRef(new Set<string>());
@@ -112,7 +114,17 @@ const App = () => {
     const [timelineAnimation, setTimelineAnimation] = useState<string | null>(null);
     const toggleTimeline = useCallback(() => setDock((open) => (open === 'timeline' ? null : 'timeline')), []);
     const toggleEvents = useCallback(() => setDock((open) => (open === 'events' ? null : 'events')), []);
-    const [message, setMessage] = useState<string | null>(null);
+    // what Studio says, kept in the log; the latest unread shows until it's read
+    const log = useLog();
+    const { say: setMessage, read: readLog } = log;
+    // opening or closing the log reads what it shows
+    const toggleLog = useCallback(() => {
+        readLog();
+        setDock((open) => (open === 'log' ? null : 'log'));
+    }, [readLog]);
+    const notice = dock === 'log' ? null : (log.unread.at(-1) ?? null);
+    // the generated collision's include volume being fitted, which the status bar says
+    const [fitting, setFitting] = useState(false);
     const [recent, setRecent] = useState<RecentFolder[]>([]);
     // asking before closing a project with changes that can't be written, and where to go after
     const [closing, setClosing] = useState<Route | null>(null);
@@ -129,7 +141,7 @@ const App = () => {
     const [converting, setConverting] = useState(() => parseRoute(location.pathname).page === 'convert');
     const convertState = useSyncExternalStore(queue.subscribe, queue.getState);
 
-    const fail = useCallback((err: unknown) => setMessage((err as Error).message), []);
+    const fail = log.fail;
     // puts the url back to the page showing, for handlers set up before it's known
     const restoring = useRef<() => void>(() => undefined);
     // counts closings, so a url for a project already closed is never shown
@@ -219,7 +231,7 @@ const App = () => {
                 (err: Error) => console.warn('Studio could not remember the folder:', err)
             );
         },
-        [load]
+        [load, setMessage]
     );
 
     // Back to no project: the viewport unmounts with its viewer, which is destroyed
@@ -291,7 +303,7 @@ const App = () => {
             const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
             if (await isProject(handle)) {
                 open(await openProject(handle));
-                setMessage((m) => `${handle.name} holds a project already, so it opened${m ? `. ${m}` : ''}`);
+                setMessage(`${handle.name} holds a project already, so it opened`);
             } else {
                 open(await createProject(handle));
             }
@@ -580,15 +592,15 @@ const App = () => {
         const space = node >= 0 ? worldMatrix(doc, node, parent) : new Mat4();
         const { settings, fitSeed } = startingSettings(doc, space);
         const splatIds = settings.splats.map((i) => ids.elements.splat[i]);
-        setMessage('Fitting the collision’s volume to the splats…');
+        setFitting(true);
         const [url, box] = await Promise.all([
             project.freeCollisionUrl(),
             project.fitCollision(settings.splats, space, fitSeed).catch((err: Error) => {
-                setMessage(err.message);
+                fail(err);
                 return null;
             })
         ]);
-        if (box) setMessage(null);
+        setFitting(false);
         const later = sceneRef.current;
         if (!later) return;
         const pointed = setCollision(later, { kind: 'voxel', url }, place);
@@ -1140,6 +1152,13 @@ const App = () => {
                     <div className="play-bar">
                         <span className="play-bar-dot" />
                         <span className="play-bar-name">{`Playing ${opened.source.name}`}</span>
+                        {/* an error while playing, read in the log once stopped */}
+                        {log.unread.some((entry) => entry.error) && (
+                            <span
+                                className="play-bar-alert"
+                                data-tooltip={`${log.unread.filter((entry) => entry.error).at(-1)!.text}. Stop to see it in the log`}
+                            />
+                        )}
                         <Button
                             small
                             className="play"
@@ -1224,10 +1243,11 @@ const App = () => {
                     />
                 )}
 
-                {message && (
-                    <div className="message">
-                        {message}
-                        <Button small onClick={() => setMessage(null)}>
+                {/* with no project open there's no log to look in: the latest unread shows here */}
+                {!opened && notice && (
+                    <div className={notice.error ? 'message error' : 'message'}>
+                        {notice.text}
+                        <Button small onClick={log.read}>
                             Dismiss
                         </Button>
                     </div>
@@ -1419,6 +1439,8 @@ const App = () => {
                     <EventsPanel scene={scene} onChange={apply} edit={edit} onSelect={choose} />
                 )}
 
+                {editing && dock === 'log' && <LogPanel entries={log.entries} onClear={log.clear} />}
+
                 {editing && timeline && (
                     <TimelinePanel
                         scene={scene}
@@ -1439,19 +1461,22 @@ const App = () => {
 
                 {editing && (
                     <ProjectStatus
-                        proxying={project.proxying}
+                        proxying={project.proxying ?? (fitting ? 'Fitting the collision’s volume' : null)}
                         awaitingStart={awaitingStart || project.migrating}
                         error={error}
                         dirty={project.dirty}
                         sources={project.usedSources}
                         unbuilt={project.unbuilt}
                         collisionDirty={project.collisionDirty}
-                        generating={project.collisionState === 'generating'}
                         onBuild={() => void onBuild()}
                         timeline={timeline}
                         onTimeline={toggleTimeline}
                         events={dock === 'events'}
                         onEvents={toggleEvents}
+                        log={dock === 'log'}
+                        onLog={toggleLog}
+                        unread={log.unread}
+                        notice={notice}
                     />
                 )}
             </div>

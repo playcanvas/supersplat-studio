@@ -37,7 +37,6 @@ type CollisionInspectorProps = {
 const GENERATED = 'generated';
 
 const STATES: Record<CollisionState, string> = {
-    generating: 'Generating…',
     current: 'Generated from the splats and its settings as they are.',
     stale: 'Out of date: the splats, its volumes or its settings have changed. Build generates it again.',
     unbuilt: 'Not generated yet, so walk mode has nothing to keep to. Build generates it.'

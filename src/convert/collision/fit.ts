@@ -7,6 +7,7 @@ import {
     createChunkDataPool,
     getInputFormat,
     materializeToDataTable,
+    processSource,
     processSourceBridged,
     readFile,
     selectLod,
@@ -58,10 +59,21 @@ const readSplat = async (
         source = selectLod(source, pickLod(source.meta.lodCounts, maxGaussians));
         opened.push(source);
     }
-    // baked into the inverse of the node's transform, its data is in the collision node's space
+    // moved by its node's transform, then baked: its data in the collision node's space, which
+    // splat-transform takes as engine space. (Baking into the transform's inverse would put the data
+    // there too, but leave it marked as in that space, which voxelising and the cluster filter undo.)
     const { translation, rotation, scale } = splat.transform;
-    const space = new Transform(new Vec3(...translation), new Quat(...rotation), scale).invert();
-    return bakeTransform(source, space);
+    const placed = await processSource(
+        source,
+        [
+            { kind: 'scale', value: scale },
+            { kind: 'rotate', value: new Quat(...rotation).getEulerAngles() },
+            { kind: 'translate', value: new Vec3(...translation) }
+        ],
+        pool
+    );
+    opened.push(placed);
+    return bakeTransform(placed, Transform.IDENTITY);
 };
 
 /**

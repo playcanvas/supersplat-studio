@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { LogEntry } from '../app/use-log';
 import type { Shown, Tool } from '../editor/editor';
 import type { SplatBuild } from '../scene/studio-file';
 import {
@@ -156,9 +157,8 @@ type ProjectStatusProps = {
     /** The sources the document uses, and those whose splats need building. */
     sources: SplatBuild[];
     unbuilt: SplatBuild[];
-    /** Whether the generated collision needs generating, and whether it's being generated. */
+    /** Whether the generated collision needs generating. */
     collisionDirty: boolean;
-    generating: boolean;
     onBuild: () => void;
     /** Whether the timeline is open, and what opens and closes it. */
     timeline: boolean;
@@ -166,6 +166,12 @@ type ProjectStatusProps = {
     /** Whether the events are open in its place, and what opens and closes them. */
     events: boolean;
     onEvents: () => void;
+    /** Whether the log is open in its place, and what opens and closes it. */
+    log: boolean;
+    onLog: () => void;
+    /** What Studio has said that hasn't been read, and the latest of it to show (null while the log is open). */
+    unread: LogEntry[];
+    notice: LogEntry | null;
 };
 
 /**
@@ -183,12 +189,15 @@ const ProjectStatus = ({
     sources,
     unbuilt,
     collisionDirty,
-    generating,
     onBuild,
     timeline,
     onTimeline,
     events,
-    onEvents
+    onEvents,
+    log,
+    onLog,
+    unread,
+    notice
 }: ProjectStatusProps) => (
     <StatusBar>
         <StatusButton active={timeline} title="Show or hide the timeline (T)" onClick={onTimeline}>
@@ -201,6 +210,19 @@ const ProjectStatus = ({
             onClick={onEvents}
         >
             Events
+        </StatusButton>
+        <StatusButton
+            className="log-tab"
+            active={log}
+            title="What Studio has said: what it built, what it couldn’t do and why, and errors"
+            onClick={onLog}
+        >
+            Log
+            {unread.length > 0 && (
+                <span className={unread.some((entry) => entry.error) ? 'log-count error' : 'log-count'}>
+                    {unread.length}
+                </span>
+            )}
         </StatusButton>
         <span
             className={error && !awaitingStart ? 'status invalid' : 'status valid'}
@@ -217,15 +239,24 @@ const ProjectStatus = ({
                       ? 'Saving…'
                       : 'Saved'}
         </span>
+        {notice && (
+            <button
+                type="button"
+                className={notice.error ? 'status-message error' : 'status-message'}
+                data-tooltip={notice.text}
+                data-tooltip-side="top"
+                onClick={onLog}
+            >
+                {notice.text}
+            </button>
+        )}
         <StatusSpacer />
         <StatusButton
             className="build"
             active={unbuilt.length > 0 || collisionDirty}
-            disabled={(!sources.length && !collisionDirty) || !!proxying || generating}
+            disabled={(!sources.length && !collisionDirty) || !!proxying}
             title={
-                generating
-                    ? 'Generating the collision'
-                    : unbuilt.length
+                unbuilt.length
                       ? `Compress ${unbuilt.map((r) => r.source.name).join(', ')} into the build folder${collisionDirty ? ', then generate the collision from them' : ''}`
                       : collisionDirty
                         ? 'Generate the collision into the build folder'
@@ -233,11 +264,7 @@ const ProjectStatus = ({
             }
             onClick={onBuild}
         >
-            {generating
-                ? 'Generating…'
-                : unbuilt.length + Number(collisionDirty)
-                  ? `Build ${unbuilt.length + Number(collisionDirty)}`
-                  : 'Build'}
+            {unbuilt.length + Number(collisionDirty) ? `Build ${unbuilt.length + Number(collisionDirty)}` : 'Build'}
         </StatusButton>
     </StatusBar>
 );

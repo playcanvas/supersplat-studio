@@ -12,8 +12,8 @@ import { parents } from './ops';
 import type { CollisionSettings } from './studio-file';
 import { worldMatrix } from './transform';
 
-/** Where a generated collision stands: being generated, built from things as they are, out of date, never built. */
-type CollisionState = 'generating' | 'current' | 'stale' | 'unbuilt';
+/** Where a generated collision stands: built from things as they are, out of date, never built. */
+type CollisionState = 'current' | 'stale' | 'unbuilt';
 
 const TRANSFORM_VALUES = ['position', 'rotation', 'lookAt', 'scale'];
 

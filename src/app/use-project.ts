@@ -3,7 +3,7 @@ import type { ExperienceSettingsV3, GsplatAsset, SceneBounds } from '@playcanvas
 import type { Mat4 } from 'playcanvas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { runFit, runGenerate } from '../convert/collision/run-collision';
+import { runFit } from '../convert/collision/run-collision';
 import { plyCount, runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
@@ -92,6 +92,8 @@ type Handover = {
     ids: string[];
     /** Each build: its queue item, its record, and what it was built from. */
     builds: { id: string; record: string; stat: Stat; settings: Compression }[];
+    /** The collision's generation: its queue item, its url, and what it's generated from, by index. */
+    collision: { id: string; url: string; settings: CollisionSettings<number>; inputs: string } | null;
 };
 
 type SourceState = 'ok' | 'missing' | 'unchecked';
@@ -134,10 +136,6 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     // making proxies, in words, while it goes
     const [proxying, setProxying] = useState<string | null>(null);
     const [handover, setHandover] = useState<Handover | null>(null);
-    // the collision's voxels being generated
-    const [generating, setGenerating] = useState(false);
-    // Build reopened the project with its splats built: the collision is generated next, from them
-    const generateNext = useRef(false);
     // an imported scene's last migration step, waiting for the splat's bounds
     const [migrate, setMigrate] = useState<OpenScene['migrate'] | null>(null);
     // counts closings, so a write scheduled before one never happens after it
@@ -265,54 +263,35 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const found = generationOf(read, BUILD, fileOf(studio, docIds).builds.collision!.settings);
         return found && { record, generation: found, inputs: fingerprintOf(found) };
     }, [doc, shown, studio, docIds]);
-    /** Where the generated collision stands: being generated, built from things as they are, out of date, never built; null when the collision isn't generated. */
-    const collisionState: CollisionState | null = generating
-        ? 'generating'
-        : !collisionBuild
-          ? null
-          : upToDate(collisionBuild.record, collisionBuild.inputs)
-            ? 'current'
-            : collisionBuild.record.built
-              ? 'stale'
-              : 'unbuilt';
+    /** Where the generated collision stands: built from things as they are, out of date, never built; null when the collision isn't generated. */
+    const collisionState: CollisionState | null = !collisionBuild
+        ? null
+        : upToDate(collisionBuild.record, collisionBuild.inputs)
+          ? 'current'
+          : collisionBuild.record.built
+            ? 'stale'
+            : 'unbuilt';
     const collisionDirty = collisionState === 'stale' || collisionState === 'unbuilt';
 
-    // The collision's voxels generated into build/ from things as they are now, and recorded as
-    // built from them; a change made meanwhile leaves it out of date
-    const generateCollision = async () => {
-        if (!root || !collisionBuild || generating) return;
-        const { record, inputs } = collisionBuild;
-        setGenerating(true);
-        say('Generating the collision…');
-        try {
-            await runGenerate(root, collisionBuild.generation, `${BUILD}/${record.url}`);
-            setSession((s) => s && { ...s, created: [...s.created, record.url, voxelBin(record.url)] });
-            updateStudio((s) =>
-                s.builds.collision?.url === record.url
-                    ? {
-                          ...s,
-                          builds: {
-                              ...s.builds,
-                              collision: { ...s.builds.collision, built: { settings: record.settings, inputs } }
-                          }
-                      }
-                    : s
-            );
-            say('Generated the collision: walk it in play mode');
-        } catch (err) {
-            fail(err);
-        } finally {
-            setGenerating(false);
-        }
+    // The collision's generation for Build: from the splats being built by then (read from their
+    // outputs, which their asset urls name) and the rest as the viewer shows them; its record, by
+    // index, to mark it built from that when the project reopens
+    const collisionJob = (building: string[]) => {
+        const record = studio?.builds.collision;
+        if (!doc || !shown || !studio || !docIds || !record) return null;
+        const gsplat = shown.assets.gsplat?.map((a, i) => {
+            const own = doc.assets.gsplat![i];
+            return building.includes(own.url) ? own : a;
+        });
+        const settings = fileOf(studio, docIds).builds.collision!.settings;
+        const generation = generationOf({ ...doc, assets: { ...doc.assets, gsplat } }, BUILD, settings);
+        if (!generation) return null;
+        return {
+            job: { generation, filename: `${BUILD}/${record.url}` },
+            record: { url: record.url, settings, inputs: fingerprintOf(generation) }
+        };
     };
-    // once Build has reopened the project, with its splats built
-    useEffect(() => {
-        if (!generateNext.current || !collisionBuild) return;
-        generateNext.current = false;
-        // started after the effect, as generating sets state
-        if (collisionDirty) queueMicrotask(() => void generateCollision());
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [collisionBuild]);
+
     // the sources the document uses, and those whose splats need building
     const usedSources = useMemo(
         () =>
@@ -680,16 +659,11 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const found = await checkSources(true, false);
         const unread = found.filter((f) => !f.file).map((f) => f.record.source.name);
         const toBuild = found.filter((f) => f.file && !isBuilt(f.record));
-        // with no splats to build, the collision is generated here; else once they're built
-        if (!toBuild.length) {
-            if (collisionDirty) await generateCollision();
-            else
-                say(
-                    unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Everything is built'
-                );
+        const collision = collisionDirty ? collisionJob(toBuild.map((f) => f.record.url)) : null;
+        if (!toBuild.length && !collision) {
+            say(unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Everything is built');
             return null;
         }
-        generateNext.current = collisionDirty;
         if (!(await flush())) {
             say(`Fix this first, so the project can be written before building: ${error}`);
             return null;
@@ -703,18 +677,21 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 folder: source.handle
             }))
         );
+        // the collision last, from the splats as built
+        const collisionId = collision && queue.addCollision(collision.job, source.root);
         setHandover({
             handle: source.root,
             name: source.name,
             id,
             session: session ?? { original: null, created: [] },
-            ids,
+            ids: collisionId ? [...ids, collisionId] : ids,
             builds: toBuild.map((f, i) => ({
                 id: ids[i],
                 record: f.record.id,
                 stat: statOf(f.file!),
                 settings: f.record.settings
-            }))
+            })),
+            collision: collision && collisionId ? { id: collisionId, ...collision.record } : null
         });
         return { message: unread.length ? `Studio can't read ${unread.join(', ')}, so is building the rest` : null };
     };
@@ -754,6 +731,17 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
             project = { ...project, builds: { ...project.builds, splats } };
             built.push(record.source.name);
         }
+        const generated = back.collision && items.find((i) => i.id === back.collision!.id);
+        let created = back.session.created;
+        if (back.collision && generated?.status === 'done' && project.builds.collision?.url === back.collision.url) {
+            const { url, settings, inputs } = back.collision;
+            project = {
+                ...project,
+                builds: { ...project.builds, collision: { ...project.builds.collision, built: { settings, inputs } } }
+            };
+            created = [...created, url, voxelBin(url)];
+            built.push('the collision');
+        }
         await writeStudio(back.handle, project);
         const message = [
             built.length ? `Built ${built.join(', ')}` : '',
@@ -768,7 +756,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 studio: project,
                 unsaved: reopened.unsaved || document !== reopened.document
             },
-            session: back.session,
+            session: { ...back.session, created },
             message: message || null
         };
     };

@@ -18,7 +18,7 @@ const INPUT_TYPES = [
     }
 ];
 
-const KIND_LABEL = { sog: 'SOG', streamed: 'Streamed SOG' };
+const KIND_LABEL = { sog: 'SOG', streamed: 'Streamed SOG', collision: 'Voxels' };
 
 // "about 11 min left", from when it should finish
 const timeLeft = (item: ConvertItem) => {
@@ -30,8 +30,13 @@ const timeLeft = (item: ConvertItem) => {
 const elapsed = (item: ConvertItem) =>
     item.startedAt === null ? '' : formatDuration(performance.now() - item.startedAt);
 
-const describeFile = (item: ConvertItem) =>
-    item.info ? `${formatBytes(item.info.size)} · ${formatCount(item.info.count)} gaussians` : 'Reading…';
+const describeFile = (item: ConvertItem) => {
+    if (item.collision) {
+        const count = item.collision.generation.splats.length;
+        return `From ${count} splat${count === 1 ? '' : 's'}`;
+    }
+    return item.info ? `${formatBytes(item.info.size)} · ${formatCount(item.info.count)} gaussians` : 'Reading…';
+};
 
 /**
  * Converting splat files, with no project open: each to SOG, or to streamed SOG (detail levels
@@ -82,20 +87,26 @@ const ConvertScreen = ({ onError, returnTo }: ConvertScreenProps) => {
                                 Remove
                             </Button>
                         </div>
-                        <div className="convert-kinds" role="radiogroup" aria-label={`Convert ${item.file.name} to`}>
-                            {kindsFor(item.file.name).map((kind) => (
-                                <label key={kind}>
-                                    <input
-                                        type="radio"
-                                        name={`kind-${item.id}`}
-                                        checked={item.kind === kind}
-                                        disabled={!item.info}
-                                        onChange={() => queue.setKind(item.id, kind)}
-                                    />
-                                    {KIND_LABEL[kind]}
-                                </label>
-                            ))}
-                        </div>
+                        {item.kind !== 'collision' && (
+                            <div
+                                className="convert-kinds"
+                                role="radiogroup"
+                                aria-label={`Convert ${item.file.name} to`}
+                            >
+                                {kindsFor(item.file.name).map((kind) => (
+                                    <label key={kind}>
+                                        <input
+                                            type="radio"
+                                            name={`kind-${item.id}`}
+                                            checked={item.kind === kind}
+                                            disabled={!item.info}
+                                            onChange={() => queue.setKind(item.id, kind)}
+                                        />
+                                        {KIND_LABEL[kind]}
+                                    </label>
+                                ))}
+                            </div>
+                        )}
                     </>
                 );
             case 'running':

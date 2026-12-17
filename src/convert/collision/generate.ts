@@ -82,20 +82,24 @@ const withinVolumes = (table: DataTable, include?: ShapeIn[], exclude?: ShapeIn[
  * @param generation - What it's generated from.
  * @param filename - The .voxel.json's path in the folder; the .voxel.bin goes beside it.
  * @param createDevice - Makes the GPU device the cluster filter and voxelising run on.
+ * @param onStep - Called with each of its own steps, in words; splat-transform's steps log.
  */
 const generateVoxels = async (
     fileSystem: FileSystem & ReadFileSystem,
     generation: Generation,
     filename: string,
-    createDevice: DeviceCreator
+    createDevice: DeviceCreator,
+    onStep: (step: string) => void = () => undefined
 ) => {
     const pool = createChunkDataPool();
     const opened: ChunkSource[] = [];
     try {
+        onStep('Reading the splats');
         const all = await readSplats(fileSystem, generation.splats, GENERATE_MAX_GAUSSIANS, pool, opened);
         if (!all) throw new Error('it has no splats to be generated from');
         // voxelising reads only positions, rotations, scales and opacities
         let table = await materializeToDataTable(all, pool, new Set(['position', 'geometric']));
+        if (generation.include || generation.exclude) onStep('Keeping what’s inside its volumes');
         table = withinVolumes(table, generation.include, generation.exclude);
         if (!table.numRows) throw new Error('no gaussians are inside its include volume and outside its exclude');
         const [x, y, z] = generation.seed;

@@ -1,11 +1,14 @@
 // The conversions the Convert screen runs, one after another, each into a folder: SOG in a single
 // stage, streamed SOG through superspl.at's job runner, which saves each finished stage so a
-// paused or interrupted job resumes where it stopped. A streamed job is remembered in IndexedDB
-// for the start screen to offer again. The screen subscribes; every change makes a new state.
+// paused or interrupted job resumes where it stopped, and a project's generated collision, which
+// Build queues after its splats. A streamed job is remembered in IndexedDB for the start screen to
+// offer again. The screen subscribes; every change makes a new state.
 
 import webpWasmUrl from '@playcanvas/splat-transform/lib/webp.wasm?url';
 
 import { BrowserFileSystem } from './browser-file-system';
+import type { Generation } from './collision/generate';
+import { runGenerate } from './collision/run-collision';
 import { DirectoryFileSystem } from './directory-file-system';
 import { indexedDbJobPersistence } from './streamed-sog/job-persistence';
 import type { InputInfo, SavedJob } from './streamed-sog/job-persistence';
@@ -15,7 +18,10 @@ import type { Job, Stage } from './streamed-sog/plan';
 import { applyLogEvent, buildRunView, initialStageProgress } from './streamed-sog/progress-model';
 import type { StageProgress } from './streamed-sog/progress-model';
 
-type ConvertKind = 'sog' | 'streamed';
+type ConvertKind = 'sog' | 'streamed' | 'collision';
+
+/** A collision to generate: what from, and its .voxel.json's path in the item's folder (the project's). */
+type CollisionJob = { generation: Generation; filename: string };
 
 type ItemStatus = 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled';
 
@@ -42,6 +48,8 @@ type ConvertItem = {
     error: string | null;
     /** A streamed SOG's job record. */
     job: Job | null;
+    /** A collision's generation. */
+    collision: CollisionJob | null;
 };
 
 type QueueState = {
@@ -200,7 +208,8 @@ class ConvertQueue {
                 startedAt: null,
                 result: null,
                 error: null,
-                job: null
+                job: null,
+                collision: null
             });
         }
         this.set({ items: [...this.state.items, ...added] });
@@ -216,6 +225,37 @@ class ConvertQueue {
             );
         }
         return { ids: added.map((item) => item.id), skipped };
+    }
+
+    /**
+     * A project's collision to generate, into the project's folder, after what's queued before it.
+     *
+     * @param job - What it's generated from, and where to.
+     * @param folder - The project's folder.
+     * @returns The item's id.
+     */
+    addCollision(job: CollisionJob, folder: FileSystemDirectoryHandle) {
+        const id = crypto.randomUUID();
+        const info = { format: 'collision', count: 0, shBands: 0, size: 0 };
+        const item: ConvertItem = {
+            id,
+            file: new File([], 'Collision'),
+            handle: null,
+            info,
+            kind: 'collision',
+            status: 'waiting',
+            folder,
+            fraction: null,
+            finishAt: null,
+            activity: 'Waiting',
+            startedAt: null,
+            result: null,
+            error: null,
+            job: null,
+            collision: job
+        };
+        this.set({ items: [...this.state.items, item] });
+        return id;
     }
 
     /** Takes items off the list, as when their project has taken their results. */
@@ -317,7 +357,8 @@ class ConvertQueue {
             startedAt: null,
             result: null,
             error: null,
-            job: saved.snapshot
+            job: saved.snapshot,
+            collision: null
         };
         this.set({ items: [...this.state.items, item] });
         return this.start();
@@ -352,6 +393,7 @@ class ConvertQueue {
         this.update(id, { status: 'running', folder, startedAt: performance.now(), error: null, activity: 'Starting' });
         try {
             if (item.kind === 'sog') await this.runSog(id, folder, this.abort.signal);
+            else if (item.kind === 'collision') await this.runCollision(id, folder, this.abort.signal);
             else await this.runStreamed(id, folder, this.abort.signal);
             return 'done';
         } catch (err) {
@@ -398,6 +440,28 @@ class ConvertQueue {
             fraction: 1,
             finishAt: null,
             result: { name, path: `${name}.sog`, bytes: outcome.bytes, ms }
+        });
+    }
+
+    // A collision: generated in a worker, which can't be paused, only cancelled
+    private async runCollision(id: string, folder: FileSystemDirectoryHandle, signal: AbortSignal) {
+        const { generation, filename } = this.item(id)!.collision!;
+        this.update(id, { activity: 'Starting' });
+        await runGenerate(folder, generation, filename, {
+            signal,
+            onProgress: ({ step, fraction }) => this.update(id, { activity: step, fraction })
+        });
+        const fs = new DirectoryFileSystem(folder);
+        const sizes = await Promise.all(
+            [filename, filename.replace('.voxel.json', '.voxel.bin')].map(async (path) => (await fs.getFile(path)).size)
+        );
+        const ms = performance.now() - (this.item(id)?.startedAt ?? 0);
+        this.update(id, {
+            status: 'done',
+            activity: 'Done',
+            fraction: 1,
+            finishAt: null,
+            result: { name: 'collision', path: filename, bytes: sizes[0] + sizes[1], ms }
         });
     }
 
@@ -512,5 +576,5 @@ const discardConversion = async (saved: SavedJob) => {
 
 const queue = new ConvertQueue();
 
-export type { ConvertItem, ConvertKind, QueueState };
+export type { CollisionJob, ConvertItem, ConvertKind, QueueState };
 export { ACCEPTED, discardConversion, kindsFor, queue, unfinishedConversions };
