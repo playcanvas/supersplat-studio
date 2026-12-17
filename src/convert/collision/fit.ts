@@ -18,6 +18,8 @@ import { Quat, Vec3 } from 'playcanvas';
 /** A splat's file in the project folder, and where its node puts it in the collision node's space. */
 type FitSplat = {
     path: string;
+    /** The version its url names (a proxy's, made again), which says it changed though its path didn't. */
+    version?: string;
     /** Its node's transform in the collision node's space: translation, rotation (a quaternion) and uniform scale. */
     transform: { translation: number[]; rotation: number[]; scale: number };
 };
@@ -42,18 +44,48 @@ const pickLod = (counts: readonly number[], max: number) => {
 };
 
 // One splat, its gaussians in the collision node's space
-const readSplat = async (fileSystem: ReadFileSystem, splat: FitSplat, pool: ChunkDataPool, opened: ChunkSource[]) => {
+const readSplat = async (
+    fileSystem: ReadFileSystem,
+    splat: FitSplat,
+    maxGaussians: number,
+    pool: ChunkDataPool,
+    opened: ChunkSource[]
+) => {
     const sources = await readFile({ filename: splat.path, inputFormat: getInputFormat(splat.path), fileSystem });
     opened.push(...sources);
     let source = sources[0];
     if (source.meta.numLods > 1) {
-        source = selectLod(source, pickLod(source.meta.lodCounts, FIT_MAX_GAUSSIANS));
+        source = selectLod(source, pickLod(source.meta.lodCounts, maxGaussians));
         opened.push(source);
     }
     // baked into the inverse of the node's transform, its data is in the collision node's space
     const { translation, rotation, scale } = splat.transform;
     const space = new Transform(new Vec3(...translation), new Quat(...rotation), scale).invert();
     return bakeTransform(source, space);
+};
+
+/**
+ * The splats' gaussians together, in the collision node's space, each streamed SOG at its finest
+ * level with at most `maxGaussians`. Every source opened is added to `opened`, for closing.
+ *
+ * @param fileSystem - The project folder.
+ * @param splats - The splats.
+ * @param maxGaussians - The most a streamed SOG's level is to have.
+ * @param pool - The chunk pool.
+ * @param opened - The sources opened.
+ * @returns The gaussians, or null for no splats.
+ */
+const readSplats = async (
+    fileSystem: ReadFileSystem,
+    splats: FitSplat[],
+    maxGaussians: number,
+    pool: ChunkDataPool,
+    opened: ChunkSource[]
+) => {
+    const sources: ChunkSource[] = [];
+    for (const splat of splats) sources.push(await readSplat(fileSystem, splat, maxGaussians, pool, opened));
+    if (!sources.length) return null;
+    return sources.length === 1 ? sources[0] : concatSource(sources, pool);
 };
 
 /**
@@ -75,10 +107,8 @@ const fitBox = async (
     const pool = createChunkDataPool();
     const opened: ChunkSource[] = [];
     try {
-        const sources: ChunkSource[] = [];
-        for (const splat of splats) sources.push(await readSplat(fileSystem, splat, pool, opened));
-        if (!sources.length) return null;
-        const all = sources.length === 1 ? sources[0] : concatSource(sources, pool);
+        const all = await readSplats(fileSystem, splats, FIT_MAX_GAUSSIANS, pool, opened);
+        if (!all) return null;
         const kept = await processSourceBridged(all, [{ kind: 'filterCluster', seed: new Vec3(...seed) }], pool, {
             createDevice
         });
@@ -102,4 +132,4 @@ const fitBox = async (
 };
 
 export type { FitBox, FitSplat };
-export { fitBox, pickLod };
+export { fitBox, pickLod, readSplats };

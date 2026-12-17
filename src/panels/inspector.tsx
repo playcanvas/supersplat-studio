@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
 import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
+import type { CollisionState } from '../scene/collision';
 import type { CollisionFile } from '../scene/collision-files';
 import type { Path } from '../scene/edit';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
@@ -78,6 +79,8 @@ type InspectorProps = {
     onCollisionSettings: (change: Partial<CollisionSettings<string>>) => void;
     /** Moves the generated collision's seed to where the view is; null before the scene has loaded. */
     onSeedAtView: (() => void) | null;
+    /** Where the generated collision stands; null when it isn't generated. */
+    collisionState: CollisionState | null;
     /** Selects something the inspector names. */
     onSelect: (selection: Selection) => void;
     /** What Place is armed on, or null. */
@@ -127,6 +130,7 @@ const InspectorBody = ({
     onGenerateCollision,
     onCollisionSettings,
     onSeedAtView,
+    collisionState,
     onSelect,
     placing,
     placingAnnotation,
@@ -178,6 +182,7 @@ const InspectorBody = ({
                     index={i}
                     edit={edit}
                     record={studio?.builds.collision ?? null}
+                    state={collisionState}
                     onFile={onCollisionFile}
                     onChoose={onChooseCollision}
                     onGenerate={onGenerateCollision}

@@ -144,14 +144,20 @@ const openProject = async (root: FileSystemDirectoryHandle): Promise<OpenScene> 
     return { source, document: parseDocument(root, text), studio, original: text, created: [] };
 };
 
-// The document without its collision while that's generated but never yet built: its file isn't there
-const withoutUngenerated = (doc: ExperienceSettingsV3, studio: Pick<Studio<unknown>, 'builds'>) => {
+// A generated collision as the viewer shows it: left out until it's first built, as its file isn't
+// there, then its url versioned by what it was built from, so the viewer loads it again when it's
+// generated again
+const withGenerated = (doc: ExperienceSettingsV3, studio: Pick<Studio<unknown>, 'builds'>) => {
     const record = studio.builds.collision;
     const collision = doc.elements?.collision?.[0];
     const url = collision && 'voxel' in collision ? doc.assets.voxel?.[collision.voxel]?.url : undefined;
-    if (!record || record.built || url !== record.url) return doc;
-    const { collision: _, ...elements } = doc.elements!;
-    return { ...doc, elements };
+    if (!record || url !== record.url) return doc;
+    if (!record.built) {
+        const { collision: _, ...elements } = doc.elements!;
+        return { ...doc, elements };
+    }
+    const voxel = doc.assets.voxel!.map((a) => (a.url === url ? { ...a, url: `${url}?v=${record.built!.inputs}` } : a));
+    return { ...doc, assets: { ...doc.assets, voxel } };
 };
 
 /**
@@ -164,7 +170,7 @@ const withoutUngenerated = (doc: ExperienceSettingsV3, studio: Pick<Studio<unkno
  * @returns The document to show.
  */
 const withProxies = (shownDoc: ExperienceSettingsV3, studio: Pick<Studio<unknown>, 'builds'>): ExperienceSettingsV3 => {
-    const doc = withoutUngenerated(shownDoc, studio);
+    const doc = withGenerated(shownDoc, studio);
     const gsplat = doc.assets.gsplat;
     if (!gsplat?.length) return doc;
     let changed = false;

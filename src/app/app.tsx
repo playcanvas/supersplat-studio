@@ -1380,6 +1380,7 @@ const App = () => {
                                 onGenerateCollision={opened && loaded ? toGenerated : null}
                                 onCollisionSettings={project.updateCollision}
                                 onSeedAtView={loaded && viewer ? seedAtView : null}
+                                collisionState={project.collisionState}
                                 onChooseCollision={
                                     opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
                                 }
@@ -1444,6 +1445,8 @@ const App = () => {
                         dirty={project.dirty}
                         sources={project.usedSources}
                         unbuilt={project.unbuilt}
+                        collisionDirty={project.collisionDirty}
+                        generating={project.collisionState === 'generating'}
                         onBuild={() => void onBuild()}
                         timeline={timeline}
                         onTimeline={toggleTimeline}

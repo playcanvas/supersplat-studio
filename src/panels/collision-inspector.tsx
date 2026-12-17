@@ -2,6 +2,7 @@ import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/setting
 import type { ReactNode } from 'react';
 
 import { splatMoves } from '../scene/collision';
+import type { CollisionState } from '../scene/collision';
 import type { CollisionFile } from '../scene/collision-files';
 import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
@@ -17,6 +18,8 @@ type CollisionInspectorProps = {
     edit: (path: Path, value: unknown) => void;
     /** The project's generated collision: in use while the collision points at its url. */
     record: CollisionBuild<string> | null;
+    /** Where the generated collision stands; null when it isn't generated. */
+    state: CollisionState | null;
     /** The collision pointed at a file the project has. */
     onFile: (file: CollisionFile) => void;
     /** Asks for a new file to point it at; null outside a project opened from a folder. */
@@ -32,6 +35,13 @@ type CollisionInspectorProps = {
 };
 
 const GENERATED = 'generated';
+
+const STATES: Record<CollisionState, string> = {
+    generating: 'Generating…',
+    current: 'Generated from the splats and its settings as they are.',
+    stale: 'Out of date: the splats, its volumes or its settings have changed. Build generates it again.',
+    unbuilt: 'Not generated yet, so walk mode has nothing to keep to. Build generates it.'
+};
 
 const SCENES: { value: SceneType; label: string }[] = [
     { value: 'indoor', label: 'Indoor' },
@@ -51,6 +61,7 @@ const CollisionInspector = ({
     index,
     edit,
     record,
+    state,
     onFile,
     onChoose,
     onGenerate,
@@ -131,10 +142,8 @@ const CollisionInspector = ({
                     />
                 </PropertyRow>
                 <p className="used-by">
-                    {generated
-                        ? record.built
-                            ? 'Generated.'
-                            : 'Not generated yet, so walk mode has nothing to keep to.'
+                    {generated && state
+                        ? STATES[state]
                         : 'It sits where its file puts it in the scene: moving its node doesn’t move it yet.'}
                 </p>
             </PanelSection>

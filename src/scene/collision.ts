@@ -5,11 +5,15 @@ import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/setting
 import { Mat4, Quat, Vec3 } from 'playcanvas';
 
 import type { FitSplat } from '../convert/collision/fit';
+import type { Generation, ShapeIn } from '../convert/collision/generate';
 
 import { cameraPose, poseSpace } from './camera-pose';
 import { parents } from './ops';
 import type { CollisionSettings } from './studio-file';
 import { worldMatrix } from './transform';
+
+/** Where a generated collision stands: being generated, built from things as they are, out of date, never built. */
+type CollisionState = 'generating' | 'current' | 'stale' | 'unbuilt';
 
 const TRANSFORM_VALUES = ['position', 'rotation', 'lookAt', 'scale'];
 
@@ -113,9 +117,73 @@ const fitSplats = (shown: ExperienceSettingsV3, build: string, splats: number[],
         const splat = shown.elements?.splat?.[i];
         const url = splat && shown.assets.gsplat?.[splat.gsplat]?.url;
         if (!splat || !url) return [];
-        const path = normalise(`${build}/${shown.baseUrl ?? ''}/${url.split('?')[0]}`);
-        return [{ path, transform: transformIn(worldMatrix(shown, splat.node, parent), space) }];
+        const [file, version] = url.split('?');
+        const path = normalise(`${build}/${shown.baseUrl ?? ''}/${file}`);
+        const transform = transformIn(worldMatrix(shown, splat.node, parent), space);
+        return [{ path, ...(version ? { version } : {}), transform }];
     });
 };
 
-export { fitSplats, splatMoves, startingSettings };
+/**
+ * What generating the collision reads, all in its node's space: each chosen splat's file as the
+ * viewer shows it and its node's transform, the include and exclude volumes' shapes, the kind of
+ * scene and the seed. Everything that decides the voxels, so also what says they're out of date.
+ *
+ * @param shown - The document as the viewer shows it.
+ * @param build - The build folder's path in the project folder.
+ * @param settings - The collision's settings, by element index.
+ * @returns The generation, or null when the document has no collision.
+ */
+const generationOf = (
+    shown: ExperienceSettingsV3,
+    build: string,
+    settings: CollisionSettings<number>
+): Generation | null => {
+    const collision = shown.elements?.collision?.[0];
+    if (!collision) return null;
+    const parent = parents(shown);
+    const space = worldMatrix(shown, collision.node, parent);
+    const shapesOf = (volume: number | undefined): ShapeIn[] | undefined => {
+        const shapes = volume === undefined ? undefined : shown.elements?.volume?.[volume]?.shapes;
+        return shapes?.map((shape) => ({
+            shape,
+            matrix: Array.from(worldMatrix(shown, shape.node, parent).invert().mul(space).data)
+        }));
+    };
+    const include = shapesOf(settings.include);
+    const exclude = shapesOf(settings.exclude);
+    return {
+        splats: fitSplats(shown, build, settings.splats, space),
+        ...(include ? { include } : {}),
+        ...(exclude ? { exclude } : {}),
+        scene: settings.scene,
+        seed: settings.seed
+    };
+};
+
+// cyrb53: a quick 53-bit hash of a string
+const hash = (text: string) => {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 2654435761);
+        h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+};
+
+/**
+ * A short fingerprint of a generation: it changes when anything deciding the voxels does, numbers
+ * to a tenth of a millimetre, so float noise doesn't.
+ *
+ * @param generation - The generation.
+ * @returns The fingerprint.
+ */
+const fingerprintOf = (generation: Generation) =>
+    hash(JSON.stringify(generation, (_, v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v)));
+
+export type { CollisionState };
+export { fingerprintOf, fitSplats, generationOf, splatMoves, startingSettings };

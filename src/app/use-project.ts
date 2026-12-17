@@ -3,12 +3,13 @@ import type { ExperienceSettingsV3, GsplatAsset, SceneBounds } from '@playcanvas
 import type { Mat4 } from 'playcanvas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { runFit } from '../convert/collision/run-collision';
+import { runFit, runGenerate } from '../convert/collision/run-collision';
 import { plyCount, runProxy } from '../convert/proxy/run-proxy';
 import { queue } from '../convert/queue';
 import type { ConvertKind } from '../convert/queue';
 import { pickAudio } from '../scene/audio-files';
-import { fitSplats } from '../scene/collision';
+import { fingerprintOf, fitSplats, generationOf } from '../scene/collision';
+import type { CollisionState } from '../scene/collision';
 import { collisionFiles, copyVoxelsIn, pickCollision, voxelBin } from '../scene/collision-files';
 import type { CollisionFile } from '../scene/collision-files';
 import { entryBytes, listFiles, removeEntry, writeText } from '../scene/folder';
@@ -28,7 +29,7 @@ import {
 import type { OpenScene } from '../scene/project';
 import { copyIn, pickSplats, splatFormat } from '../scene/splat-files';
 import type { DocumentStore } from '../scene/store';
-import { fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf } from '../scene/studio-file';
+import { fileOf, isBuilt, proxyDrifted, proxyShares, sameStat, stateOf, statOf, upToDate } from '../scene/studio-file';
 import type {
     CollisionBuild,
     CollisionSettings,
@@ -133,6 +134,10 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     // making proxies, in words, while it goes
     const [proxying, setProxying] = useState<string | null>(null);
     const [handover, setHandover] = useState<Handover | null>(null);
+    // the collision's voxels being generated
+    const [generating, setGenerating] = useState(false);
+    // Build reopened the project with its splats built: the collision is generated next, from them
+    const generateNext = useRef(false);
     // an imported scene's last migration step, waiting for the splat's bounds
     const [migrate, setMigrate] = useState<OpenScene['migrate'] | null>(null);
     // counts closings, so a write scheduled before one never happens after it
@@ -247,6 +252,67 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
     // filter from the seed: a generated collision's starting include volume, in its node's space
     const fitCollision = (splats: number[], space: Mat4, seed: number[]) =>
         root && shown ? runFit(root, fitSplats(shown, BUILD, splats, space), seed) : Promise.resolve(null);
+
+    // What generating the collision would read now, and its fingerprint, while it's generated: the
+    // document's structure (which the viewer's lacks until it's built) with the splats' files as the
+    // viewer shows them
+    const collisionBuild = useMemo(() => {
+        const record = studio?.builds.collision;
+        const collision = doc?.elements?.collision?.[0];
+        const url = collision && 'voxel' in collision ? doc?.assets.voxel?.[collision.voxel]?.url : undefined;
+        if (!doc || !shown || !studio || !docIds || !record || url !== record.url) return null;
+        const read = { ...doc, assets: { ...doc.assets, gsplat: shown.assets.gsplat } };
+        const found = generationOf(read, BUILD, fileOf(studio, docIds).builds.collision!.settings);
+        return found && { record, generation: found, inputs: fingerprintOf(found) };
+    }, [doc, shown, studio, docIds]);
+    /** Where the generated collision stands: being generated, built from things as they are, out of date, never built; null when the collision isn't generated. */
+    const collisionState: CollisionState | null = generating
+        ? 'generating'
+        : !collisionBuild
+          ? null
+          : upToDate(collisionBuild.record, collisionBuild.inputs)
+            ? 'current'
+            : collisionBuild.record.built
+              ? 'stale'
+              : 'unbuilt';
+    const collisionDirty = collisionState === 'stale' || collisionState === 'unbuilt';
+
+    // The collision's voxels generated into build/ from things as they are now, and recorded as
+    // built from them; a change made meanwhile leaves it out of date
+    const generateCollision = async () => {
+        if (!root || !collisionBuild || generating) return;
+        const { record, inputs } = collisionBuild;
+        setGenerating(true);
+        say('Generating the collision…');
+        try {
+            await runGenerate(root, collisionBuild.generation, `${BUILD}/${record.url}`);
+            setSession((s) => s && { ...s, created: [...s.created, record.url, voxelBin(record.url)] });
+            updateStudio((s) =>
+                s.builds.collision?.url === record.url
+                    ? {
+                          ...s,
+                          builds: {
+                              ...s.builds,
+                              collision: { ...s.builds.collision, built: { settings: record.settings, inputs } }
+                          }
+                      }
+                    : s
+            );
+            say('Generated the collision: walk it in play mode');
+        } catch (err) {
+            fail(err);
+        } finally {
+            setGenerating(false);
+        }
+    };
+    // once Build has reopened the project, with its splats built
+    useEffect(() => {
+        if (!generateNext.current || !collisionBuild) return;
+        generateNext.current = false;
+        // started after the effect, as generating sets state
+        if (collisionDirty) queueMicrotask(() => void generateCollision());
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [collisionBuild]);
     // the sources the document uses, and those whose splats need building
     const usedSources = useMemo(
         () =>
@@ -614,10 +680,16 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         const found = await checkSources(true, false);
         const unread = found.filter((f) => !f.file).map((f) => f.record.source.name);
         const toBuild = found.filter((f) => f.file && !isBuilt(f.record));
+        // with no splats to build, the collision is generated here; else once they're built
         if (!toBuild.length) {
-            say(unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Every splat is built');
+            if (collisionDirty) await generateCollision();
+            else
+                say(
+                    unread.length ? `Studio can't read ${unread.join(', ')}, so can't build it` : 'Everything is built'
+                );
             return null;
         }
+        generateNext.current = collisionDirty;
         if (!(await flush())) {
             say(`Fix this first, so the project can be written before building: ${error}`);
             return null;
@@ -726,6 +798,8 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         shownInitial,
         usedSources,
         unbuilt,
+        collisionState,
+        collisionDirty,
         migrating: !!migrate,
         completeMigration,
         load,

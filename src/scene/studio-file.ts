@@ -94,7 +94,15 @@ const sameStat = (a: Stat, b: Stat) => a.size === b.size && a.lastModified === b
 
 const statOf = (file: Stat): Stat => ({ size: file.size, lastModified: file.lastModified });
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// JSON with each object's keys in order, so the same values compare the same however they were built
+const canonical = (x: unknown) =>
+    JSON.stringify(x, (_, v: unknown) =>
+        v && typeof v === 'object' && !Array.isArray(v)
+            ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+            : v
+    );
+
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
 /**
  * Whether an output is built from its inputs as they are now, with its settings as they are.

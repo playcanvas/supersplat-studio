@@ -156,6 +156,9 @@ type ProjectStatusProps = {
     /** The sources the document uses, and those whose splats need building. */
     sources: SplatBuild[];
     unbuilt: SplatBuild[];
+    /** Whether the generated collision needs generating, and whether it's being generated. */
+    collisionDirty: boolean;
+    generating: boolean;
     onBuild: () => void;
     /** Whether the timeline is open, and what opens and closes it. */
     timeline: boolean;
@@ -179,6 +182,8 @@ const ProjectStatus = ({
     dirty,
     sources,
     unbuilt,
+    collisionDirty,
+    generating,
     onBuild,
     timeline,
     onTimeline,
@@ -215,16 +220,24 @@ const ProjectStatus = ({
         <StatusSpacer />
         <StatusButton
             className="build"
-            active={unbuilt.length > 0}
-            disabled={!sources.length || !!proxying}
+            active={unbuilt.length > 0 || collisionDirty}
+            disabled={(!sources.length && !collisionDirty) || !!proxying || generating}
             title={
-                unbuilt.length
-                    ? `Compress ${unbuilt.map((r) => r.source.name).join(', ')} into the build folder`
-                    : 'Check the sources, and build any that have changed'
+                generating
+                    ? 'Generating the collision'
+                    : unbuilt.length
+                      ? `Compress ${unbuilt.map((r) => r.source.name).join(', ')} into the build folder${collisionDirty ? ', then generate the collision from them' : ''}`
+                      : collisionDirty
+                        ? 'Generate the collision into the build folder'
+                        : 'Check the sources, and build any that have changed'
             }
             onClick={onBuild}
         >
-            {unbuilt.length ? `Build ${unbuilt.length}` : 'Build'}
+            {generating
+                ? 'Generating…'
+                : unbuilt.length + Number(collisionDirty)
+                  ? `Build ${unbuilt.length + Number(collisionDirty)}`
+                  : 'Build'}
         </StatusButton>
     </StatusBar>
 );
