@@ -1082,7 +1082,7 @@ const App = () => {
                 : undefined,
         annotation:
             loaded && editor && (scene.doc.elements?.annotation?.length ?? 0) < ANNOTATION_LIMITS.maxCount
-                ? () => editor.placeAnnotation('new')
+                ? (parent) => editor.placeAnnotation({ parent })
                 : undefined,
         shape: (volume, shape) => {
             const added = addShape(scene, volume, shape);
@@ -1414,7 +1414,7 @@ const App = () => {
                                 onResumeConversion={onResumeConversion}
                             />
                         )}
-                        {placingAnnotation === 'new' && (
+                        {placingAnnotation && 'parent' in placingAnnotation && (
                             <div className="place-hint">Click a splat to put the annotation there. Escape cancels.</div>
                         )}
                         {emptyScene && !playing && (

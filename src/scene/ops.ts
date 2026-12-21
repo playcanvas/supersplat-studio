@@ -5,7 +5,7 @@
 // animate it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
-import { aimOrder, DEFAULT_CAMERA_FOV, isKeyed, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
+import { aimOrder, isKeyed, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type {
     Animation,
     CameraPose,
@@ -155,16 +155,17 @@ const orphaned = (value: unknown) => {
     return [animation, camera, annotation, sound, ...Object.values(target ?? {})].includes(-1);
 };
 
-// keys naming a table other than by its name: a camera's takeover and bounds, and the node a splat
-// reveals from
-const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume', from: 'node' };
+// keys naming a table other than by its name: a camera's takeover and bounds, the node a splat
+// reveals from, and the scene's annotation camera
+const ALIASES: Record<string, string> = { takeover: 'camera', bounds: 'volume', from: 'node', annotationCamera: 'camera' };
 
 // The keys that hold an index into a table Studio renumbers: `node` into nodes, an element type
 // into its element table (`camera` in `start`, in track targets and annotations, `volume` in
 // effects, a camera's `takeover` and `bounds`, and so on), `animation` into animations. An action
 // naming something removed goes with it, as does a takeover, bounds, reveal's node, move's pivot or
-// annotation's camera naming one (and the annotation's view, which needs its camera). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is `start.animations`, which
-// the animation edits rewrite themselves
+// annotation's camera naming one (the annotation then framed by the scene's annotation camera,
+// keeping its view). Asset keys (`gsplat`, `image`, `audio`, ...) are untouched, as is
+// `start.animations`, which the animation edits rewrite themselves
 const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
     if (typeof value === 'number' && key !== undefined) {
         const table = ALIASES[key] ?? key;
@@ -184,12 +185,9 @@ const remapRefs = (value: unknown, maps: Maps, key?: string): unknown => {
         // a move whose pivot is removed keeps on, moving nothing
         const effect = 'volume' in value && 'type' in value;
         const entries = Object.entries(value).map(([k, v]): [string, unknown] => [k, remapRefs(v, maps, k)]);
-        const unframed = annotation && entries.some(([k, v]) => k === 'camera' && v === -1);
         return Object.fromEntries(
             entries.filter(
-                ([k, v]) =>
-                    !(v === -1 && (k in ALIASES || (annotation && k === 'camera') || (effect && k === 'node'))) &&
-                    !(unframed && k === 'view')
+                ([k, v]) => !(v === -1 && (k in ALIASES || (annotation && k === 'camera') || (effect && k === 'node')))
             )
         );
     }
@@ -202,8 +200,10 @@ const rewrite = (doc: ExperienceSettingsV3, maps: Maps): ExperienceSettingsV3 =>
     const out = { ...doc } as Record<string, unknown>;
     for (const [key, section] of Object.entries(doc)) {
         if (key === 'assets' || key === 'version' || key === 'baseUrl') continue;
-        const next = remapRefs(section, maps);
-        out[key] = JSON.stringify(next) === JSON.stringify(section) ? section : next;
+        // the scene's annotation camera is a lone index; the sections hold theirs inside
+        const next = remapRefs(section, maps, key === 'annotationCamera' ? key : undefined);
+        if (next === -1) delete out[key];
+        else out[key] = JSON.stringify(next) === JSON.stringify(section) ? section : next;
     }
     // keep unchanged element lists by reference too
     if (doc.elements && out.elements !== doc.elements) {
@@ -753,70 +753,35 @@ const sortAnnotations = ({ doc, ids }: Scene): Scene => {
 };
 
 /**
- * Adds an annotation on a node of its own, at a point, seen from a view, both in world space. It
- * goes under the parent's group of annotations, sharing the camera they share, so their settings
- * are one camera's; the parent's first makes the group: a node "Annotations" with the camera on a
- * node "Camera" at the start camera's pose (where Reset returns; else at the view), orbiting,
- * arriving by a blend.
+ * Adds an annotation on a node of its own under a parent (-1 for the top level), at a point, seen
+ * from a view, both in world space. It names no camera: the scene's annotation camera frames it.
  *
  * @param scene - The document and its ids.
- * @param parent - The node whose group it joins: the splat's it was put on.
+ * @param parent - The node it goes under, or -1.
  * @param position - Where it is, in world space.
  * @param view - Where it's seen from: the eye and the point looked at, in world space.
  * @returns The scene and the new annotation's id.
  */
 const addAnnotation = (
-    scene: Scene,
+    { doc, ids }: Scene,
     parent: number,
     position: readonly number[],
     view: { position: Point; target: Point }
 ) => {
-    let { doc, ids } = scene;
-    const parentOf = parents(doc);
-    const annotations = doc.elements?.annotation ?? [];
-    // the group: a child of the parent whose annotations share a camera
-    const sharing = annotations.find((a) => a.view && a.camera !== undefined && parentOf[parentOf[a.node]] === parent);
-    let group = sharing ? parentOf[sharing.node] : -1;
-    let camera = sharing?.camera;
-    if (group < 0 || camera === undefined) {
-        const added = addNode({ doc, ids }, parent);
-        group = added.scene.doc.nodes.length - 1;
-        const nodes = added.scene.doc.nodes.slice();
-        nodes[group] = { name: 'Annotations' };
-        doc = { ...added.scene.doc, nodes };
-        ids = added.scene.ids;
-        const start = doc.start?.camera;
-        const toGroup = (point: readonly number[]) =>
-            carryPoint(point, new Mat4(), worldMatrix(doc, group, parents(doc)));
-        const pose = (start === undefined ? undefined : cameraPoseIn(doc, start, group)) ?? {
-            position: toGroup(view.position),
-            lookAt: toGroup(view.target),
-            fov: DEFAULT_CAMERA_FOV
-        };
-        const withCamera = addCameraNode({ doc, ids }, group, pose).scene;
-        camera = withCamera.doc.elements!.camera!.length - 1;
-        const cameras = withCamera.doc.elements!.camera!.slice();
-        cameras[camera] = { ...cameras[camera], controls: { mode: 'orbit' }, transition: { type: 'blend' } };
-        const named = withCamera.doc.nodes.slice();
-        named[cameras[camera].node] = { ...named[cameras[camera].node], name: 'Camera' };
-        doc = { ...withCamera.doc, nodes: named, elements: { ...withCamera.doc.elements, camera: cameras } };
-        ids = withCamera.ids;
-    }
-    // its node, at the point in the group's space; its view in the node's, which only moves
-    const local = carryPoint(position, new Mat4(), worldMatrix(doc, group, parents(doc)));
+    // its node, at the point in the parent's space; its view in the node's, which only moves
+    const parentWorld = parent >= 0 ? worldMatrix(doc, parent, parents(doc)) : new Mat4();
+    const local = carryPoint(position, new Mat4(), parentWorld);
     const inNode = (point: readonly number[]) => {
-        const p = carryPoint(point, new Mat4(), worldMatrix(doc, group, parents(doc)));
+        const p = carryPoint(point, new Mat4(), parentWorld);
         return p.map((v, i) => Math.round((v - local[i]) * 1e4) / 1e4 || 0) as Point;
     };
     const node = doc.nodes.length;
-    const nodeId = newId();
-    const nodes = withChild([...doc.nodes, { transform: { position: local } }], group, node);
+    const nodes = withChild([...doc.nodes, { transform: { position: local } }], parent, node);
     const id = newId();
     const annotation = {
         node,
         title: '',
         text: '',
-        camera,
         view: { position: inNode(view.position), target: inNode(view.target) }
     };
     const added: Scene = {
@@ -827,46 +792,11 @@ const addAnnotation = (
         },
         ids: {
             ...ids,
-            nodes: [...ids.nodes, nodeId],
+            nodes: [...ids.nodes, newId()],
             elements: { ...ids.elements, annotation: [...(ids.elements.annotation ?? []), id] }
         }
     };
     return { scene: sortAnnotations(added), id };
-};
-
-/**
- * Gives an annotation a camera of its own, so its settings (its orbit limits, say) can differ from
- * the camera it shares: a copy of that camera, but for its name, on a node under the annotation's
- * at its view, which it no longer needs.
- *
- * @param scene - The document and its ids.
- * @param index - The annotation, which has a view.
- * @returns The scene and the new camera's id.
- */
-const ownCamera = (scene: Scene, index: number) => {
-    const annotation = scene.doc.elements?.annotation?.[index];
-    const shared = annotation?.camera === undefined ? undefined : scene.doc.elements?.camera?.[annotation.camera];
-    if (!annotation?.view || !shared) return null;
-    const { view, ...rest } = annotation;
-    const pose = { position: view.position, lookAt: view.target, fov: view.fov ?? shared.fov };
-    const added = addCameraNode(scene, annotation.node, pose);
-    const { doc } = added.scene;
-    const cameras = doc.elements!.camera!.slice();
-    const camera = cameras.length - 1;
-    const { name: _name, node: _node, fov: _fov, focus: _focus, ...settings } = shared;
-    cameras[camera] = { ...cameras[camera], ...settings };
-    const nodes = doc.nodes.slice();
-    const cameraNode = cameras[camera].node;
-    nodes[cameraNode] = { ...nodes[cameraNode], name: `${annotation.title || 'Annotation'} view` };
-    const annotations = doc.elements!.annotation!.slice();
-    annotations[index] = { ...rest, camera };
-    return {
-        scene: {
-            ...added.scene,
-            doc: { ...doc, nodes, elements: { ...doc.elements, camera: cameras, annotation: annotations } }
-        },
-        id: added.id
-    };
 };
 
 const shapeLabel = (type: ShapeType) => VOLUME_SHAPES.find((s) => s.value === type)?.label ?? type;
@@ -1244,7 +1174,6 @@ export {
     addAnnotation,
     addCameraNode,
     cameraPoseIn,
-    ownCamera,
     sortAnnotations,
     addEffect,
     addNode,

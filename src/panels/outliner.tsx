@@ -379,6 +379,8 @@ const Outliner = ({
                     const row = byKey.get(from);
                     if (row?.node !== undefined) onMoveNode(row.node, -1, null);
                 }}
+                // a right-click away from the rows adds at the top level, as the + does
+                menu={newItems(-1)}
                 wrapRow={(item, view) => {
                     const row = byKey.get(item.key)!;
                     const node = row.node;

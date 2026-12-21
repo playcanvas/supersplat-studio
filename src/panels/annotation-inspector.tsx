@@ -1,11 +1,11 @@
 import type { Annotation, ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
-import { ANNOTATION_LIMITS, isLocked } from '@playcanvas/supersplat-viewer/settings';
+import { ANNOTATION_LIMITS, annotationCamera, DEFAULT_CAMERA_FOV, isLocked } from '@playcanvas/supersplat-viewer/settings';
 import type { ReactNode } from 'react';
 
 import type { Editor } from '../editor/editor';
 import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
-import { cameraPoseIn, ownCamera } from '../scene/ops';
+import { cameraPoseIn } from '../scene/ops';
 import type { Scene } from '../scene/ops';
 import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
 
@@ -18,8 +18,6 @@ type AnnotationInspectorProps = {
     scene: Scene;
     index: number;
     edit: (path: Path, value: unknown) => void;
-    /** A structural edit: a camera of its own. */
-    apply: (result: Scene) => void;
     /** The document with its "Opens when" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
     /** The editor, once the scene has loaded, to place it and look from its view. */
@@ -45,14 +43,14 @@ const viewAt = (eye: readonly number[], lookAt: readonly number[]) => {
 
 /**
  * An annotation, on a node of its own that places it: its title and text, as its panel shows them,
- * the camera that frames it and the view that camera arrives at, and what opens it. Annotations under one group share its camera, its settings edited once, each seen from
- * its own view; one that needs other settings takes a camera of its own.
+ * the camera that frames it and the view that camera arrives at, and what opens it. The scene's
+ * annotation camera (the Experience panel's) frames every annotation, its settings edited once,
+ * each seen from its own view; one that needs other settings names a camera of its own.
  */
 const AnnotationInspector = ({
     scene,
     index,
     edit,
-    apply,
     onChange,
     editor,
     placing,
@@ -63,19 +61,21 @@ const AnnotationInspector = ({
     if (!annotation) return null;
     const ep = (...keys: (string | number)[]) => ['elements', 'annotation', index, ...keys];
     const cameras = doc.elements?.camera ?? [];
-    const camera = annotation.camera === undefined ? undefined : cameras[annotation.camera];
-    // annotations sharing its camera, it among them
-    const sharing = (doc.elements?.annotation ?? []).filter((a) => a.view && a.camera === annotation.camera).length;
+    // the camera framing it: its own, else the scene's
+    const framing = annotationCamera(doc, annotation);
+    const camera = framing === undefined ? undefined : cameras[framing];
+    const fallback = doc.annotationCamera;
 
-    // another camera, or none: one that isn't locked keeps where the annotation was seen from, so
-    // switching to a shared camera keeps the view
+    // its own camera, or the scene's (undefined): a locked one has no view, and one that isn't
+    // keeps where the annotation was seen from, taking the camera's when it had none
     const setCamera = (next: number | undefined) => {
         const annotations = doc.elements!.annotation!.slice();
         const { camera: _camera, view: _view, ...rest } = annotation;
+        const framed = next ?? fallback;
         let view = annotation.view;
-        if (next === undefined || isLocked(cameras[next])) view = undefined;
-        else if (!view && annotation.camera !== undefined) {
-            const pose = cameraPoseIn(doc, annotation.camera, annotation.node);
+        if (framed !== undefined && isLocked(cameras[framed])) view = undefined;
+        else if (!view && framing !== undefined) {
+            const pose = cameraPoseIn(doc, framing, annotation.node);
             if (pose) view = viewAt(pose.position, pose.lookAt);
         }
         annotations[index] = { ...rest, ...(next === undefined ? {} : { camera: next }), ...(view ? { view } : {}) };
@@ -128,23 +128,29 @@ const AnnotationInspector = ({
             <PanelSection title="View" icon="camera-panel">
                 <SelectRow
                     label="Camera"
-                    title="The camera that frames it: opening it makes that camera live, arriving at its view"
+                    title="The camera that frames it: opening it makes that camera live, arriving at its view. Default is the scene's annotation camera, set in the Experience panel"
                     value={String(annotation.camera ?? '')}
                     options={[
-                        { value: '', label: 'None: shown in place' },
+                        {
+                            value: '',
+                            label:
+                                fallback === undefined
+                                    ? 'Default: none, shown in place'
+                                    : `Default (${elementLabel(doc, 'camera', fallback)})`
+                        },
                         ...cameras.map((_, i) => ({ value: String(i), label: elementLabel(doc, 'camera', i) }))
                     ]}
                     onChange={(v) => setCamera(v === '' ? undefined : Number(v))}
                 />
-                {camera && !isLocked(camera) && (
+                {!(camera && isLocked(camera)) && (
                     <>
                         <PropertyRow label="Seen from">
                             <span className="truncate text-kit-secondary">
-                                {annotation.view
-                                    ? sharing > 1
-                                        ? `Its own view, sharing the camera with ${sharing - 1} more`
-                                        : 'Its own view'
-                                    : "The camera's home"}
+                                {!camera
+                                    ? 'Shown in place: pick an annotation camera in the Experience panel'
+                                    : annotation.view
+                                      ? 'Its own view'
+                                      : "The camera's home"}
                             </span>
                         </PropertyRow>
                         <ActionRow>
@@ -162,30 +168,20 @@ const AnnotationInspector = ({
                             </Button>
                             <Button
                                 icon="shown"
-                                disabled={!editor}
+                                disabled={!editor || (!annotation.view && framing === undefined)}
                                 onClick={() =>
                                     annotation.view
-                                        ? editor?.lookFrom(annotation.node, annotation.view, annotation.view.fov ?? camera.fov)
-                                        : editor?.lookThrough(annotation.camera!)
+                                        ? editor?.lookFrom(
+                                              annotation.node,
+                                              annotation.view,
+                                              annotation.view.fov ?? camera?.fov ?? DEFAULT_CAMERA_FOV
+                                          )
+                                        : framing !== undefined && editor?.lookThrough(framing)
                                 }
                             >
                                 Go to view
                             </Button>
                         </ActionRow>
-                        {annotation.view && sharing > 1 && (
-                            <ActionRow>
-                                <Button
-                                    icon="camera-panel"
-                                    title="A copy of the shared camera for it alone, at its view, so its settings (its orbit limits, say) can differ"
-                                    onClick={() => {
-                                        const owned = ownCamera(scene, index);
-                                        if (owned) apply(owned.scene);
-                                    }}
-                                >
-                                    Own camera
-                                </Button>
-                            </ActionRow>
-                        )}
                     </>
                 )}
             </PanelSection>

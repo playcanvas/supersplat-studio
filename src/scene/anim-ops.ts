@@ -931,6 +931,8 @@ const setUserControlled = (scene: Scene, camera: number, on: boolean): { scene: 
     const nextCameras = cameras.slice();
     let animations = doc.animations;
     let animationIds = ids.animations;
+    let annotationCamera = doc.annotationCamera;
+    let annotations = doc.elements?.annotation;
     let message: string | undefined;
     if (on) {
         // the tracks moving its node, in every animation; the node it looks at may move, which
@@ -966,14 +968,26 @@ const setUserControlled = (scene: Scene, camera: number, on: boolean): { scene: 
         const start = doc.start?.camera;
         const takeover = start !== undefined && free.includes(start) ? start : free[0];
         nextCameras[camera] = { ...cam, controls: takeover === undefined ? { modes: [] } : { modes: [], takeover } };
+        // a locked camera arrives at no annotation's view: annotations stop naming it
+        const framed = annotations?.some((a) => a.camera === camera);
+        if (annotationCamera === camera || framed) {
+            if (annotationCamera === camera) annotationCamera = undefined;
+            annotations = annotations?.map((a) => {
+                if (a.camera !== camera) return a;
+                const { camera: _camera, ...rest } = a;
+                return rest;
+            });
+            const note = `Annotations aren't framed by ${name} any more: a locked camera can't arrive at their views`;
+            message = message ? `${message}. ${note}` : note;
+        }
     }
-    return {
-        scene: {
-            doc: { ...doc, ...(animations && { animations }), elements: { ...doc.elements, camera: nextCameras } },
-            ids: { ...ids, animations: animationIds }
-        },
-        message
+    const next: ExperienceSettingsV3 = {
+        ...doc,
+        ...(animations && { animations }),
+        elements: { ...doc.elements, camera: nextCameras, ...(annotations && { annotation: annotations }) }
     };
+    if (annotationCamera === undefined) delete next.annotationCamera;
+    return { scene: { doc: next, ids: { ...ids, animations: animationIds } }, message };
 };
 
 /**

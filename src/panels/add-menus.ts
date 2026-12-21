@@ -26,8 +26,8 @@ type Adders = {
     cameraOn?: (node: number) => void;
     /** A volume on a node, its first shape of a kind. */
     volumeOn?: (node: number, shape: ShapeType) => void;
-    /** An annotation placed by a click on a splat, on a node of its own among the splat's annotations. */
-    annotation?: () => void;
+    /** An annotation placed by a click on a splat, on a new node of its own under a parent. */
+    annotation?: (parent: number) => void;
     /** Sounds from files, each on a new node under a parent where the view looks. */
     sound?: (parent: number) => void;
     /** Sounds from files, on a node. */
@@ -89,8 +89,8 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
 
 /**
  * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
- * annotation (among the annotations of the splat clicked) and a generated collision; then splats,
- * sounds and a collision from files. Each goes under `parent`, but the annotation.
+ * annotation and a generated collision; then splats, sounds and a collision from files. Each goes
+ * under `parent`.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -143,7 +143,7 @@ const newItems = (
             icon: 'annotation',
             title: annotationTitle(adders),
             disabled: !adders.annotation,
-            onSelect: () => adders.annotation?.()
+            onSelect: () => adders.annotation?.(parent)
         },
         generated,
         null,

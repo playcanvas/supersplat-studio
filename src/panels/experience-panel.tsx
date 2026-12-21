@@ -1,12 +1,14 @@
+import { isLocked } from '@playcanvas/supersplat-viewer/settings';
+
 import { moveAnimation } from '../scene/anim-ops';
 import { movedCameras } from '../scene/animation';
 import type { Path } from '../scene/edit';
 import { setStarted } from '../scene/events';
 import { elementLabel } from '../scene/names';
 import type { Scene, Selection } from '../scene/ops';
-import { OrderList, PanelSection, PropertyRow, SelectRow, Toggle } from '../ui-kit';
+import { ActionRow, Button, OrderList, PanelSection, PropertyRow, SelectRow, Toggle } from '../ui-kit';
 
-type StartPanelProps = {
+type ExperiencePanelProps = {
     scene: Scene;
     edit: (path: Path, value: unknown) => void;
     /** A structural edit. */
@@ -15,14 +17,14 @@ type StartPanelProps = {
 };
 
 /**
- * What the experience starts on: the camera live first, and the animations in order, each
- * playing at start or not and in the visitor's timeline or not. Their order picks the one the
- * visitor's timeline shows first.
+ * The experience as a whole: the camera live first; the animations in order, each playing at
+ * start or not and in the visitor's timeline or not, their order picking the one the visitor's
+ * timeline shows first; and the camera annotations frame themselves with, its settings theirs.
  *
  * @param props - The scene and how it's edited.
  * @returns The panel's sections.
  */
-const StartPanel = ({ scene, edit, apply, onSelect }: StartPanelProps) => {
+const ExperiencePanel = ({ scene, edit, apply, onSelect }: ExperiencePanelProps) => {
     const { doc } = scene;
     const cameras = doc.elements?.camera ?? [];
     const animations = doc.animations ?? [];
@@ -97,8 +99,40 @@ const StartPanel = ({ scene, edit, apply, onSelect }: StartPanelProps) => {
                     <PropertyRow label="Animations">None yet: add one in the timeline</PropertyRow>
                 )}
             </PanelSection>
+            <PanelSection title="Annotations" icon="annotation">
+                <SelectRow
+                    label="Camera"
+                    title="The camera annotations frame themselves with: opening one makes it live at the annotation's view, its look, transition, modes and orbit limits theirs. An annotation can name a camera of its own instead"
+                    value={doc.annotationCamera === undefined ? '' : String(doc.annotationCamera)}
+                    options={[
+                        { value: '', label: 'None: shown in place' },
+                        // one the visitor moves, which can arrive at each annotation's view
+                        ...cameras.flatMap((c, i) =>
+                            isLocked(c) ? [] : [{ value: String(i), label: elementLabel(doc, 'camera', i) }]
+                        )
+                    ]}
+                    onChange={(v) => edit(['annotationCamera'], v === '' ? undefined : Number(v))}
+                />
+                {doc.annotationCamera !== undefined && cameras[doc.annotationCamera] && (
+                    <ActionRow>
+                        <Button
+                            icon="camera-panel"
+                            title="Select the annotation camera, to edit its look, transition, modes and limits"
+                            onClick={() =>
+                                onSelect({
+                                    kind: 'element',
+                                    type: 'camera',
+                                    id: scene.ids.elements.camera[doc.annotationCamera!]
+                                })
+                            }
+                        >
+                            Edit camera
+                        </Button>
+                    </ActionRow>
+                )}
+            </PanelSection>
         </>
     );
 };
 
-export { StartPanel };
+export { ExperiencePanel };

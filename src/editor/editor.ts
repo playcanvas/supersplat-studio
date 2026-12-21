@@ -67,7 +67,7 @@ type EditorTarget =
 type Point = [number, number, number];
 
 /** What placing an annotation puts down: a new one, or one that exists (its node). */
-type AnnotationPlace = 'new' | { index: number };
+type AnnotationPlace = { parent: number } | { index: number };
 
 /** The transform tool on the selection: move, rotate or (uniform) scale. */
 type Tool = 'translate' | 'rotate' | 'scale';
@@ -107,7 +107,7 @@ type ViewportEdit =
       }
     /** A camera's pose; `previewed` when it was shown at an animation's pose, which it changes instead. */
     | { kind: 'camera'; index: number; pose: CameraPose; previewed?: boolean }
-    /** A new annotation placed: the node of the splat it's on, where it is and the view it was placed from, in world space. */
+    /** A new annotation placed: the node it goes under (-1 for the top level), where it is and the view it was placed from, in world space. */
     | { kind: 'annotation-placed'; parent: number; position: Point; view: { position: Point; target: Point } }
     /** A volume placed: the volume, its shapes sized as dragged out, and where its node went, in its parent's space. */
     | { kind: 'volume'; index: number; volume: Volume; position: [number, number, number]; placed: true }
@@ -594,7 +594,7 @@ class Editor {
             this.endPlace(false);
         }
         const placingAnnotation = this.placingAnnotation;
-        if (placingAnnotation && placingAnnotation !== 'new' && !doc.elements?.annotation?.[placingAnnotation.index]) {
+        if (placingAnnotation && 'index' in placingAnnotation && !doc.elements?.annotation?.[placingAnnotation.index]) {
             this.endPlaceAnnotation();
         }
         this.syncProxies();
@@ -765,8 +765,8 @@ class Editor {
 
     /**
      * Arms placing an annotation: a click on a splat in the view puts it there (its node), a little
-     * in front of the surface; a new one is seen from the view as it is, among the annotations of
-     * the splat clicked. Escape, or null, disarms it.
+     * in front of the surface; a new one goes under the parent it was asked for, seen from the view
+     * as it is. Escape, or null, disarms it.
      *
      * @param place - What it puts down, or null to disarm.
      */
@@ -794,16 +794,13 @@ class Editor {
             if (this.placingAnnotation !== place || this.placings !== armed || !hit || !this.doc) return;
             const eye = this.view.eye.clone();
             const point = hit.clone().sub(eye).mulScalar(1 - SURFACE_OFFSET).add(eye);
-            if (place === 'new') {
-                const splat = this.splatAt(hit);
-                const parent = splat >= 0 ? this.doc.elements?.splat?.[splat]?.node : undefined;
-                if (parent === undefined) return;
+            if ('parent' in place) {
                 // seen as the view sees it, orbiting at the annotation's depth
                 const forward = this.view.target.clone().sub(eye).normalize();
                 const target = forward.clone().mulScalar(forward.dot(point.clone().sub(eye))).add(eye);
                 this.callbacks.commit({
                     kind: 'annotation-placed',
-                    parent,
+                    parent: place.parent,
                     position: array(point),
                     view: { position: array(eye), target: array(target) }
                 });

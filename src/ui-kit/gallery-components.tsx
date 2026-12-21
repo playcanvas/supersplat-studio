@@ -273,6 +273,7 @@ const GalleryComponents = () => {
                             })
                         }
                         onDrop={() => undefined}
+                        menu={[{ text: 'New group', icon: 'plus', onSelect: () => undefined }]}
                         className="max-h-[220px] flex-none"
                     />
                     <PanelSection title="Transform" icon="place">

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
 
+import { ContextMenu } from './context-menu';
+import type { ContextMenuItem } from './context-menu';
 import { Icon } from './icon';
 
 // The editor's scene tree (scene-tree.ts on PCUI's TreeView), as a React component over a flat
@@ -71,6 +73,8 @@ type TreeViewProps = {
     onDropInto?: (over: string) => void;
     /** Wraps a row, as in a context menu. */
     wrapRow?: (item: TreeItem, row: ReactElement) => ReactElement;
+    /** The tree's own menu, on a right-click away from its rows (a row's own menu wins). */
+    menu?: (ContextMenuItem | null)[];
     className?: string;
 };
 
@@ -113,6 +117,7 @@ const TreeView = ({
     canDropInto,
     onDropInto,
     wrapRow,
+    menu,
     className
 }: TreeViewProps) => {
     const [ownRenaming, setOwnRenaming] = useState<string | null>(null);
@@ -355,7 +360,7 @@ const TreeView = ({
         return wrapRow ? wrapRow(item, row) : row;
     };
 
-    return (
+    const view = (
         <div
             ref={tree}
             role="tree"
@@ -388,6 +393,7 @@ const TreeView = ({
             {items.map(rowView)}
         </div>
     );
+    return menu ? <ContextMenu items={menu}>{view}</ContextMenu> : view;
 };
 
 export type { TreeItem, Where };

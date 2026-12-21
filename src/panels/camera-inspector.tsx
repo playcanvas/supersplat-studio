@@ -40,23 +40,24 @@ const MODES: CameraMode[] = ['orbit', 'fly', 'walk'];
 
 type RangeKey = 'pitch' | 'yaw' | 'distance';
 
-// The range a limit starts at when it is switched on: the whole of what the viewer allows
+// The range a limit starts at when it is switched on: a look around the view, not far from it
 const DEFAULT_RANGES: Record<RangeKey, [number, number]> = {
-    pitch: [-90, 90],
-    yaw: [-180, 180],
-    distance: [0.5, 50]
+    pitch: [-30, 30],
+    yaw: [-45, 45],
+    distance: [0.5, 2]
 };
 
 const RANGE_LABELS: Record<RangeKey, string> = {
     pitch: 'Pitch (°)',
     yaw: 'Yaw (°)',
-    distance: 'Distance'
+    distance: 'Distance (×)'
 };
 
+// each about the view the camera arrives at: its own, or an annotation's
 const RANGE_TITLES: Record<RangeKey, string> = {
-    pitch: 'Limit how far above and below the horizon the visitor can orbit to',
-    yaw: 'Limit how far either side of the camera’s view the visitor can orbit to',
-    distance: 'Limit how near and far from the point it orbits the visitor can go'
+    pitch: 'How far below and above the view the visitor can orbit, in degrees: its own view, or an annotation’s',
+    yaw: 'How far either side of the view the visitor can orbit, in degrees: its own view, or an annotation’s',
+    distance: 'How near and far the visitor can go, as factors of the view’s distance from the point it orbits: 0.5 to 2 is half to double'
 };
 
 const MODE_LABELS: Record<CameraMode, string> = { orbit: 'Orbit', fly: 'Fly', walk: 'Walk' };

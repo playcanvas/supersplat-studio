@@ -25,15 +25,15 @@ import { ComponentGrip } from './component-grip';
 import { ComponentRemove } from './component-remove';
 import { EffectInspector } from './effect-inspector';
 import { ElementInspector } from './element-inspector';
+import { ExperiencePanel } from './experience-panel';
 import { LookPanel } from './look-panel';
 import { NodeInspector } from './node-inspector';
 import { ShapeSection } from './shape-section';
 import { SoundInspector } from './sound-inspector';
-import { StartPanel } from './start-panel';
 import { ValueEventsProvider } from './value-events';
 import { VolumeInspector } from './volume-inspector';
 
-type SceneTab = 'start' | 'look' | 'background';
+type SceneTab = 'experience' | 'look' | 'background';
 
 // what removing a component takes with it, where it takes more
 const REMOVE_TITLES: Record<string, string> = {
@@ -45,7 +45,7 @@ const REMOVE_TITLES: Record<string, string> = {
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */
 const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
-    { id: 'start', label: 'Start', icon: 'flag' },
+    { id: 'experience', label: 'Experience', icon: 'flag' },
     { id: 'look', label: 'Look', icon: 'colors' },
     { id: 'background', label: 'Background', icon: 'image' }
 ];
@@ -279,10 +279,9 @@ const InspectorBody = ({
                             scene={scene}
                             index={i}
                             edit={edit}
-                            apply={(next) => apply(next)}
                             onChange={(next) => apply({ ...scene, doc: next })}
                             editor={editor && loaded ? editor : null}
-                            placing={placingAnnotation !== null && placingAnnotation !== 'new' && placingAnnotation.index === i}
+                            placing={placingAnnotation !== null && 'index' in placingAnnotation && placingAnnotation.index === i}
                             actions={actions}
                         />
                     );
@@ -435,8 +434,8 @@ const InspectorBody = ({
         <>
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
-                {tab === 'start' ? (
-                    <StartPanel scene={scene} edit={edit} apply={apply} onSelect={onSelect} />
+                {tab === 'experience' ? (
+                    <ExperiencePanel scene={scene} edit={edit} apply={apply} onSelect={onSelect} />
                 ) : (
                     <BackgroundPanel doc={doc} edit={edit} onImport={onImportSkybox} />
                 )}
