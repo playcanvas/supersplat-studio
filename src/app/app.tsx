@@ -98,7 +98,8 @@ const App = () => {
     const [editor, setEditor] = useState<Editor | null>(null);
     // playing the experience, rather than editing it
     const [playing, setPlaying] = useState(false);
-    const [tool, setTool] = useState<Tool | null>('translate');
+    // none until the user picks one
+    const [tool, setTool] = useState<Tool | null>(null);
     // a tool chosen again is put down
     const toggleTool = useCallback((next: Tool) => setTool((was) => (was === next ? null : next)), []);
     // what the view shows, by kind, and the volume Place is armed on

@@ -1800,7 +1800,9 @@ class Editor {
     private attachProxies(always = false) {
         // the view is placed once before the gizmos exist
         if (!this.frustums) return;
-        const near = this.sceneRadius * 1e-3;
+        // at the eye by its own widget's size, not the scene's: stray splats far out stretch the
+        // scene's bound, and a camera framed would then count as at the eye
+        const near = this.frustumDepth() * 1e-2;
         const shown = this.visitorView
             ? []
             : this.proxies.filter(
