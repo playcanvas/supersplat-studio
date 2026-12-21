@@ -128,14 +128,14 @@ const AnnotationInspector = ({
             <PanelSection title="View" icon="camera-panel">
                 <SelectRow
                     label="Camera"
-                    title="The camera that frames it: opening it makes that camera live, arriving at its view. Default is the scene's annotation camera, set in the Experience panel"
+                    title="The camera that frames it: opening it makes that camera live, arriving at its view. Default is the scene's annotation camera, set in the Experience panel, else the live camera"
                     value={String(annotation.camera ?? '')}
                     options={[
                         {
                             value: '',
                             label:
                                 fallback === undefined
-                                    ? 'Default: none, shown in place'
+                                    ? 'Default (the live camera)'
                                     : `Default (${elementLabel(doc, 'camera', fallback)})`
                         },
                         ...cameras.map((_, i) => ({ value: String(i), label: elementLabel(doc, 'camera', i) }))
@@ -146,11 +146,11 @@ const AnnotationInspector = ({
                     <>
                         <PropertyRow label="Seen from">
                             <span className="truncate text-kit-secondary">
-                                {!camera
-                                    ? 'Shown in place: pick an annotation camera in the Experience panel'
-                                    : annotation.view
-                                      ? 'Its own view'
-                                      : "The camera's home"}
+                                {annotation.view
+                                    ? 'Its own view'
+                                    : camera
+                                      ? "The camera's home"
+                                      : 'Where the visitor is'}
                             </span>
                         </PropertyRow>
                         <ActionRow>

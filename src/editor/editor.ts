@@ -22,6 +22,7 @@ import {
     setEditView
 } from '@playcanvas/supersplat-viewer/authoring';
 import type { EditorScene } from '@playcanvas/supersplat-viewer/authoring';
+import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
 import type {
     CameraPose,
     ExperienceSettingsV3,
@@ -52,7 +53,7 @@ import {
 } from 'playcanvas';
 import type { AppBase, CameraComponent, EventHandle, Layer, TransformGizmo } from 'playcanvas';
 
-import { played } from '../scene/anim-ops';
+import { madeTrack, played } from '../scene/anim-ops';
 import { cameraPose, poseSpace } from '../scene/camera-pose';
 import { shapeOn, subtree } from '../scene/ops';
 import { scaleVolume, volumeRadius } from '../scene/volume';
@@ -272,6 +273,8 @@ const COLORS = {
     focus: new Color(0.8, 0.85, 0.9, 0.45),
     // the selected camera, as its path
     cameraSelected: new Color(1, 0.6, 0.1, 1),
+    // the selected node's origin, as a selected camera
+    nodeSelected: new Color(1, 0.6, 0.1, 1),
     volume: new Color(0.35, 0.8, 1, 0.45),
     sound: new Color(0.75, 0.55, 1, 0.45)
 };
@@ -1969,8 +1972,17 @@ class Editor {
         const keyFrustums: { animation: number; time: number; points: Vec3[] }[] = [];
         // as they play: a generated path's tracks made
         const animations = doc ? (doc.animations ?? []).map((a) => played(doc, a, this.viewer.sceneBounds)) : [];
-        (this.shown.paths ? animations : []).forEach((animation, animationIndex) => {
-            for (const track of animation.tracks) {
+        (this.shown.paths ? (doc?.animations ?? []) : []).forEach((source, animationIndex) => {
+            const animation = animations[animationIndex];
+            // a generated path's keys are its own, not the user's to pick: its curve alone
+            const tracks = source.tracks.flatMap((authored) =>
+                isKeyed(authored)
+                    ? [{ track: authored, generated: false }]
+                    : [madeTrack(doc!, authored, this.viewer.sceneBounds) ?? []]
+                          .flat()
+                          .map((track) => ({ track, generated: true }))
+            );
+            for (const { track, generated } of tracks) {
                 if (!('node' in track.target) || !track.keyframes.values.position) continue;
                 const moved = track.target.node;
                 const cameraIndex = cameras.findIndex((c) => c.node === moved);
@@ -1981,6 +1993,7 @@ class Editor {
                 const path: Vec3[] = [];
                 for (let i = 1; i < samples.length; i++) path.push(samples[i - 1], samples[i]);
                 lines.push({ points: path, color: COLORS.pathSelected });
+                if (generated) continue;
                 // a small frustum at each key, as the camera is there: a click on one goes to it
                 const fov = cameras[cameraIndex].fov;
                 const size = this.frustumDepth();
@@ -2075,6 +2088,20 @@ class Editor {
                     this.layer
                 );
             });
+        }
+        // the selected node's origin, along its axes, with no gizmo on it: a node holding nothing
+        // shown (a look-at target, say) shows it is selected
+        const selectedNode = this.selection?.kind === 'node' ? this.selectedEntity() : null;
+        const gizmoed = [this.translate, this.rotate, this.scale].some((g) => g.nodes.length);
+        if (selectedNode && !gizmoed && !this.visitorView) {
+            const at = selectedNode.getPosition();
+            // a camera's widget's size
+            const size = this.frustumDepth();
+            const points = [selectedNode.right, selectedNode.up, selectedNode.forward].flatMap((axis) => [
+                axis.clone().mulScalar(-size).add(at),
+                axis.clone().mulScalar(size).add(at)
+            ]);
+            this.app.drawLines(points, COLORS.nodeSelected, false, this.layer);
         }
         // the volumes' outlines and the sounds' spheres each frame, as their nodes move, are
         // animated or are placed

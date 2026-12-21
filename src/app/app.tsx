@@ -94,6 +94,8 @@ const App = () => {
     const [tab, setTab] = useState<SceneTab>('look');
     // the look the Look tab opens on, when a camera's New look asked for it
     const [shownLook, setShownLook] = useState<number | null>(null);
+    // the look the Look tab edits while it's open, which the view shows; null for the camera's
+    const [editingLook, setEditingLook] = useState<number | null>(null);
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
     const [editor, setEditor] = useState<Editor | null>(null);
     // playing the experience, rather than editing it
@@ -102,6 +104,7 @@ const App = () => {
     const [tool, setTool] = useState<Tool | null>(null);
     // a tool chosen again is put down
     const toggleTool = useCallback((next: Tool) => setTool((was) => (was === next ? null : next)), []);
+    const putDownTool = useCallback(() => setTool(null), []);
     // what the view shows, by kind, and the volume Place is armed on
     const [shown, setShown] = useState<Shown>(SHOW_ALL);
     const [preview, setPreview] = useState(false);
@@ -574,7 +577,9 @@ const App = () => {
         splat: selectedSplat >= 0 ? selectedSplat : null,
         undo,
         redo,
+        tool,
         toggleTool,
+        putDownTool,
         toggleCameraMode,
         toggleTimeline,
         togglePreview: () => setPreview((on) => !on)
@@ -1392,6 +1397,7 @@ const App = () => {
                                 hidden={hiddenNodes}
                                 preview={preview}
                                 playingEffects={playingEffects}
+                                look={editingLook}
                                 onViewer={onViewer}
                             />
                         ) : reopenTarget ? (
@@ -1479,6 +1485,7 @@ const App = () => {
                                     }
                                     onSelect={choose}
                                     shownLook={shownLook}
+                                    onEditingLook={setEditingLook}
                                     onShowLook={(look) => {
                                         setShownLook(look);
                                         setSelection({ kind: 'scene' });

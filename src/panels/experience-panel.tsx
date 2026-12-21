@@ -102,10 +102,10 @@ const ExperiencePanel = ({ scene, edit, apply, onSelect }: ExperiencePanelProps)
             <PanelSection title="Annotations" icon="annotation">
                 <SelectRow
                     label="Camera"
-                    title="The camera annotations frame themselves with: opening one makes it live at the annotation's view, its look, transition, modes and orbit limits theirs. An annotation can name a camera of its own instead"
+                    title="The camera annotations frame themselves with: opening one makes it live at the annotation's view, its look, transition, modes and orbit limits theirs. The live camera, by default, flies to the view where the visitor moves it. An annotation can name a camera of its own instead"
                     value={doc.annotationCamera === undefined ? '' : String(doc.annotationCamera)}
                     options={[
-                        { value: '', label: 'None: shown in place' },
+                        { value: '', label: 'The live camera' },
                         // one the visitor moves, which can arrive at each annotation's view
                         ...cameras.flatMap((c, i) =>
                             isLocked(c) ? [] : [{ value: String(i), label: elementLabel(doc, 'camera', i) }]

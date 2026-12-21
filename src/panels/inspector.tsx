@@ -101,6 +101,8 @@ type InspectorProps = {
     shownLook: number | null;
     /** Opens the Look tab on a look. */
     onShowLook: (index: number) => void;
+    /** The look the Look tab edits, for the view to show; null once it closes. */
+    onEditingLook: (look: number | null) => void;
 };
 
 /**
@@ -146,7 +148,8 @@ const InspectorBody = ({
     componentItems,
     assetUrl,
     shownLook,
-    onShowLook
+    onShowLook,
+    onEditingLook
 }: InspectorProps) => {
     const doc = scene.doc;
     const focused = useRef<HTMLDivElement>(null);
@@ -428,7 +431,9 @@ const InspectorBody = ({
     }
 
     // the look panel's header chooses the look it edits, so it is the panel's own
-    if (tab === 'look') return <LookPanel scene={scene} edit={edit} apply={apply} initial={shownLook} />;
+    if (tab === 'look') {
+        return <LookPanel scene={scene} edit={edit} apply={apply} initial={shownLook} onEditing={onEditingLook} />;
+    }
     const panel = SCENE_PANELS.find((p) => p.id === tab)!;
     return (
         <>

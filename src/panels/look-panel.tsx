@@ -1,5 +1,5 @@
 import type { Look } from '@playcanvas/supersplat-viewer/settings';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Path } from '../scene/edit';
 import { deleteLook, duplicateLook, lookCameras, lookName } from '../scene/looks';
@@ -35,20 +35,26 @@ type LookPanelProps = {
     apply: (result: Scene | string) => void;
     /** The look it opens on; null for the start camera's. */
     initial: number | null;
+    /** The look it edits, for the view to show while it is open; null once it closes. */
+    onEditing: (look: number | null) => void;
 };
 
 /**
  * The scene's looks, one shown at a time: its name, tone mapping and post effects, and which
  * cameras take it. Which look the panel edits is chosen in its header, apart from the look's own
- * rows. A look is copied to make another, and removed unless it is the only one.
+ * rows. A look is copied to make another, and removed unless it is the only one. While it is open,
+ * the view shows the look it edits.
  */
-const LookPanel = ({ scene, edit, apply, initial }: LookPanelProps) => {
+const LookPanel = ({ scene, edit, apply, initial, onEditing }: LookPanelProps) => {
     const { doc } = scene;
     // the look asked for, else the start camera's, as the view shows it
     const [chosen, setChosen] = useState(
         () => initial ?? doc.elements?.camera?.[doc.start?.camera ?? 0]?.look ?? 0
     );
     const index = Math.min(chosen, doc.looks.length - 1);
+    // the view shows it while the panel is open
+    useEffect(() => onEditing(index), [index, onEditing]);
+    useEffect(() => () => onEditing(null), [onEditing]);
     const look = doc.looks[index];
     const fx = look.postEffects;
     const p = (...keys: (string | number)[]) => ['looks', index, ...keys];

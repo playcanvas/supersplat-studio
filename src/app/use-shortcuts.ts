@@ -13,8 +13,12 @@ type Shortcuts = {
     splat: number | null;
     undo: () => void;
     redo: () => void;
+    /** The tool chosen, or null. */
+    tool: Tool | null;
     /** Chooses a tool, or puts it down if it's the one chosen. */
     toggleTool: (tool: Tool) => void;
+    /** Puts the tool chosen down. */
+    putDownTool: () => void;
     /** Switches the view between orbit and fly. */
     toggleCameraMode: () => void;
     toggleTimeline: () => void;
@@ -29,7 +33,7 @@ const typingIn = (target: EventTarget | null) =>
 
 /**
  * Studio's keyboard, as SuperSplat's editor has it: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing
- * 1 move, 2 rotate, 3 scale (each again puts the tool down), V orbit or fly, F frame the selection,
+ * 1 move, 2 rotate, 3 scale (each again, or Escape, puts the tool down), V orbit or fly, F frame the selection,
  * ⇧F back to the first view, T show or hide the timeline and P preview. W A S D, Q E and the arrows
  * are the view's own, as the visitor's. None while typing, or with Alt held.
  *
@@ -43,7 +47,9 @@ const useShortcuts = ({
     splat,
     undo,
     redo,
+    tool,
     toggleTool,
+    putDownTool,
     toggleCameraMode,
     toggleTimeline,
     togglePreview
@@ -68,6 +74,9 @@ const useShortcuts = ({
                 toggleTool('rotate');
             } else if (e.code === 'Digit3') {
                 toggleTool('scale');
+            } else if (e.key === 'Escape' && tool && !e.defaultPrevented) {
+                // after whatever Escape cancels first: a placing, a key selection, a menu
+                putDownTool();
             } else if (key === 'v') {
                 toggleCameraMode();
             } else if (key === 'f' && e.shiftKey) {
@@ -93,7 +102,9 @@ const useShortcuts = ({
         splat,
         undo,
         redo,
+        tool,
         toggleTool,
+        putDownTool,
         toggleCameraMode,
         toggleTimeline,
         togglePreview
