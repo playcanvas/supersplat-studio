@@ -1,6 +1,6 @@
 import { loopTime } from '@playcanvas/supersplat-viewer/authoring';
 import type { SplatSequence } from '@playcanvas/supersplat-viewer/authoring';
-import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
+import { isKeyed, isLocked } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3, SceneBounds, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -24,6 +24,7 @@ import {
     madeTrack,
     pasteKeys,
     played,
+    setCameraPath,
     removeCut
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
@@ -48,6 +49,7 @@ import {
     Button,
     fitView,
     KeyLanes,
+    MenuButton,
     Playhead,
     SelectInput,
     tickSteps,
@@ -145,6 +147,8 @@ const TimelinePanel = ({
 }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
+    // the cameras a path can move: only a locked camera is animated
+    const lockedCameras = (doc.elements?.camera ?? []).flatMap((c, i) => (isLocked(c) ? [i] : []));
     const { index, time, pending } = keying;
     const animation = animations[index];
     const animationId = scene.ids.animations[index]?.id;
@@ -516,6 +520,29 @@ const TimelinePanel = ({
                         }
                         end={
                             <>
+                                <MenuButton
+                                    look="small"
+                                    icon="plus"
+                                    label="Add track"
+                                    title="Add a track to this animation"
+                                    items={[
+                                        {
+                                            text: 'Camera path',
+                                            title: 'A path the viewer makes for a locked camera, from where it rests: Auto, as the viewer does for a scene with no animation, or Rotate or Figure 8, chosen in the track\'s section',
+                                            items: lockedCameras.length
+                                                ? lockedCameras.map((c) => ({
+                                                      text: elementLabel(doc, 'camera', c),
+                                                      onSelect: () => onChange(setCameraPath(scene, index, c, 'auto'))
+                                                  }))
+                                                : [
+                                                      {
+                                                          text: 'Turn off User controlled on a camera first',
+                                                          disabled: true
+                                                      }
+                                                  ]
+                                        }
+                                    ]}
+                                />
                                 <span className="timeline-facts">
                                     {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the selection'}`}
                                 </span>

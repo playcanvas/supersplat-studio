@@ -1,13 +1,12 @@
 import { isKeyed } from '@playcanvas/supersplat-viewer/settings';
 import type {
     Animation,
-    ExperienceSettingsV3,
     GeneratedTrack,
     SceneBounds,
     Track
 } from '@playcanvas/supersplat-viewer/settings';
 
-import { frameRate, keyCameraPath, setDuration, setTrackDuration } from '../scene/anim-ops';
+import { frameRate, keyCameraPath, removeTrack, setDuration, setTrackDuration } from '../scene/anim-ops';
 import { PATH_NAMES, posedCamera, trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
 import { setStarted, unseenCamera } from '../scene/events';
@@ -25,8 +24,6 @@ type AnimationInspectorProps = {
     edit: (path: Path, value: unknown) => void;
     /** A structural edit, or the reason it was refused. */
     apply: (result: Scene | string) => void;
-    /** Edits made together, as one undo step. */
-    group: (run: () => void) => void;
     /** The splats' bounds, which an automatic camera path chooses by; null before they're known. */
     bounds: Readonly<SceneBounds> | null;
 };
@@ -61,7 +58,7 @@ const FRAME_RATES = [24, 25, 30, 48, 50, 60];
  * @param props - The scene, the animation, and what edits do.
  * @returns The inspector.
  */
-const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: AnimationInspectorProps) => {
+const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInspectorProps) => {
     const { doc } = scene;
     const animation = doc.animations?.[index];
     if (!animation) return null;
@@ -70,28 +67,13 @@ const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: Animat
     const toFrames = (t: number) => Math.round(t * fps);
     const placeholder = `Animation ${index}`;
     const started = doc.start?.animations ?? [];
-    const first = doc.start?.timeline === index;
-
-    const setStart = (start: ExperienceSettingsV3['start']) => edit(['start'], start);
-    const toggleStarted = (on: boolean) => setStart(setStarted(doc, index, on).start);
+    const toggleStarted = (on: boolean) => edit(['start'], setStarted(doc, index, on).start);
     // the camera it moves, which the experience must open on for it to be seen from the start
     const moved = posedCamera(doc, animation);
     const startWarning =
         moved !== null && doc.start?.camera !== moved
             ? `It moves ${elementLabel(doc, 'camera', moved)}, which isn't the start camera, so it plays unseen until something makes that camera live`
             : undefined;
-    const toggleFirst = (on: boolean) => {
-        const next = { ...doc.start };
-        if (on) next.timeline = index;
-        else delete next.timeline;
-        setStart(next);
-    };
-    // out of the timeline, it can't be the one it shows first
-    const toggleControllable = (on: boolean) =>
-        group(() => {
-            edit(ap('controllable'), on);
-            if (!on && first) toggleFirst(false);
-        });
 
     return (
         <>
@@ -125,10 +107,23 @@ const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: Animat
                     onChange={(v) => edit(ap('loopMode'), v)}
                 />
                 <ToggleRow
+                    label="Plays at start"
+                    title="Plays when the experience starts. One that moves a camera makes that camera the start camera"
+                    value={started.includes(index)}
+                    adornment={
+                        started.includes(index) && startWarning ? (
+                            <span className="kit-when-warning" data-tooltip={startWarning} data-tooltip-side="left">
+                                !
+                            </span>
+                        ) : undefined
+                    }
+                    onChange={toggleStarted}
+                />
+                <ToggleRow
                     label="In the timeline"
-                    title="Listed in the viewer's timeline, where visitors can play, pause and scrub it. Others run only when started"
+                    title="Listed in the viewer's timeline, where visitors can play, pause and scrub it; it shows first the first listed that plays at start, so drag animations in the Scene Manager to order them. Others run only when started"
                     value={animation.controllable}
-                    onChange={toggleControllable}
+                    onChange={(on) => edit(ap('controllable'), on)}
                 />
             </PanelSection>
             <PanelSection title="Events" icon="trigger">
@@ -145,8 +140,7 @@ const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: Animat
                             ? undefined
                             : `It moves ${elementLabel(doc, 'camera', unseen)}, which nothing here makes live, so it plays unseen`;
                     }}
-                    start={{ on: started.includes(index), set: toggleStarted, warning: startWarning }}
-                    empty="Only when the visitor plays it"
+                    empty={started.includes(index) ? 'At start, and when the visitor plays it' : 'Only when the visitor plays it'}
                 />
                 <WhenRows
                     doc={doc}
@@ -213,6 +207,13 @@ const AnimationInspector = ({ scene, index, edit, apply, group, bounds }: Animat
                             >
                                 <Button small onClick={() => apply(keyCameraPath(scene, index, t, bounds))}>
                                     Turn into keys
+                                </Button>
+                            </PropertyRow>
+                        )}
+                        {!isKeyed(track) && (
+                            <PropertyRow label="Track" title="Takes the camera path out of the animation">
+                                <Button small onClick={() => apply(removeTrack(scene, index, t))}>
+                                    Remove track
                                 </Button>
                             </PropertyRow>
                         )}

@@ -1,9 +1,8 @@
-import type { CameraPose, GeneratedTrack } from '@playcanvas/supersplat-viewer/settings';
+import type { CameraPose } from '@playcanvas/supersplat-viewer/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { EditorTarget } from '../editor/editor';
 import {
-    cameraPath,
     DEFAULT_FRAME_RATE,
     frameRate,
     keyFade,
@@ -11,7 +10,6 @@ import {
     keySound,
     keyTransform,
     keyVisible,
-    setCameraPath,
     unkey,
     valueKeyState
 } from '../scene/anim-ops';
@@ -172,24 +170,6 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
          */
         unkeyVisible: (splat: number) => {
             if (scene && animation) commit(unkey(scene, index, { splat }, at()));
-        },
-        /**
-         * The camera path the previewed animation gives a camera, on it or the locked camera
-         * handing the view to it.
-         *
-         * @param camera - The camera's index.
-         * @returns The generated track, or undefined.
-         */
-        cameraPath: (camera: number) => (scene && animation ? cameraPath(scene.doc, animation, camera) : undefined),
-        /**
-         * Gives a camera a path the viewer generates in the previewed animation, changes it, or
-         * takes it away (null), as keying its pose would place it.
-         *
-         * @param camera - The camera's index.
-         * @param path - The path, or null for none.
-         */
-        setCameraPath: (camera: number, path: GeneratedTrack['generate'] | null) => {
-            if (scene && animation) commit(setCameraPath(scene, index, camera, path));
         },
         /**
          * A transform the gizmo made, its rotation unwrapped toward the one shown at the playhead,

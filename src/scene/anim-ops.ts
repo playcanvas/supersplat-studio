@@ -453,27 +453,21 @@ const otherMoved = (scene: Scene, index: number, node: number) => {
 
 const cameraName = (scene: Scene, camera: number) => elementLabel(scene.doc, 'camera', camera);
 
-// The locked camera an animation moves for a camera the user moves, the one that hands the view to
-// it, or -1
-const tourOf = (scene: Scene, index: number, camera: number) => {
-    const animation = scene.doc.animations![index];
-    return (scene.doc.elements?.camera ?? []).findIndex(
-        (c) =>
-            isLocked(c) &&
-            c.controls?.takeover === camera &&
-            targetTracks(animation, { node: c.node }, PLACE_NAMES).length > 0
-    );
-};
+// Why a camera the visitor moves can't be keyed: only a locked camera is animated
+const userControlled = (scene: Scene, camera: number) =>
+    `${cameraName(scene, camera)} is user controlled: turn off User controlled in its Controls to animate it`;
 
-// Where keys on a camera go. Only a locked camera is animated, so keys on one the user moves go to
-// the locked camera this animation already moves for it, or a new one, "Tour" (numbered if taken),
-// beside it at its pose, handing the view to it when the visitor takes over
-const keyedCamera = (scene: Scene, index: number, camera: number) => {
+/**
+ * A locked camera, "Tour" (numbered if taken), at a camera's pose beside it, handing the view to it
+ * when the visitor takes over: what a new experience's Idle path moves.
+ *
+ * @param scene - The document and its ids.
+ * @param camera - The camera it hands over to.
+ * @returns The scene and the new camera's index.
+ */
+const addTourCamera = (scene: Scene, camera: number) => {
     const cameras = scene.doc.elements?.camera ?? [];
     const cam = cameras[camera];
-    if (!cam || isLocked(cam)) return { scene, camera, message: undefined };
-    const found = tourOf(scene, index, camera);
-    if (found >= 0) return { scene, camera: found, message: undefined };
     const names = new Set(cameras.map((_, i) => cameraName(scene, i)));
     let name = 'Tour';
     for (let n = 2; names.has(name); n++) name = `Tour ${n}`;
@@ -493,16 +487,14 @@ const keyedCamera = (scene: Scene, index: number, camera: number) => {
     nodes[made.node] = { ...nodes[made.node], name };
     return {
         scene: { ...added.scene, doc: { ...doc, nodes, elements: { ...doc.elements, camera: camerasNext } } },
-        camera: tour,
-        message: `Keyed on a new camera, ${name}: animations move locked cameras, and ${name} hands the view to ${cameraName(scene, camera)} when the visitor takes over`
+        camera: tour
     };
 };
 
 /**
  * Keys a camera's pose at a time: its node's position and the point it looks at (its focus point),
- * and its fov, as their tracks write them, or in new tracks. Keys on a camera the user moves go to
- * the locked camera that hands over to it (a new "Tour" the first time). Refused when the animation
- * moves another camera, or the time is past a track's end.
+ * and its fov, as their tracks write them, or in new tracks. Refused on a camera the visitor moves,
+ * which isn't animated, when the animation moves another camera, or the time is past a track's end.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -521,11 +513,7 @@ const keyPose = (
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
     if (!scene.doc.elements?.camera?.[camera]) return 'There is no such camera';
-    const target = keyedCamera(scene, index, camera);
-    if (target.camera !== camera) {
-        const keyed = keyPose(target.scene, index, target.camera, time, pose, prefer);
-        return typeof keyed === 'string' || !target.message ? keyed : { ...keyed, message: target.message };
-    }
+    if (!isLocked(scene.doc.elements.camera[camera])) return userControlled(scene, camera);
     const cam = scene.doc.elements.camera[camera];
     const other = otherMoved(scene, index, cam.node);
     if (other >= 0) {
@@ -563,16 +551,9 @@ const keyTransform = (
     transform: Required<Transform>,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
-    // a camera the user moves keys the locked camera that hands over to it, its node beside this one
+    // a camera the visitor moves isn't animated
     const held = scene.doc.elements?.camera?.findIndex((c) => c.node === node) ?? -1;
-    if (held >= 0) {
-        const target = keyedCamera(scene, index, held);
-        if (target.camera !== held) {
-            const tourNode = target.scene.doc.elements!.camera![target.camera].node;
-            const keyed = keyTransform(target.scene, index, tourNode, time, transform, prefer);
-            return typeof keyed === 'string' || !target.message ? keyed : { ...keyed, message: target.message };
-        }
-    }
+    if (held >= 0 && !isLocked(scene.doc.elements!.camera![held])) return userControlled(scene, held);
     const values: Record<string, number[]> = { position: [...transform.position], scale: [transform.scale] };
     // a camera's node is keyed by the point it looks at, unless a track turns it by rotation
     const camera = scene.doc.elements?.camera?.find((c) => c.node === node);
@@ -596,11 +577,8 @@ const keyTransform = (
  * @param fade - The fade.
  * @returns The scene with the key set selected, or why it can't be done.
  */
-const keyFade = (scene: Scene, index: number, camera: number, time: number, fade: number): KeyEdit | string => {
-    // on the locked camera the animation moves for this one, which is the one shown
-    const tour = tourOf(scene, index, camera);
-    return keyValues(scene, index, { camera: tour >= 0 ? tour : camera }, { fade: [fade] }, time, new Set(), 'linear');
-};
+const keyFade = (scene: Scene, index: number, camera: number, time: number, fade: number): KeyEdit | string =>
+    keyValues(scene, index, { camera }, { fade: [fade] }, time, new Set(), 'linear');
 
 /**
  * Keys a sound's gain or pitch at a time, in its track or a new linear one, so a fade or a rev
@@ -735,7 +713,6 @@ const addSequence = ({ doc, ids }: Scene, splat: number, sequence: { duration: n
     };
     const index = animations.length;
     const start = { ...doc.start, animations: [...(doc.start?.animations ?? []), index] };
-    if (start.timeline === undefined) start.timeline = index;
     return {
         doc: { ...doc, animations: [...animations, animation], start },
         ids: { ...ids, animations: [...ids.animations, makeAnimationIds(animation)] }
@@ -765,8 +742,31 @@ const duplicateAnimation = ({ doc, ids }: Scene, index: number) => {
 };
 
 /**
- * Deletes an animation. Later ones move up: the start's list and timeline, and the actions playing
- * or stopping animations, follow; actions on the deleted one go with it.
+ * Moves an animation to another place in the list, which orders the viewer's timeline and picks
+ * the one it shows first. The start's list and the actions playing or stopping animations follow.
+ *
+ * @param scene - The document and its ids.
+ * @param from - The animation's index.
+ * @param to - Its index after the move.
+ * @returns The scene.
+ */
+const moveAnimation = ({ doc, ids }: Scene, from: number, to: number): Scene => {
+    const count = doc.animations?.length ?? 0;
+    if (from === to || from < 0 || to < 0 || from >= count || to >= count) return { doc, ids };
+    const order = Array.from({ length: count }, (_, i) => i);
+    order.splice(to, 0, ...order.splice(from, 1));
+    // old index to new
+    const map: number[] = [];
+    order.forEach((old, i) => (map[old] = i));
+    const animations = order.map((i) => doc.animations![i]);
+    const next = rewrite({ ...doc, animations }, { animations: map });
+    if (doc.start?.animations) next.start = { ...doc.start, animations: doc.start.animations.map((i) => map[i]) };
+    return { doc: next, ids: { ...ids, animations: order.map((i) => ids.animations[i]) } };
+};
+
+/**
+ * Deletes an animation. Later ones move up: the start's list, and the actions playing or stopping
+ * animations, follow; actions on the deleted one go with it.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -782,8 +782,6 @@ const deleteAnimation = ({ doc, ids }: Scene, index: number): Scene => {
         const started = (start.animations ?? []).map((i) => map[i]).filter((i) => i >= 0);
         if (started.length) start.animations = started;
         else delete start.animations;
-        if (start.timeline !== undefined && map[start.timeline] >= 0) start.timeline = map[start.timeline];
-        else delete start.timeline;
         next.start = start;
     }
     return { doc: next, ids: { ...ids, animations: ids.animations.filter((_, i) => i !== index) } };
@@ -887,61 +885,107 @@ const played = (
 ): PlayedAnimation => playedAnimation(doc, animation, (node) => restsInside(doc, node, bounds));
 
 /**
- * The camera path an animation gives a camera: on its node, or on the locked camera handing the
- * view to it, which moves for it.
+ * Makes a camera one the visitor moves, or locks it, and fixes what else that needs, in one step:
+ * a camera the visitor moves isn't animated, so the tracks moving it go; a locked one can't take
+ * the view from another, so cameras handing over to it hand over to nothing, and it hands over to
+ * the start camera where the visitor moves that, else the first camera the visitor moves.
  *
- * @param doc - The document.
- * @param animation - The animation.
+ * @param scene - The document and its ids.
  * @param camera - The camera's index.
- * @returns The generated track, or undefined.
+ * @param on - Whether the visitor moves it.
+ * @returns The scene, and what else changed, to say.
  */
-const cameraPath = (doc: ExperienceSettingsV3, animation: Animation, camera: number) => {
+const setUserControlled = (scene: Scene, camera: number, on: boolean): { scene: Scene; message?: string } => {
+    const { doc, ids } = scene;
     const cameras = doc.elements?.camera ?? [];
-    const nodes = new Set(
-        cameras.flatMap((c, i) => (i === camera || (isLocked(c) && c.controls?.takeover === camera) ? [c.node] : []))
-    );
-    return animation.tracks.find((t): t is GeneratedTrack => !isKeyed(t) && nodes.has(t.target.node));
+    const cam = cameras[camera];
+    if (!cam) return { scene };
+    const name = cameraName(scene, camera);
+    const nextCameras = cameras.slice();
+    let animations = doc.animations;
+    let animationIds = ids.animations;
+    let message: string | undefined;
+    if (on) {
+        // the tracks moving its node, in every animation
+        const moves = (t: Animation['tracks'][number]) =>
+            'node' in t.target && t.target.node === cam.node && writtenValues(t).some((n) => PLACE_NAMES.includes(n));
+        const removed = (doc.animations ?? []).reduce((n, a) => n + a.tracks.filter(moves).length, 0);
+        if (removed) {
+            animations = doc.animations!.map((a) => ({ ...a, tracks: a.tracks.filter((t) => !moves(t)) }));
+            animationIds = ids.animations.map((a, i) => ({
+                ...a,
+                tracks: a.tracks.filter((_, t) => !moves(doc.animations![i].tracks[t]))
+            }));
+            message = `Removed ${removed === 1 ? 'the track' : `${removed} tracks`} moving ${name}: a camera the visitor moves isn't animated`;
+        }
+        const rest = { ...cam };
+        delete rest.controls;
+        nextCameras[camera] = rest;
+    } else {
+        const handing = cameras.flatMap((c, i) => (c.controls?.takeover === camera ? [i] : []));
+        handing.forEach((i) => {
+            const controls = { ...nextCameras[i].controls };
+            delete controls.takeover;
+            nextCameras[i] = { ...nextCameras[i], controls };
+        });
+        if (handing.length) {
+            const names = handing.map((i) => cameraName(scene, i)).join(', ');
+            message = `${names} handed over to ${name}, which is locked now: ${handing.length === 1 ? 'it ignores' : 'they ignore'} input until given another camera`;
+        }
+        const free = cameras.flatMap((c, i) => (i !== camera && !isLocked(c) ? [i] : []));
+        const start = doc.start?.camera;
+        const takeover = start !== undefined && free.includes(start) ? start : free[0];
+        nextCameras[camera] = { ...cam, controls: takeover === undefined ? { modes: [] } : { modes: [], takeover } };
+    }
+    return {
+        scene: {
+            doc: { ...doc, ...(animations && { animations }), elements: { ...doc.elements, camera: nextCameras } },
+            ids: { ...ids, animations: animationIds }
+        },
+        message
+    };
 };
 
 /**
- * Gives an animation a camera path the viewer generates, changes its path or camera, or takes it
- * away (null). Only a locked camera is animated: one the user moves gets the locked camera
- * handing the view to it, a new "Tour" if there's none, as keying does. Refused while the
+ * Takes a track out of an animation, with its keys.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param track - The track's index.
+ * @returns The scene.
+ */
+const removeTrack = ({ doc, ids }: Scene, index: number, track: number): Scene => {
+    const animations = doc.animations!.slice();
+    animations[index] = { ...animations[index], tracks: animations[index].tracks.filter((_, t) => t !== track) };
+    const idList = ids.animations.slice();
+    idList[index] = { ...idList[index], tracks: idList[index].tracks.filter((_, t) => t !== track) };
+    return { doc: { ...doc, animations }, ids: { ...ids, animations: idList } };
+};
+
+/**
+ * Gives an animation a camera path the viewer generates, or changes its path or camera. Refused on a camera the visitor moves, which isn't animated, and while the
  * animation moves a camera with keys, as one animation moves one camera. An animation with
  * nothing in it yet takes the path's length, 20 seconds, and loops.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
  * @param camera - The camera it moves.
- * @param path - The path, or null for none.
+ * @param path - The path.
  * @returns The scene, or why it can't be done.
  */
 const setCameraPath = (
     scene: Scene,
     index: number,
     camera: number,
-    path: GeneratedTrack['generate'] | null
+    path: GeneratedTrack['generate']
 ): Scene | string => {
     const animation = scene.doc.animations?.[index];
     const cameras = scene.doc.elements?.camera ?? [];
     if (!animation || !cameras[camera]) return scene;
     const at = animation.tracks.findIndex((t) => !isKeyed(t));
-    if (path === null) {
-        if (at < 0) return scene;
-        const animations = scene.doc.animations!.slice();
-        animations[index] = { ...animation, tracks: animation.tracks.filter((_, t) => t !== at) };
-        const idList = scene.ids.animations.slice();
-        idList[index] = { ...idList[index], tracks: idList[index].tracks.filter((_, t) => t !== at) };
-        return { doc: { ...scene.doc, animations }, ids: { ...scene.ids, animations: idList } };
-    }
-    let next = scene;
-    let moved = camera;
-    if (!isLocked(cameras[camera])) {
-        const handing = cameras.findIndex((c) => isLocked(c) && c.controls?.takeover === camera);
-        if (handing >= 0) moved = handing;
-        else ({ scene: next, camera: moved } = keyedCamera(scene, index, camera));
-    }
-    const node = next.doc.elements!.camera![moved].node;
+    if (!isLocked(cameras[camera])) return userControlled(scene, camera);
+    const next = scene;
+    const node = cameras[camera].node;
     const keyed = animation.tracks.find(
         (t) => isKeyed(t) && 'node' in t.target && writtenValues(t).some((n) => PLACE_NAMES.includes(n))
     );
@@ -1008,18 +1052,17 @@ const addIdle = (scene: Scene, camera: number): Scene => {
     const index = added.doc.animations!.length - 1;
     const animations = added.doc.animations!.slice();
     animations[index] = { ...animations[index], name: freeName(scene.doc.animations ?? [], 'Idle', 'Idle') };
-    const made = setCameraPath({ ...added, doc: { ...added.doc, animations } }, index, camera, 'auto');
+    const tour = addTourCamera({ ...added, doc: { ...added.doc, animations } }, camera);
+    const made = setCameraPath(tour.scene, index, tour.camera, 'auto');
     if (typeof made === 'string') return scene;
     // it opens the experience on the camera it moves
-    const started = setStarted(made.doc, index, true);
-    return { ...made, doc: { ...started, start: { ...started.start, timeline: started.start?.timeline ?? index } } };
+    return { ...made, doc: setStarted(made.doc, index, true) };
 };
 
 export type { KeyClip, KeyEdit };
 export {
     addAnimation,
     addIdle,
-    cameraPath,
     addSequence,
     keyFade,
     keyPose,
@@ -1029,9 +1072,12 @@ export {
     unkey,
     valueKeyState,
     deleteAnimation,
+    moveAnimation,
     duplicateAnimation,
     setDuration,
     setTrackDuration,
+    setUserControlled,
+    removeTrack,
     constrainMove,
     copyKeys,
     cutAt,

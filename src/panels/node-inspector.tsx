@@ -1,3 +1,4 @@
+import { isLocked } from '@playcanvas/supersplat-viewer/settings';
 import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/settings';
 import type { ReactNode } from 'react';
 
@@ -64,6 +65,8 @@ const NodeInspector = ({ doc, index, edit, keying, componentItems, children }: N
         if (shown) keying.editTransform(index, { ...transform, [name]: value });
         else edit(np('transform', name), value);
     };
+    // a camera the visitor moves isn't animated, nor the node placing it
+    const userControlled = (doc.elements?.camera ?? []).some((c) => c.node === index && !isLocked(c));
     const diamond = (name: keyof NodeTransform) => {
         if (!keying.animation) return undefined;
         const state = keying.keyState({ kind: 'node', index }, name, now);
@@ -71,7 +74,14 @@ const NodeInspector = ({ doc, index, edit, keying, componentItems, children }: N
             <KeyButton
                 state={state}
                 label={`Key ${LABELS[name]}`}
-                title={state === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the transform here'}
+                disabled={userControlled}
+                title={
+                    userControlled
+                        ? 'Its camera is user controlled, so not animated: turn off User controlled under its Controls to key it'
+                        : state === 'keyed'
+                          ? 'Keyed here: click to remove the key'
+                          : 'Key the transform here'
+                }
                 onClick={() =>
                     state === 'keyed' ? keying.unkeyAt({ kind: 'node', index }) : keying.keyNode(index, transform)
                 }

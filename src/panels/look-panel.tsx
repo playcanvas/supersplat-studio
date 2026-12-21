@@ -33,6 +33,8 @@ type LookPanelProps = {
     edit: Edit;
     /** A structural edit, or the reason it was refused. */
     apply: (result: Scene | string) => void;
+    /** The look it opens on; null for the start camera's. */
+    initial: number | null;
 };
 
 /**
@@ -40,10 +42,12 @@ type LookPanelProps = {
  * cameras take it. Which look the panel edits is chosen in its header, apart from the look's own
  * rows. A look is copied to make another, and removed unless it is the only one.
  */
-const LookPanel = ({ scene, edit, apply }: LookPanelProps) => {
+const LookPanel = ({ scene, edit, apply, initial }: LookPanelProps) => {
     const { doc } = scene;
-    // the start camera's look first, as the view shows it
-    const [chosen, setChosen] = useState(() => doc.elements?.camera?.[doc.start?.camera ?? 0]?.look ?? 0);
+    // the look asked for, else the start camera's, as the view shows it
+    const [chosen, setChosen] = useState(
+        () => initial ?? doc.elements?.camera?.[doc.start?.camera ?? 0]?.look ?? 0
+    );
     const index = Math.min(chosen, doc.looks.length - 1);
     const look = doc.looks[index];
     const fx = look.postEffects;

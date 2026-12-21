@@ -20,7 +20,7 @@ import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
-import { addIdle, addSequence, deleteAnimation, duplicateAnimation } from '../scene/anim-ops';
+import { addIdle, addSequence, deleteAnimation, duplicateAnimation, moveAnimation } from '../scene/anim-ops';
 import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
 import { startingSettings } from '../scene/collision';
@@ -88,6 +88,8 @@ const App = () => {
 
     const [selection, setSelection] = useState<Selection>({ kind: 'scene' });
     const [tab, setTab] = useState<SceneTab>('look');
+    // the look the Look tab opens on, when a camera's New look asked for it
+    const [shownLook, setShownLook] = useState<number | null>(null);
     const [viewer, setViewer] = useState<ViewerHandle | null>(null);
     const [editor, setEditor] = useState<Editor | null>(null);
     // playing the experience, rather than editing it
@@ -1320,6 +1322,7 @@ const App = () => {
                                 else if (deleted.kind === 'animation')
                                     apply(deleteAnimation(scene, i), { kind: 'scene' });
                             }}
+                            onMoveAnimation={(from, to) => apply(moveAnimation(scene, from, to))}
                             onDuplicateAnimation={(i) => {
                                 const copy = duplicateAnimation(scene, i);
                                 apply(copy.scene, { kind: 'animation', id: copy.id });
@@ -1428,7 +1431,6 @@ const App = () => {
                                 tab={tab}
                                 edit={edit}
                                 apply={apply}
-                                group={store.group}
                                 keying={keying}
                                 viewer={viewer}
                                 editor={editor}
@@ -1446,6 +1448,12 @@ const App = () => {
                                     opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
                                 }
                                 onSelect={choose}
+                                shownLook={shownLook}
+                                onShowLook={(look) => {
+                                    setShownLook(look);
+                                    setSelection({ kind: 'scene' });
+                                    setTab('look');
+                                }}
                                 placing={placing}
                                 placingAnnotation={placingAnnotation}
                                 onDragComponent={setDraggingRow}
@@ -1469,6 +1477,7 @@ const App = () => {
                                     onClick={() => {
                                         setSelection({ kind: 'scene' });
                                         setTab(p.id);
+                                        setShownLook(null);
                                     }}
                                 />
                             ))}

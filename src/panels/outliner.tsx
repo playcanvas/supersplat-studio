@@ -22,6 +22,8 @@ type OutlinerProps = {
     onDelete: (target: Selection) => void;
     /** Duplicates an animation. */
     onDuplicateAnimation: (index: number) => void;
+    /** Moves an animation to another place in the list, which orders the viewer's timeline. */
+    onMoveAnimation: (from: number, to: number) => void;
     /** Moves a node under a parent (-1 for the top level), before a sibling or after the last. */
     onMoveNode: (index: number, parent: number, before: number | null) => void;
     /** Moves an element onto another node. */
@@ -83,7 +85,10 @@ type Row = {
     branch: boolean;
 };
 
-type Dragged = { kind: 'node'; index: number } | { kind: 'element'; type: string; index: number };
+type Dragged =
+    | { kind: 'node'; index: number }
+    | { kind: 'element'; type: string; index: number }
+    | { kind: 'animation'; index: number };
 
 const same = (a: Selection, b: Selection) =>
     a.kind === b.kind &&
@@ -112,6 +117,7 @@ const Outliner = ({
     onRename,
     onDelete,
     onDuplicateAnimation,
+    onMoveAnimation,
     onMoveNode,
     onMoveElement,
     onDragChange,
@@ -268,14 +274,21 @@ const Outliner = ({
     // --- moving rows ---
 
     const draggedOf = (row: Row): Dragged =>
-        row.element
-            ? { kind: 'element', type: row.element.type, index: row.element.index }
-            : { kind: 'node', index: row.node! };
+        row.animation !== undefined
+            ? { kind: 'animation', index: row.animation }
+            : row.element
+              ? { kind: 'element', type: row.element.type, index: row.element.index }
+              : { kind: 'node', index: row.node! };
 
-    // where a dragged row may go over another: an element onto a node (or an element, meaning its
-    // node); a node before, after or into another, but not into its own subtree
+    // where a dragged row may go over another: an animation before or after another; an element
+    // onto a node (or an element, meaning its node); a node before, after or into another, but not
+    // into its own subtree
     const dropAt = (from: Row, over: Row, suggested: Where): Where | null => {
         const what = draggedOf(from);
+        if (what.kind === 'animation') {
+            if (over.animation === undefined || over.animation === what.index) return null;
+            return suggested === 'into' ? 'before' : suggested;
+        }
         if (what.kind === 'element') {
             const node = over.node ?? (over.element ? over.owner : -1);
             return node >= 0 ? 'into' : null;
@@ -293,6 +306,12 @@ const Outliner = ({
 
     const onDropOn = (from: Row, over: Row, where: Where) => {
         const what = draggedOf(from);
+        if (what.kind === 'animation') {
+            // its place once it has left its own
+            const at = over.animation! + (where === 'after' ? 1 : 0);
+            onMoveAnimation(what.index, at > what.index ? at - 1 : at);
+            return;
+        }
         if (what.kind === 'element') {
             onMoveElement(what.type, what.index, over.node ?? over.owner);
             return;
@@ -324,7 +343,7 @@ const Outliner = ({
         branch: row.branch,
         open: row.node !== undefined ? isOpen(row.node) : undefined,
         // a volume stays on its node, its shapes being on that node's children
-        draggable: row.kind !== 'animation' && row.kind !== 'volume' && !(row.element && row.owner < 0),
+        draggable: row.kind !== 'volume' && !(row.element && row.owner < 0),
         renamable: true,
         deletable: true,
         // a node's eye; one under a hidden node dims

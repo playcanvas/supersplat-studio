@@ -4,7 +4,6 @@ import type {
     CameraControls,
     CameraMode,
     ExperienceSettingsV3,
-    GeneratedTrack,
     Transition
 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
@@ -12,7 +11,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import { PATH_NAMES, writtenValues } from '../scene/animation';
+import { writtenValues } from '../scene/animation';
 import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
 import { lookName } from '../scene/looks';
@@ -38,15 +37,6 @@ import { WhenRows } from './when-rows';
 type Edit = (path: Path, value: unknown) => void;
 
 const MODES: CameraMode[] = ['orbit', 'fly', 'walk'];
-
-// none, or a path the viewer makes, which follows it as the viewer improves it
-const PATHS: { value: 'none' | GeneratedTrack['generate']; label: string }[] = [
-    { value: 'none', label: 'None' },
-    ...(Object.entries(PATH_NAMES) as [GeneratedTrack['generate'], string][]).map(([value, label]) => ({
-        value,
-        label
-    }))
-];
 
 type RangeKey = 'pitch' | 'yaw' | 'distance';
 
@@ -100,6 +90,10 @@ type CameraInspectorProps = {
     viewer: ViewerHandle | null;
     /** Moves the view to look through the camera. */
     onGoTo: () => void;
+    /** Gives the camera a copy of its look, and opens it to edit. */
+    onNewLook: () => void;
+    /** Makes the visitor move it, or locks it, fixing what else that needs. */
+    onSetUserControlled: (on: boolean) => void;
     /** The document with its "When…" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
     /** Buttons in its header bar. */
@@ -114,10 +108,20 @@ type CameraInspectorProps = {
  * animation, the fov has a key diamond keying the pose (its node's place and its fov), and a pose
  * the animation moves shows (and edits) the animation's pose at the playhead: keyed with auto-key
  * on, otherwise changed until it's keyed or reverted. Its fade (which events can change) is its
- * own, or the animation's at the playhead while previewing, keyed as it changes. While previewing,
- * its camera path gives it a path the viewer makes, as a track of that animation.
+ * own, or the animation's at the playhead while previewing, keyed as it changes.
  */
-const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, actions }: CameraInspectorProps) => {
+const CameraInspector = ({
+    doc,
+    index,
+    edit,
+    keying,
+    viewer,
+    onGoTo,
+    onNewLook,
+    onSetUserControlled,
+    onChange,
+    actions
+}: CameraInspectorProps) => {
     const now = useTimeValue(keying.time);
     const camera = doc.elements?.camera?.[index];
     if (!camera) return null;
@@ -156,17 +160,6 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
     const handedTo = cameras.some((c) => c.controls?.takeover === index);
     const cameraLabel = (i: number) => elementLabel(doc, 'camera', i);
     const takeovers = cameras.flatMap((c, i) => (i !== index && !isLocked(c) ? [i] : []));
-    const setLocked = (on: boolean) => {
-        if (!on) {
-            setControls({});
-            return;
-        }
-        // handing the view to the start camera where it can, else the first camera the visitor moves
-        const start = doc.start?.camera;
-        const takeover = start !== undefined && takeovers.includes(start) ? start : takeovers[0];
-        setControls(takeover === undefined ? { modes: [] } : { modes: [], takeover });
-    };
-
     // modes and mode go together: the mode is one of the modes, and one mode stays offered
     const toggleMode = (mode: CameraMode, on: boolean) => {
         const modes = MODES.filter((m) => (m === mode ? on : offered.includes(m)));
@@ -210,8 +203,13 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                             <KeyButton
                                 state={fovState}
                                 label="Key pose"
+                                disabled={!locked}
                                 title={
-                                    fovState === 'keyed' ? 'Keyed here: click to remove the key' : 'Key the pose here'
+                                    !locked
+                                        ? 'User controlled, so not animated: turn off User controlled under Controls to key it'
+                                        : fovState === 'keyed'
+                                          ? 'Keyed here: click to remove the key'
+                                          : 'Key the pose here'
                                 }
                                 onClick={() =>
                                     fovState === 'keyed'
@@ -244,15 +242,16 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                         onChange={(v) => edit(cp('focus'), v)}
                     />
                 </PropertyRow>
-                {doc.looks.length > 1 && (
-                    <SelectRow
-                        label="Look"
-                        title="Its tone mapping and post effects, which the scene's Look tab edits"
-                        value={String(camera.look ?? 0)}
-                        options={doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) }))}
-                        onChange={(v) => edit(cp('look'), Number(v) || undefined)}
-                    />
-                )}
+                <SelectRow
+                    label="Look"
+                    title="Its tone mapping and post effects, which the scene's Look tab edits. New look… copies this one for this camera, to change it"
+                    value={String(camera.look ?? 0)}
+                    options={[
+                        ...doc.looks.map((_, i) => ({ value: String(i), label: lookName(doc, i) })),
+                        { value: 'new', label: 'New look…' }
+                    ]}
+                    onChange={(v) => (v === 'new' ? onNewLook() : edit(cp('look'), Number(v) || undefined))}
+                />
                 <ValueSliderRow
                     target={{ camera: index }}
                     name="fade"
@@ -293,19 +292,6 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
                     }
                     onChange={(v) => (keying.animation ? keying.keyFade(index, v) : edit(cp('fade'), v || undefined))}
                 />
-                {keying.animation && (
-                    <SelectRow
-                        label="Camera path"
-                        title={
-                            locked
-                                ? "A path the viewer makes in the animation from where this camera rests, going round once over the track's length: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
-                                : "A path the viewer makes in the animation, on the locked camera handing the view to this one (a new Tour if there's none), from where it rests: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
-                        }
-                        value={keying.cameraPath(index)?.generate ?? 'none'}
-                        options={PATHS}
-                        onChange={(v) => keying.setCameraPath(index, v === 'none' ? null : v)}
-                    />
-                )}
                 {changed && (
                     <ActionRow>
                         <Button icon="key-add" onClick={() => keying.keyCamera(index, pose)}>
@@ -384,21 +370,18 @@ const CameraInspector = ({ doc, index, edit, keying, viewer, onGoTo, onChange, a
 
             <PanelSection title="Controls" icon="select-lock">
                 <ToggleRow
-                    label="Locked"
+                    label="User controlled"
                     title={
-                        locked && animated
-                            ? 'An animation moves it, so it stays locked'
-                            : !locked && handedTo
-                              ? 'A locked camera hands the view to it, so the visitor moves it'
-                              : 'The visitor can’t move it: animations move it, and input hands the view to its takeover camera'
+                        locked
+                            ? `The visitor moves it, in the modes it offers. It can't be animated, so turning this on removes the tracks moving it${animated ? ', as some do now' : ''}`
+                            : `Off, the visitor can't move it: animations move it, and input hands the view to another camera${handedTo ? '. Cameras handing over to this one then ignore input until given another' : ''}`
                     }
-                    value={locked}
-                    disabled={locked ? animated : handedTo}
-                    onChange={setLocked}
+                    value={!locked}
+                    onChange={onSetUserControlled}
                 />
                 {locked ? (
                     <SelectRow
-                        label="Takeover"
+                        label="Hands over to"
                         title="The camera the visitor's input hands the view to, from where the view is; none ignores input"
                         value={controls.takeover === undefined ? '' : String(controls.takeover)}
                         options={[

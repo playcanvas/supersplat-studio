@@ -273,8 +273,12 @@ const posedCamera = (doc: ExperienceSettingsV3, animation: Animation) => {
 const timelineIndex = ({ doc, ids }: Scene, id: string | null) => {
     const found = ids.animations.findIndex((a) => a.id === id);
     if (found >= 0) return found;
-    const count = doc.animations?.length ?? 0;
-    return count ? Math.min(doc.start?.timeline ?? doc.start?.animations?.[0] ?? 0, count - 1) : -1;
+    // as the viewer's timeline: the first listed one that starts, else the first listed, else the first
+    const animations = doc.animations ?? [];
+    if (!animations.length) return -1;
+    const started = (doc.start?.animations ?? []).filter((i) => animations[i]?.controllable);
+    if (started.length) return Math.min(...started);
+    return Math.max(0, animations.findIndex((a) => a.controllable));
 };
 
 export type { NodeTransform, TrackGroup };

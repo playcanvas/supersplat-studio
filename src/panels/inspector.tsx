@@ -4,9 +4,11 @@ import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
 import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
+import { setUserControlled } from '../scene/anim-ops';
 import type { CollisionState } from '../scene/collision';
 import type { CollisionFile } from '../scene/collision-files';
 import type { Path } from '../scene/edit';
+import { duplicateLook } from '../scene/looks';
 import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { selectionOf } from '../scene/select';
@@ -43,7 +45,7 @@ const REMOVE_TITLES: Record<string, string> = {
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */
 const SCENE_PANELS: { id: SceneTab; label: string; icon: string }[] = [
-    { id: 'start', label: 'Start', icon: 'transport-start' },
+    { id: 'start', label: 'Start', icon: 'flag' },
     { id: 'look', label: 'Look', icon: 'colors' },
     { id: 'background', label: 'Background', icon: 'image' }
 ];
@@ -59,8 +61,6 @@ type InspectorProps = {
     edit: (path: Path, value: unknown) => void;
     /** A structural edit, or the reason it was refused, and what to select after it. */
     apply: (result: Scene | string, select?: Selection) => void;
-    /** Edits made together, as one undo step. */
-    group: (run: () => void) => void;
     /** Keying while the timeline previews an animation. */
     keying: Keying;
     viewer: ViewerHandle | null;
@@ -97,6 +97,10 @@ type InspectorProps = {
     componentItems: (node: number) => (MenuItem | null)[];
     /** Where Studio reads an asset's file, for hearing a sound; null when it can't. */
     assetUrl: ((url: string) => string) | null;
+    /** The look the Look tab opens on, when something asked for one; null for the start camera's. */
+    shownLook: number | null;
+    /** Opens the Look tab on a look. */
+    onShowLook: (index: number) => void;
 };
 
 /**
@@ -121,7 +125,6 @@ const InspectorBody = ({
     tab,
     edit,
     apply,
-    group,
     keying,
     viewer,
     editor,
@@ -141,7 +144,9 @@ const InspectorBody = ({
     placingAnnotation,
     onDragComponent,
     componentItems,
-    assetUrl
+    assetUrl,
+    shownLook,
+    onShowLook
 }: InspectorProps) => {
     const doc = scene.doc;
     const focused = useRef<HTMLDivElement>(null);
@@ -250,6 +255,20 @@ const InspectorBody = ({
                             keying={keying}
                             viewer={viewer}
                             onGoTo={() => editor?.lookThrough(i)}
+                            onNewLook={() => {
+                                // a copy of its look, taken by this camera, open in the Look tab
+                                const added = duplicateLook(scene, doc.elements!.camera![i].look ?? 0);
+                                const next = added.scene.doc;
+                                const cameras = next.elements!.camera!.slice();
+                                cameras[i] = { ...cameras[i], look: added.index };
+                                apply({ ...added.scene, doc: { ...next, elements: { ...next.elements, camera: cameras } } });
+                                onShowLook(added.index);
+                            }}
+                            onSetUserControlled={(on) => {
+                                const done = setUserControlled(scene, i, on);
+                                apply(done.scene);
+                                if (done.message) apply(done.message);
+                            }}
                             onChange={(next) => apply({ ...scene, doc: next })}
                             actions={actions}
                         />
@@ -335,7 +354,6 @@ const InspectorBody = ({
                     index={index}
                     edit={edit}
                     apply={apply}
-                    group={group}
                     bounds={viewer?.sceneBounds ?? null}
                 />
             </div>
@@ -385,7 +403,7 @@ const InspectorBody = ({
     }
 
     // the look panel's header chooses the look it edits, so it is the panel's own
-    if (tab === 'look') return <LookPanel scene={scene} edit={edit} apply={apply} />;
+    if (tab === 'look') return <LookPanel scene={scene} edit={edit} apply={apply} initial={shownLook} />;
     const panel = SCENE_PANELS.find((p) => p.id === tab)!;
     return (
         <>
