@@ -88,6 +88,165 @@
         background: transparent;
     }
 
+    /* --- resizable: a panel its user sizes, by a handle along one edge --- */
+
+    .kit-resizable {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex-shrink: 0;
+        min-width: 0;
+        min-height: 0;
+    }
+
+    .kit-resizable > :first-child {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    .kit-resizable-handle {
+        position: absolute;
+        z-index: 5;
+        touch-action: none;
+    }
+
+    .kit-resizable.edge-right > .kit-resizable-handle,
+    .kit-resizable.edge-left > .kit-resizable-handle {
+        top: 0;
+        bottom: 0;
+        width: 6px;
+        cursor: col-resize;
+    }
+
+    .kit-resizable.edge-right > .kit-resizable-handle {
+        right: -3px;
+    }
+
+    .kit-resizable.edge-left > .kit-resizable-handle {
+        left: -3px;
+    }
+
+    .kit-resizable.edge-top > .kit-resizable-handle {
+        top: -3px;
+        left: 0;
+        right: 0;
+        height: 6px;
+        cursor: row-resize;
+    }
+
+    .kit-resizable-handle:hover,
+    .kit-resizable-handle:active {
+        background: linear-gradient(
+            to right,
+            transparent 2px,
+            var(--kit-accent) 2px,
+            var(--kit-accent) 4px,
+            transparent 4px
+        );
+    }
+
+    .kit-resizable.edge-top > .kit-resizable-handle:hover,
+    .kit-resizable.edge-top > .kit-resizable-handle:active {
+        background: linear-gradient(
+            to bottom,
+            transparent 2px,
+            var(--kit-accent) 2px,
+            var(--kit-accent) 4px,
+            transparent 4px
+        );
+    }
+
+    /* --- order list: rows in an order the user sets, by dragging their grips --- */
+
+    .kit-order-list {
+        display: flex;
+        flex-direction: column;
+        padding: 2px 0 6px;
+    }
+
+    .kit-order-head,
+    .kit-order-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px 0 4px;
+    }
+
+    .kit-order-head {
+        min-height: 24px;
+        color: var(--kit-text-dark);
+        font-size: 11px;
+        line-height: 1.2;
+    }
+
+    .kit-order-head-label,
+    .kit-order-label {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .kit-order-row {
+        position: relative;
+        height: 28px;
+        color: var(--kit-text-secondary);
+        cursor: pointer;
+    }
+
+    .kit-order-row:hover {
+        background: var(--kit-row-hover);
+    }
+
+    .kit-order-row.selected {
+        background: var(--kit-bg-darker);
+        box-shadow: inset 2px 0 0 var(--kit-accent);
+        color: var(--kit-text-primary);
+    }
+
+    .kit-order-row.warning .kit-order-label {
+        color: var(--kit-accent-2);
+    }
+
+    .kit-order-row.moving {
+        opacity: 0.4;
+    }
+
+    .kit-order-row.lands-before {
+        box-shadow: inset 0 2px 0 var(--kit-accent);
+    }
+
+    .kit-order-row.lands-after {
+        box-shadow: inset 0 -2px 0 var(--kit-accent);
+    }
+
+    .kit-order-grip {
+        display: flex;
+        cursor: grab;
+        color: var(--kit-text-dark);
+        touch-action: none;
+    }
+
+    .kit-order-grip:hover {
+        color: var(--kit-text-primary);
+    }
+
+    .kit-order-icon {
+        display: flex;
+        color: var(--kit-accent);
+    }
+
+    .kit-order-cell {
+        display: flex;
+        justify-content: center;
+        width: 64px;
+        flex-shrink: 0;
+        text-align: center;
+    }
+
     /* --- panel section: a header bar over rows, collapsible --- */
 
     .kit-panel-section {
@@ -2013,6 +2172,19 @@
 
     .kit-lane.active {
         background: var(--kit-row-hover);
+    }
+
+    .kit-lane-note {
+        position: absolute;
+        top: 0;
+        bottom: 1px;
+        left: 8px;
+        display: flex;
+        align-items: center;
+        color: var(--kit-text-dark);
+        font-style: italic;
+        white-space: nowrap;
+        pointer-events: none;
     }
 
     .kit-lane-range {

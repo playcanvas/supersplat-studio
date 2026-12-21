@@ -114,7 +114,7 @@
 
     /* what Studio has said, in the dock beside the timeline and the events */
     .log-panel {
-        @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
+        @apply flex flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
         font-family: var(--kit-font-ui);
         font-size: var(--kit-font-size);
     }
@@ -174,6 +174,15 @@
         @apply flex min-h-0 flex-1 overflow-hidden;
     }
 
+    /* however they're sized, the panels leave the viewport room */
+    .workspace > .kit-resizable {
+        max-width: 35vw;
+    }
+
+    .kit-resizable.edge-top {
+        max-height: 60vh;
+    }
+
     .stage {
         @apply relative min-w-0 flex-1 bg-kit-darkest;
     }
@@ -220,7 +229,7 @@
 
     /* every event and what it does, in the dock beside the timeline */
     .events-panel {
-        @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
+        @apply flex flex-col border-t border-kit-darker bg-kit-primary text-kit-secondary;
         font-family: var(--kit-font-ui);
         font-size: var(--kit-font-size);
     }
@@ -299,8 +308,7 @@
 
     /* the tree column: a panel of the UI kit, as the editor's Scene Manager; its rows are the kit's */
     .outliner {
-        @apply flex shrink-0 flex-col overflow-hidden border-r border-kit-darker bg-kit-primary;
-        width: 256px;
+        @apply flex flex-col overflow-hidden border-r border-kit-darker bg-kit-primary;
         font-family: var(--kit-font-ui);
         font-size: var(--kit-font-size);
     }
@@ -309,11 +317,16 @@
     /* --- the timeline, docked under the workspace --- */
 
     .timeline-panel {
-        @apply flex h-[240px] shrink-0 flex-col border-t border-kit-darker;
+        @apply flex flex-col border-t border-kit-darker;
     }
 
     .timeline-panel .kit-timeline {
         @apply flex-1;
+    }
+
+    /* a camera path the viewer makes: a bar as clear as a clip, though it isn't moved */
+    .timeline-panel .kit-clip.locked[data-kind='path'] {
+        opacity: 1;
     }
 
     .timeline-empty {
@@ -321,7 +334,12 @@
     }
 
     .timeline-picker {
-        @apply w-[160px];
+        @apply w-[160px] shrink-0;
+    }
+
+    /* the picker keeps its width whatever the animation's name, a long one cut short */
+    .timeline-picker .kit-select-trigger {
+        width: 100%;
     }
 
     .timeline-facts {
@@ -329,8 +347,7 @@
     }
 
     .inspector {
-        @apply flex shrink-0 flex-col overflow-hidden border-l border-kit-darker bg-kit-primary;
-        width: var(--kit-panel-width);
+        @apply flex flex-col overflow-hidden border-l border-kit-darker bg-kit-primary;
         font-family: var(--kit-font-ui);
         font-size: var(--kit-font-size);
     }

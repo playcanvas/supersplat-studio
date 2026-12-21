@@ -61,6 +61,8 @@ type TimelineClip = {
     reversed?: boolean;
     /** Shown but not selectable, as the repeats of a looping track. */
     locked?: boolean;
+    /** What kind of clip it is, for its owner's styles and tests: `data-kind`. */
+    kind?: string;
 };
 
 /**
@@ -74,7 +76,7 @@ type LanesMenuTarget = { keys: string[] } | { clip: string; time: number } | { r
 
 type KeyLanesProps = {
     /** The rows, in the track list's order, with its heights. */
-    rows: { key: string; height?: number }[];
+    rows: { key: string; height?: number; note?: string }[];
     keys: TimelineKey[];
     ranges?: LaneRange[];
     /** The selected keys' ids. */
@@ -530,6 +532,7 @@ const KeyLanes = ({
                     style={{ height: rowHeight(row) }}
                     data-row={row.key}
                 >
+                    {row.note && <span className="kit-lane-note">{row.note}</span>}
                     {(rangesByRow.get(row.key) ?? []).map((range, i) => (
                         <div
                             key={i}
@@ -546,6 +549,7 @@ const KeyLanes = ({
                             aria-label={clip.label}
                             aria-disabled={clip.locked || undefined}
                             data-clip-id={clip.id}
+                            data-kind={clip.kind}
                             title={clip.title}
                             className={[
                                 'kit-clip',

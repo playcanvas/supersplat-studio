@@ -17,13 +17,9 @@ type OutlinerProps = {
     newItems: (parent: number) => (MenuItem | null)[];
     /** The menu of components to add to a node. */
     componentItems: (node: number) => (MenuItem | null)[];
-    /** Names a node, element or animation; undefined clears the name. */
+    /** Names a node or element; undefined clears the name. */
     onRename: (target: Selection, name: string | undefined) => void;
     onDelete: (target: Selection) => void;
-    /** Duplicates an animation. */
-    onDuplicateAnimation: (index: number) => void;
-    /** Moves an animation to another place in the list, which orders the viewer's timeline. */
-    onMoveAnimation: (from: number, to: number) => void;
     /** Moves a node under a parent (-1 for the top level), before a sibling or after the last. */
     onMoveNode: (index: number, parent: number, before: number | null) => void;
     /** Moves an element onto another node. */
@@ -58,11 +54,10 @@ const KIND_ICONS: Record<string, string> = {
     sound: 'sound',
     collision: 'collision',
     volume: 'volume',
-    effect: 'effect',
-    animation: 'play'
+    effect: 'effect'
 };
 
-// A row of the tree as shown: the scene's settings, a node, an element on a node, or an animation
+// A row of the tree as shown: the scene's settings, a node, or an element on a node
 type Row = {
     key: string;
     depth: number;
@@ -77,25 +72,19 @@ type Row = {
     node?: number;
     /** An element row's element. */
     element?: { type: string; index: number };
-    /** An animation row's animation. */
-    animation?: number;
     /** A node row's parent, or an element row's node: -1 for none. */
     owner: number;
     /** Whether a node row has anything below it. */
     branch: boolean;
 };
 
-type Dragged =
-    | { kind: 'node'; index: number }
-    | { kind: 'element'; type: string; index: number }
-    | { kind: 'animation'; index: number };
+type Dragged = { kind: 'node'; index: number } | { kind: 'element'; type: string; index: number };
 
 const same = (a: Selection, b: Selection) =>
     a.kind === b.kind &&
     (a.kind === 'scene' ||
         (a.kind === 'node' && b.kind === 'node' && a.id === b.id) ||
-        (a.kind === 'element' && b.kind === 'element' && a.type === b.type && a.id === b.id) ||
-        (a.kind === 'animation' && b.kind === 'animation' && a.id === b.id));
+        (a.kind === 'element' && b.kind === 'element' && a.type === b.type && a.id === b.id));
 
 /**
  * The scene as a tree of nodes, edited as trees usually are: drag a node onto another to put it
@@ -104,8 +93,7 @@ const same = (a: Selection, b: Selection) =>
  * Components on no node (a non-spatial sound) sit under the scene;
  * double-click, F2 or Enter renames; Delete removes; a node's eye hides it in the view; right-click
  * for the rest. Arrow keys move
- * through the rows and open and close nodes. The animations follow the nodes, each marked when
- * it plays on start.
+ * through the rows and open and close nodes. Animations are the timeline's, not the tree's.
  */
 const Outliner = ({
     doc,
@@ -116,8 +104,6 @@ const Outliner = ({
     componentItems,
     onRename,
     onDelete,
-    onDuplicateAnimation,
-    onMoveAnimation,
     onMoveNode,
     onMoveElement,
     onDragChange,
@@ -226,23 +212,6 @@ const Outliner = ({
     // elements with no node (a non-spatial sound) sit under the scene
     elementRows((n) => n === undefined, 1);
     doc.nodes.forEach((_, i) => parent[i] === -1 && nodeRows(i, 0));
-    (doc.animations ?? []).forEach((animation, i) => {
-        const id = ids.animations[i]?.id;
-        if (!id) return;
-        const placeholder = `Animation ${i}`;
-        rows.push({
-            key: `animation:${id}`,
-            depth: 0,
-            target: { kind: 'animation', id },
-            label: animation.name ?? placeholder,
-            placeholder,
-            kind: 'animation',
-            badge: doc.start?.animations?.includes(i) ? 'start' : undefined,
-            animation: i,
-            owner: -1,
-            branch: false
-        });
-    });
 
     // a component selected elsewhere marks the node it's on
     const selectedRow =
@@ -274,21 +243,14 @@ const Outliner = ({
     // --- moving rows ---
 
     const draggedOf = (row: Row): Dragged =>
-        row.animation !== undefined
-            ? { kind: 'animation', index: row.animation }
-            : row.element
-              ? { kind: 'element', type: row.element.type, index: row.element.index }
-              : { kind: 'node', index: row.node! };
+        row.element
+            ? { kind: 'element', type: row.element.type, index: row.element.index }
+            : { kind: 'node', index: row.node! };
 
-    // where a dragged row may go over another: an animation before or after another; an element
-    // onto a node (or an element, meaning its node); a node before, after or into another, but not
+    // where a dragged row may go over another: an element onto a node (or an element, meaning its node); a node before, after or into another, but not
     // into its own subtree
     const dropAt = (from: Row, over: Row, suggested: Where): Where | null => {
         const what = draggedOf(from);
-        if (what.kind === 'animation') {
-            if (over.animation === undefined || over.animation === what.index) return null;
-            return suggested === 'into' ? 'before' : suggested;
-        }
         if (what.kind === 'element') {
             const node = over.node ?? (over.element ? over.owner : -1);
             return node >= 0 ? 'into' : null;
@@ -306,12 +268,6 @@ const Outliner = ({
 
     const onDropOn = (from: Row, over: Row, where: Where) => {
         const what = draggedOf(from);
-        if (what.kind === 'animation') {
-            // its place once it has left its own
-            const at = over.animation! + (where === 'after' ? 1 : 0);
-            onMoveAnimation(what.index, at > what.index ? at - 1 : at);
-            return;
-        }
         if (what.kind === 'element') {
             onMoveElement(what.type, what.index, over.node ?? over.owner);
             return;
@@ -426,7 +382,6 @@ const Outliner = ({
                 wrapRow={(item, view) => {
                     const row = byKey.get(item.key)!;
                     const node = row.node;
-                    const animation = row.animation;
                     return (
                         <ContextMenu
                             key={row.key}
@@ -446,15 +401,6 @@ const Outliner = ({
                                       ]
                                     : []),
                                 { text: 'Rename', shortcut: 'F2', onSelect: () => startRename(row.key) },
-                                ...(animation !== undefined
-                                    ? [
-                                          {
-                                              text: 'Duplicate',
-                                              icon: 'copy',
-                                              onSelect: () => onDuplicateAnimation(animation)
-                                          }
-                                      ]
-                                    : []),
                                 {
                                     text: 'Delete',
                                     icon: 'delete',

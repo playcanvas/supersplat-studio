@@ -88,7 +88,7 @@ const writtenValues = (track: Track | GeneratedTrack) =>
  * @returns Its label.
  */
 const trackLabel = (track: Track | GeneratedTrack) => {
-    if (!isKeyed(track)) return `Camera path: ${PATH_NAMES[track.generate].toLowerCase()}`;
+    if (!isKeyed(track)) return 'Camera path';
     const text = Object.keys(track.keyframes.values)
         .map((n) => VALUE_NAMES[n] ?? n)
         .join(', ');

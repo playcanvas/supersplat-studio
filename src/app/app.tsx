@@ -20,7 +20,7 @@ import { Outliner } from '../panels/outliner';
 import { CloseDialog, DiscardDialog, ImportDialog } from '../panels/project-dialogs';
 import { ReopenPage, StartPage } from '../panels/start-page';
 import { TimelinePanel } from '../panels/timeline-panel';
-import { addIdle, addSequence, deleteAnimation, duplicateAnimation, moveAnimation } from '../scene/anim-ops';
+import { addIdle, addSequence, deleteAnimation, removeTrack } from '../scene/anim-ops';
 import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
 import { startingSettings } from '../scene/collision';
@@ -59,7 +59,7 @@ import { isSkybox } from '../scene/skybox-files';
 import { useDocumentStore } from '../scene/store';
 import { nearAngles, worldMatrix } from '../scene/transform';
 import { withSize } from '../scene/volume';
-import { Button, ClipboardBatch, Icon, Menu, MenuBar, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
+import { Button, ClipboardBatch, Icon, Menu, MenuBar, Resizable, Toolbar, ToolbarPanelButton, Tooltips } from '../ui-kit';
 import { ViewerView } from '../viewer-view';
 
 import { parseRoute, showRoute } from './route';
@@ -71,6 +71,9 @@ import { useLog } from './use-log';
 import { useProject } from './use-project';
 import type { Session } from './use-project';
 import { useShortcuts } from './use-shortcuts';
+
+// a panel docked under the workspace, sized by its top edge
+const DOCK = { edge: 'top', defaultSize: 240, min: 120, max: 720 } as const;
 
 /**
  * Studio: the start page, Convert, and an open project being edited or played, each with its url.
@@ -848,14 +851,24 @@ const App = () => {
     // What the selection is to the viewport and the timeline, however it was chosen: the Scene
     // Manager selects nodes, the viewport and the inspector elements, and both mean the same
     // thing. A node holding a camera is its camera, one holding a volume its volume; any other
-    // element is its node. A camera is posed and keyed as a camera, whichever way it's selected
+    // element is its node. A camera is posed and keyed as a camera, whichever way it's selected.
+    // A track is what it animates, so its object stays in hand to move and key
     const lists = doc?.elements as Record<string, { node?: number }[]> | undefined;
+    const trackTarget =
+        current.kind === 'track'
+            ? doc?.animations?.find((_, a) => scene?.ids.animations[a].id === current.animation)?.tracks[index]?.target
+            : undefined;
+    const [trackType, trackIndex] = trackTarget ? (Object.entries(trackTarget)[0] as [string, number]) : [];
     const selectedNode =
         current.kind === 'node'
             ? index
             : current.kind === 'element' && current.type !== 'effect'
               ? lists?.[current.type]?.[index]?.node
-              : undefined;
+              : trackType === 'node'
+                ? trackIndex
+                : trackType && trackType !== 'effect' && trackType !== 'setting'
+                  ? lists?.[trackType]?.[trackIndex!]?.node
+                  : undefined;
     const targetKind: EditorTarget['kind'] | null =
         current.kind === 'element' && (current.type === 'camera' || current.type === 'volume')
             ? current.type
@@ -1034,6 +1047,10 @@ const App = () => {
         if (current.kind === 'node') apply(deleteNode(scene, index), { kind: 'scene' });
         else if (current.kind === 'element') apply(deleteElement(scene, current.type, index), { kind: 'scene' });
         else if (current.kind === 'animation') apply(deleteAnimation(scene, index), { kind: 'scene' });
+        else if (current.kind === 'track') {
+            const animation = indexOf(scene.ids, { kind: 'animation', id: current.animation });
+            apply(removeTrack(scene, animation, index), { kind: 'animation', id: current.animation });
+        }
     };
 
     // What the add menus do, each selecting what it added: new nodes under a parent, components
@@ -1174,7 +1191,7 @@ const App = () => {
                         text: 'Delete',
                         icon: 'delete',
                         disabled: current.kind === 'scene',
-                        title: 'Delete the selected node or element',
+                        title: 'Delete the selected node, element, animation or track',
                         onSelect: deleteSelected
                     }
                 ]}
@@ -1302,57 +1319,54 @@ const App = () => {
 
                 <main className="workspace">
                     {editing && (
-                        <Outliner
-                            doc={scene.doc}
-                            ids={scene.ids}
-                            selection={current}
-                            onSelect={choose}
-                            newItems={(parent) => newItems(scene.doc, adders(scene), parent, volumeAt(scene, parent))}
-                            componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
-                            onRename={(renamed, name) => {
-                                const i = indexOf(scene.ids, renamed);
-                                if (i < 0) return;
-                                if (renamed.kind === 'node') edit(['nodes', i, 'name'], name);
-                                else if (renamed.kind === 'element') edit(['elements', renamed.type, i, 'name'], name);
-                                else if (renamed.kind === 'animation') {
-                                    // the timeline lists it by name, so one it lists keeps one
-                                    const listed = scene.doc.animations?.[i]?.controllable;
-                                    edit(['animations', i, 'name'], name ?? (listed ? `Animation ${i}` : undefined));
-                                }
-                            }}
-                            onDelete={(deleted) => {
-                                const i = indexOf(scene.ids, deleted);
-                                if (i < 0) return;
-                                if (deleted.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
-                                else if (deleted.kind === 'element')
-                                    apply(deleteElement(scene, deleted.type, i), { kind: 'scene' });
-                                else if (deleted.kind === 'animation')
-                                    apply(deleteAnimation(scene, i), { kind: 'scene' });
-                            }}
-                            onMoveAnimation={(from, to) => apply(moveAnimation(scene, from, to))}
-                            onDuplicateAnimation={(i) => {
-                                const copy = duplicateAnimation(scene, i);
-                                apply(copy.scene, { kind: 'animation', id: copy.id });
-                            }}
-                            onMoveNode={(i, parent, before) => {
-                                const moved = moveNode(scene, i, parent, before);
-                                apply(moved);
-                                // a shape that was its volume's last takes the volume with it
-                                const gone = (scene.ids.elements.volume ?? []).findIndex(
-                                    (id) => typeof moved !== 'string' && !moved.ids.elements.volume?.includes(id)
-                                );
-                                if (gone >= 0) {
-                                    setMessage(
-                                        `${volumeLabel(scene.doc, gone)} had no shapes left, so it went, with its effects and events`
+                        <Resizable
+                            edge="right"
+                            defaultSize={256}
+                            min={180}
+                            max={560}
+                            storageKey="studio-scene-manager"
+                            label="Resize the Scene Manager"
+                        >
+                            <Outliner
+                                doc={scene.doc}
+                                ids={scene.ids}
+                                selection={current}
+                                onSelect={choose}
+                                newItems={(parent) => newItems(scene.doc, adders(scene), parent, volumeAt(scene, parent))}
+                                componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
+                                onRename={(renamed, name) => {
+                                    const i = indexOf(scene.ids, renamed);
+                                    if (i < 0) return;
+                                    if (renamed.kind === 'node') edit(['nodes', i, 'name'], name);
+                                    else if (renamed.kind === 'element') edit(['elements', renamed.type, i, 'name'], name);
+                                }}
+                                onDelete={(deleted) => {
+                                    const i = indexOf(scene.ids, deleted);
+                                    if (i < 0) return;
+                                    if (deleted.kind === 'node') apply(deleteNode(scene, i), { kind: 'scene' });
+                                    else if (deleted.kind === 'element')
+                                        apply(deleteElement(scene, deleted.type, i), { kind: 'scene' });
+                                }}
+                                onMoveNode={(i, parent, before) => {
+                                    const moved = moveNode(scene, i, parent, before);
+                                    apply(moved);
+                                    // a shape that was its volume's last takes the volume with it
+                                    const gone = (scene.ids.elements.volume ?? []).findIndex(
+                                        (id) => typeof moved !== 'string' && !moved.ids.elements.volume?.includes(id)
                                     );
-                                }
-                            }}
-                            onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
-                            onDragChange={setDraggingRow}
-                            componentDrag={draggedComponent}
-                            hidden={hidden}
-                            onHide={onHide}
-                        />
+                                    if (gone >= 0) {
+                                        setMessage(
+                                            `${volumeLabel(scene.doc, gone)} had no shapes left, so it went, with its effects and events`
+                                        );
+                                    }
+                                }}
+                                onMoveElement={(type, i, node) => apply(moveElement(scene, type, i, node))}
+                                onDragChange={setDraggingRow}
+                                componentDrag={draggedComponent}
+                                hidden={hidden}
+                                onHide={onHide}
+                            />
+                        </Resizable>
                     )}
 
                     <div className={emptyScene ? 'stage empty' : 'stage'}>
@@ -1430,48 +1444,57 @@ const App = () => {
                     </div>
 
                     {editing && (
-                        <aside className="inspector">
-                            <Inspector
-                                scene={scene}
-                                selection={current}
-                                index={index}
-                                tab={tab}
-                                edit={edit}
-                                apply={apply}
-                                keying={keying}
-                                viewer={viewer}
-                                editor={editor}
-                                loaded={loaded}
-                                studio={project.studio}
-                                checks={project.checks}
-                                onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
-                                onCollisionFile={pointCollision}
-                                onImportSkybox={opened ? () => void project.pickSkyboxFile().then(pointSkybox) : null}
-                                onGenerateCollision={opened && loaded ? toGenerated : null}
-                                onCollisionSettings={project.updateCollision}
-                                onSeedAtView={loaded && viewer ? seedAtView : null}
-                                collisionState={project.collisionState}
-                                onChooseCollision={
-                                    opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
-                                }
-                                onSelect={choose}
-                                shownLook={shownLook}
-                                onShowLook={(look) => {
-                                    setShownLook(look);
-                                    setSelection({ kind: 'scene' });
-                                    setTab('look');
-                                }}
-                                placing={placing}
-                                placingAnnotation={placingAnnotation}
-                                onDragComponent={setDraggingRow}
-                                componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
-                                assetUrl={
-                                    opened
-                                        ? (url) => new URL(url, new URL(scene.doc.baseUrl ?? '.', opened.source.base)).href
-                                        : null
-                                }
-                            />
-                        </aside>
+                        <Resizable
+                            edge="left"
+                            defaultSize={320}
+                            min={260}
+                            max={640}
+                            storageKey="studio-inspector"
+                            label="Resize the Inspector"
+                        >
+                            <aside className="inspector">
+                                <Inspector
+                                    scene={scene}
+                                    selection={current}
+                                    index={index}
+                                    tab={tab}
+                                    edit={edit}
+                                    apply={apply}
+                                    keying={keying}
+                                    viewer={viewer}
+                                    editor={editor}
+                                    loaded={loaded}
+                                    studio={project.studio}
+                                    checks={project.checks}
+                                    onCompression={(id, compression) => project.updateSplat(id, { settings: compression })}
+                                    onCollisionFile={pointCollision}
+                                    onImportSkybox={opened ? () => void project.pickSkyboxFile().then(pointSkybox) : null}
+                                    onGenerateCollision={opened && loaded ? toGenerated : null}
+                                    onCollisionSettings={project.updateCollision}
+                                    onSeedAtView={loaded && viewer ? seedAtView : null}
+                                    collisionState={project.collisionState}
+                                    onChooseCollision={
+                                        opened ? () => void project.pickCollisionFile().then((f) => pointCollision(f)) : null
+                                    }
+                                    onSelect={choose}
+                                    shownLook={shownLook}
+                                    onShowLook={(look) => {
+                                        setShownLook(look);
+                                        setSelection({ kind: 'scene' });
+                                        setTab('look');
+                                    }}
+                                    placing={placing}
+                                    placingAnnotation={placingAnnotation}
+                                    onDragComponent={setDraggingRow}
+                                    componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
+                                    assetUrl={
+                                        opened
+                                            ? (url) => new URL(url, new URL(scene.doc.baseUrl ?? '.', opened.source.base)).href
+                                            : null
+                                    }
+                                />
+                            </aside>
+                        </Resizable>
                     )}
                     {editing && (
                         <Toolbar vertical tooltipSide="left" label="Panels" className="right-toolbar">
@@ -1493,27 +1516,38 @@ const App = () => {
                 </main>
 
                 {editing && dock === 'events' && (
-                    <EventsPanel scene={scene} onChange={apply} edit={edit} onSelect={choose} />
+                    <Resizable {...DOCK} storageKey="studio-events" label="Resize the Events panel">
+                        <EventsPanel scene={scene} onChange={apply} edit={edit} onSelect={choose} />
+                    </Resizable>
                 )}
 
-                {editing && dock === 'log' && <LogPanel entries={log.entries} onClear={log.clear} />}
+                {editing && dock === 'log' && (
+                    <Resizable {...DOCK} storageKey="studio-log" label="Resize the Log">
+                        <LogPanel entries={log.entries} onClear={log.clear} />
+                    </Resizable>
+                )}
 
                 {editing && timeline && (
-                    <TimelinePanel
-                        scene={scene}
-                        editor={editor}
-                        onChange={apply}
-                        keying={keying}
-                        keyTarget={keyTarget}
-                        sequences={sequences}
-                        incoming={incoming}
-                        bounds={viewer?.sceneBounds ?? null}
-                        onAnimationChange={(id) => {
-                            setTimelineAnimation(id);
-                            // the inspector follows when it shows an animation
-                            if (current.kind === 'animation') setSelection({ kind: 'animation', id });
-                        }}
-                    />
+                    <Resizable {...DOCK} storageKey="studio-timeline" label="Resize the timeline">
+                        <TimelinePanel
+                            scene={scene}
+                            editor={editor}
+                            onChange={apply}
+                            keying={keying}
+                            keyTarget={keyTarget}
+                            sequences={sequences}
+                            incoming={incoming}
+                            bounds={viewer?.sceneBounds ?? null}
+                            selection={current}
+                            selectedNode={selectedNode}
+                            onSelect={choose}
+                            onAnimationChange={(id) => {
+                                setTimelineAnimation(id);
+                                // the inspector follows when it shows an animation
+                                if (current.kind === 'animation') setSelection({ kind: 'animation', id });
+                            }}
+                        />
+                    </Resizable>
                 )}
 
                 {editing && (

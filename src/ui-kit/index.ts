@@ -24,8 +24,11 @@ export { Button, ColorInput, NumericInput, SelectInput, SliderInput, TextInput, 
 export type { Vec3 } from './inputs';
 export { Menu, MenuBar, MenuButton } from './menu';
 export type { MenuItem } from './menu';
+export { OrderList } from './order-list';
+export type { OrderRow } from './order-list';
 export { Panel, PanelHeader, PanelHeaderButton, PanelSection, PanelSectionBar } from './panel';
 export { ProgressBar } from './progress';
+export { Resizable } from './resizable';
 export { ActionRow, PropertyRow, useRow } from './row';
 export { StatusBar, StatusButton, StatusSpacer } from './status-bar';
 export { Playhead, TimelineView, TimeRuler } from './timeline';

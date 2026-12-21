@@ -6,13 +6,13 @@ import type {
     Track
 } from '@playcanvas/supersplat-viewer/settings';
 
-import { frameRate, keyCameraPath, removeTrack, setDuration, setTrackDuration } from '../scene/anim-ops';
+import { frameRate, keyCameraPath, setDuration, setTrackDuration } from '../scene/anim-ops';
 import { movedCameras, PATH_NAMES, trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
-import { setStarted, unseenCamera } from '../scene/events';
+import { unseenCamera } from '../scene/events';
 import { elementLabel } from '../scene/names';
 import type { Scene } from '../scene/ops';
-import { Button, NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow, ToggleRow } from '../ui-kit';
+import { Button, NumericInput, PanelSection, PropertyRow, SelectRow, SliderRow, TextRow } from '../ui-kit';
 
 import { groupLabel } from './timeline-panel';
 import { WhenRows } from './when-rows';
@@ -49,16 +49,15 @@ const INTERPOLATIONS: { value: Track['interpolation']; label: string }[] = [
 const FRAME_RATES = [24, 25, 30, 48, 50, 60];
 
 /**
- * One animation: its name, length, frame rate and loop, whether the timeline lists it; what plays and stops it ("When…" rows, the scene starting among them); and each track's
- * interpolation, or a camera path's path (rotate, figure 8, or auto, choosing as the viewer does
- * for the scene; it can be turned into keys), loop and length, which follows the animation's while
- * they match. Lengths are
- * in frames at the animation's rate.
+ * One animation: its name, length, frame rate and loop, and what plays and stops it ("When…"
+ * rows). Whether it plays at start and is in the visitor's timeline are the Start panel's; its
+ * tracks are the timeline's rows, each shown by TrackInspector. Lengths are in frames at the
+ * animation's rate.
  *
  * @param props - The scene, the animation, and what edits do.
  * @returns The inspector.
  */
-const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInspectorProps) => {
+const AnimationInspector = ({ scene, index, edit, apply }: AnimationInspectorProps) => {
     const { doc } = scene;
     const animation = doc.animations?.[index];
     if (!animation) return null;
@@ -67,13 +66,8 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
     const toFrames = (t: number) => Math.round(t * fps);
     const placeholder = `Animation ${index}`;
     const started = doc.start?.animations ?? [];
-    const toggleStarted = (on: boolean) => edit(['start'], setStarted(doc, index, on).start);
-    // the cameras it moves, one of which the experience must open on for it to be seen from the start
+    // the cameras it moves, one of which must be live for it to be seen
     const moved = movedCameras(doc, animation);
-    const startWarning =
-        moved.length && !moved.includes(doc.start?.camera ?? -1)
-            ? `It moves ${moved.map((c) => elementLabel(doc, 'camera', c)).join(', ')}, none of which is the start camera, so it plays unseen until something makes one live`
-            : undefined;
 
     return (
         <>
@@ -82,7 +76,7 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
                     label="Name"
                     value={animation.name ?? ''}
                     placeholder={placeholder}
-                    // the timeline lists it by name, so one it lists keeps one
+                    // the visitor's timeline lists it by name, so one it lists keeps one
                     onChange={(v) => edit(ap('name'), v || (animation.controllable ? placeholder : undefined))}
                 />
                 <PropertyRow label="Length (frames)">
@@ -105,25 +99,6 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
                     value={animation.loopMode}
                     options={LOOPS}
                     onChange={(v) => edit(ap('loopMode'), v)}
-                />
-                <ToggleRow
-                    label="Plays at start"
-                    title="Plays when the experience starts. One that moves a camera makes that camera the start camera"
-                    value={started.includes(index)}
-                    adornment={
-                        started.includes(index) && startWarning ? (
-                            <span className="kit-when-warning" data-tooltip={startWarning} data-tooltip-side="left">
-                                !
-                            </span>
-                        ) : undefined
-                    }
-                    onChange={toggleStarted}
-                />
-                <ToggleRow
-                    label="In the timeline"
-                    title="Listed in the viewer's timeline, where visitors can play, pause and scrub it; it shows first the first listed that plays at start, so drag animations in the Scene Manager to order them. Others run only when started"
-                    value={animation.controllable}
-                    onChange={(on) => edit(ap('controllable'), on)}
                 />
             </PanelSection>
             <PanelSection title="Events" icon="trigger">
@@ -151,77 +126,84 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
                     empty="When it ends, or the visitor stops it"
                 />
             </PanelSection>
-            {animation.tracks.map((track, t) => {
-                const tp = (...keys: (string | number)[]) => ap('tracks', t, ...keys);
-                return (
-                    <PanelSection key={t} title={`${groupLabel(doc, track.target)}: ${trackLabel(track)}`}>
-                        {!isKeyed(track) && (
-                            <SelectRow
-                                label="Path"
-                                title="The path the viewer makes from where the camera rests, going round once over the track's length: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
-                                value={track.generate}
-                                options={PATHS}
-                                onChange={(v) => edit(tp('generate'), v)}
-                            />
-                        )}
-                        {isKeyed(track) && (
-                            <SelectRow
-                                label="Interpolation"
-                                value={track.interpolation}
-                                options={INTERPOLATIONS}
-                                onChange={(v) => edit(tp('interpolation'), v)}
-                            />
-                        )}
-                        {isKeyed(track) && track.interpolation === 'spline' && (
-                            <SliderRow
-                                label="Smoothness"
-                                value={track.smoothness ?? 1}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                onChange={(v) => edit(tp('smoothness'), v)}
-                            />
-                        )}
-                        <SelectRow
-                            label="At the end"
-                            value={track.loopMode}
-                            options={LOOPS}
-                            onChange={(v) => edit(tp('loopMode'), v)}
-                        />
-                        <PropertyRow
-                            label="Length (frames)"
-                            title="As long as its animation, a track follows the animation's length when that changes; a length of its own sets it apart"
-                        >
-                            <NumericInput
-                                value={toFrames(track.duration)}
-                                min={1}
-                                precision={0}
-                                step={1}
-                                onChange={(v) => apply(setTrackDuration(scene, index, t, v / fps))}
-                            />
-                        </PropertyRow>
-                        {!isKeyed(track) && (
-                            <PropertyRow
-                                label="Keys"
-                                title="The viewer makes the path, and keeps improving how; turn it into keys to edit it, as it is now"
-                            >
-                                <Button small onClick={() => apply(keyCameraPath(scene, index, t, bounds))}>
-                                    Turn into keys
-                                </Button>
-                            </PropertyRow>
-                        )}
-                        {!isKeyed(track) && (
-                            <PropertyRow label="Track" title="Takes the camera path out of the animation">
-                                <Button small onClick={() => apply(removeTrack(scene, index, t))}>
-                                    Remove track
-                                </Button>
-                            </PropertyRow>
-                        )}
-                    </PanelSection>
-                );
-            })}
         </>
     );
 };
 
-export { AnimationInspector };
+type TrackInspectorProps = AnimationInspectorProps & {
+    /** The track's index in the animation. */
+    track: number;
+};
+
+/**
+ * One track: its interpolation, or a camera path's path (rotate, figure 8, or auto, choosing as
+ * the viewer does for the scene; it can be turned into keys), its loop and its length, which
+ * follows the animation's while they match. Delete, or its row's menu, removes it.
+ *
+ * @param props - The scene, the animation, the track, and what edits do.
+ * @returns The inspector.
+ */
+const TrackInspector = ({ scene, index, track: t, edit, apply, bounds }: TrackInspectorProps) => {
+    const { doc } = scene;
+    const animation = doc.animations?.[index];
+    const track = animation?.tracks[t];
+    if (!animation || !track) return null;
+    const tp = (...keys: (string | number)[]) => ['animations', index, 'tracks', t, ...keys];
+    const fps = frameRate(animation);
+    return (
+        <PanelSection title={`${groupLabel(doc, track.target)}: ${trackLabel(track)}`} icon="play">
+            {!isKeyed(track) && (
+                <SelectRow
+                    label="Path"
+                    title="The path the viewer makes from where the camera rests, going round once over the track's length: Auto rotates from outside the splats and traces a figure 8 inside, as the viewer does for a scene with no animation"
+                    value={track.generate}
+                    options={PATHS}
+                    onChange={(v) => edit(tp('generate'), v)}
+                />
+            )}
+            {isKeyed(track) && (
+                <SelectRow
+                    label="Interpolation"
+                    value={track.interpolation}
+                    options={INTERPOLATIONS}
+                    onChange={(v) => edit(tp('interpolation'), v)}
+                />
+            )}
+            {isKeyed(track) && track.interpolation === 'spline' && (
+                <SliderRow
+                    label="Smoothness"
+                    value={track.smoothness ?? 1}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    onChange={(v) => edit(tp('smoothness'), v)}
+                />
+            )}
+            <SelectRow label="At the end" value={track.loopMode} options={LOOPS} onChange={(v) => edit(tp('loopMode'), v)} />
+            <PropertyRow
+                label="Length (frames)"
+                title="As long as its animation, a track follows the animation's length when that changes; a length of its own sets it apart"
+            >
+                <NumericInput
+                    value={Math.round(track.duration * fps)}
+                    min={1}
+                    precision={0}
+                    step={1}
+                    onChange={(v) => apply(setTrackDuration(scene, index, t, v / fps))}
+                />
+            </PropertyRow>
+            {!isKeyed(track) && (
+                <PropertyRow
+                    label="Keys"
+                    title="The viewer makes the path, and keeps improving how; turn it into keys to edit it, as it is now"
+                >
+                    <Button small onClick={() => apply(keyCameraPath(scene, index, t, bounds))}>
+                        Turn into keys
+                    </Button>
+                </PropertyRow>
+            )}
+        </PanelSection>
+    );
+};
+
+export { AnimationInspector, TrackInspector };

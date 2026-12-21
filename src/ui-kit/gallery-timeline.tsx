@@ -29,8 +29,8 @@ import type {
 
 // The gallery's timeline, live over a small made-up animation, with time in seconds shown as
 // frames: a camera track with a cut, a field of view track, and a rocket's spin that repeats every
-// two seconds (its repeats drawn as locked keys), and a sequence's clips, moved and trimmed between
-// their neighbours. Moving a key onto another replaces it; keys stay within their track. This is
+// two seconds (its repeats drawn as locked keys), a sequence's clips, moved and trimmed between
+// their neighbours, and a lamp with no keys, its lane saying so. Moving a key onto another replaces it; keys stay within their track. This is
 // the gallery's own model, standing in for an owner's.
 
 type DemoKey = { id: string; time: number };
@@ -39,7 +39,8 @@ type DemoTrack = { row: string; label: string; group: string; repeat?: number; k
 const GROUPS = [
     { key: 'camera', label: 'Camera', icon: 'camera-panel' },
     { key: 'rocket', label: 'Rocket', icon: 'group' },
-    { key: 'splat', label: 'Dancer', icon: 'node-splat' }
+    { key: 'splat', label: 'Dancer', icon: 'node-splat' },
+    { key: 'lamp', label: 'Lamp', icon: 'group' }
 ];
 
 type DemoClip = { id: string; start: number; end: number };
@@ -125,6 +126,9 @@ const GalleryTimeline = () => {
 
     // the rows: each group, then its tracks while it's open
     const rows: TrackRow[] = GROUPS.flatMap((group) => {
+        if (group.key === 'lamp') {
+            return [{ key: group.key, depth: 0, label: group.label, icon: group.icon, note: 'No keys yet' }];
+        }
         const open = !closed.has(group.key);
         const head: TrackRow = { key: group.key, depth: 0, label: group.label, icon: group.icon, branch: true, open };
         if (!open) return [head];

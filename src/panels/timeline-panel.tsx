@@ -21,14 +21,14 @@ import {
     keyPose,
     keyTransform,
     moveKeys,
-    madeTrack,
     pasteKeys,
     played,
     setCameraPath,
-    removeCut
+    removeCut,
+    removeTrack
 } from '../scene/anim-ops';
 import type { KeyClip, KeyEdit } from '../scene/anim-ops';
-import { cameraPoses, groupTracks, nodeTransforms, posedCamera, repeats, trackLabel } from '../scene/animation';
+import { cameraPoses, groupTracks, nodeTransforms, PATH_NAMES, posedCamera, repeats, trackLabel } from '../scene/animation';
 import { cameraPose, poseSpace } from '../scene/camera-pose';
 import {
     addSequenceClip,
@@ -47,6 +47,7 @@ import { elementLabel } from '../scene/names';
 import type { Scene, Selection } from '../scene/ops';
 import {
     Button,
+    ContextMenu,
     fitView,
     KeyLanes,
     MenuButton,
@@ -73,10 +74,13 @@ import type {
 
 import { KIND_ICONS } from './outliner';
 
-// The timeline: one animation at a time, its tracks grouped by what they animate, its keys on
-// lanes under a ruler in frames at the animation's frame rate. Studio's own clock plays it. The
-// viewer shows its values at the playhead (splat weights and sequence frames, the sky, the fog);
-// the cameras it moves follow in the viewport, and the view can look through the one it poses.
+// The timeline: one animation at a time, picked in its header, its tracks grouped by what they
+// animate under a row for the animation itself, its keys on lanes under a ruler in frames at the
+// animation's frame rate. Its rows select as the Scene Manager does: the animation, an object, or
+// one track, which the Inspector shows; Only show selected narrows it to the selection. Studio's
+// own clock plays it. The viewer shows its values at the playhead (splat weights and sequence
+// frames, the sky, the fog); the cameras it moves follow in the viewport, and the view can look
+// through the one it poses. A camera path the viewer makes is a bar; a camera's row adds one.
 // Keys move, copy, paste, duplicate and delete, and tracks cut at the playhead (scene/anim-ops).
 // A splat's sequence shows as clips, moved, trimmed, stretched, reversed and cut (scene/clips);
 // a splat sequence dragged from the Scene Manager drops in as a clip where it's let go.
@@ -110,12 +114,36 @@ const groupLabel = (doc: ExperienceSettingsV3, target: TrackTarget) => {
 const groupIcon = (target: TrackTarget) =>
     'setting' in target ? (SETTINGS[target.setting]?.icon ?? 'colors') : KIND_ICONS[Object.keys(target)[0]];
 
+// the node a group's target is on: a camera's, a splat's, an effect's volume's; -1 for a setting
+const groupNode = (doc: ExperienceSettingsV3, target: TrackTarget): number => {
+    if ('setting' in target) return -1;
+    if ('node' in target) return target.node;
+    const [type, index] = Object.entries(target)[0] as [string, number];
+    const elements = doc.elements as Record<string, { node?: number; volume?: number }[]> | undefined;
+    if (type === 'effect') return doc.elements?.volume?.[elements?.effect?.[index]?.volume ?? -1]?.node ?? -1;
+    return elements?.[type]?.[index]?.node ?? -1;
+};
+
+// what selecting a group selects: its node, or the element on none (a non-spatial sound, an effect)
+const groupSelection = (scene: Scene, target: TrackTarget): Selection => {
+    const node = groupNode(scene.doc, target);
+    if (node >= 0 && !('effect' in target)) return { kind: 'node', id: scene.ids.nodes[node] };
+    if ('setting' in target || 'node' in target) return { kind: 'scene' };
+    const [type, index] = Object.entries(target)[0] as [string, number];
+    return { kind: 'element', type, id: scene.ids.elements[type]?.[index] ?? '' };
+};
+
 type TimelinePanelProps = {
     scene: Scene;
     editor: Editor | null;
     /** An edit: the new scene, one undo step, or why it can't be done; and what to select after it. */
     onChange: (result: Scene | string, select?: Selection) => void;
     onAnimationChange: (id: string) => void;
+    /** The selection, resolved, which the rows show and set. */
+    selection: Selection;
+    /** The node the selection is on (a camera's, a splat's, a track's), if any. */
+    selectedNode: number | undefined;
+    onSelect: (selection: Selection) => void;
     /** The playhead, the animation shown, a camera change not keyed yet, and auto-key. */
     keying: Keying;
     /** What the scene's selection keys: a camera, or a node (a splat's, say); null for neither. */
@@ -139,6 +167,9 @@ const TimelinePanel = ({
     editor,
     onChange,
     onAnimationChange,
+    selection: sceneSelection,
+    selectedNode,
+    onSelect,
     keying,
     keyTarget,
     sequences,
@@ -147,8 +178,6 @@ const TimelinePanel = ({
 }: TimelinePanelProps) => {
     const { doc } = scene;
     const animations = doc.animations ?? [];
-    // the cameras a path can move: only a locked camera is animated
-    const lockedCameras = (doc.elements?.camera ?? []).flatMap((c, i) => (isLocked(c) ? [i] : []));
     const { index, time, pending } = keying;
     const animation = animations[index];
     const animationId = scene.ids.animations[index]?.id;
@@ -156,7 +185,8 @@ const TimelinePanel = ({
     const [playing, setPlaying] = useState(false);
     const [view, setView] = useState<TimeView>(() => fitView(0, animation?.duration ?? 5));
     const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-    const [activeRow, setActiveRow] = useState<string | null>(null);
+    // Only show selected: the rows narrowed to what's selected
+    const [only, setOnly] = useState(false);
     const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
     const [through, setThrough] = useState(false);
     const [clipboard, setClipboard] = useState<KeyClip | null>(null);
@@ -176,7 +206,6 @@ const TimelinePanel = ({
         setShowing(animationId);
         setPlaying(false);
         setSelection(new Set());
-        setActiveRow(null);
         setView(fitView(0, animation?.duration ?? 5));
     }
     useEffect(() => time.set(0), [animationId, time]);
@@ -230,9 +259,11 @@ const TimelinePanel = ({
         };
     }, [editor, doc, moving, index, camera, through, time, pending]);
 
-    // the rows, keys, clips and ranges: a group per target, its tracks under it while it's open
+    // the rows, keys, clips and ranges: the animation's row, then a group per target, its tracks
+    // under it while it's open; narrowed to the selection's node with Only show selected. The
+    // selection's node gets a group even with no tracks, saying how it would get some
     const animationIds = scene.ids.animations[index];
-    const { rows, keys, clips, sources, ranges, keyTimes, rowTracks, incomingRow } = useMemo(() => {
+    const { rows, keys, clips, sources, ranges, keyTimes, rowTracks, rowSelections, incomingRow } = useMemo(() => {
         const rows: TrackRow[] = [];
         const keys: TimelineKey[] = [];
         const clips: TimelineClip[] = [];
@@ -240,9 +271,18 @@ const TimelinePanel = ({
         const sources = new Map<string, number | null>();
         const ranges: LaneRange[] = [];
         const keyTimes = new Set<number>();
-        // each row's tracks, by index: a group's, or a track's own
+        // each row's tracks, by index: the animation's all, a group's, or a track's own
         const rowTracks = new Map<string, number[]>();
-        if (!animation) return { rows, keys, clips, sources, ranges, keyTimes: [], rowTracks, incomingRow: null };
+        // what selecting each row selects
+        const rowSelections = new Map<string, Selection>();
+        if (!animation) {
+            return { rows, keys, clips, sources, ranges, keyTimes: [], rowTracks, rowSelections, incomingRow: null };
+        }
+        rows.push({ key: 'animation', depth: 0, label: animation.name ?? `Animation ${index}`, icon: 'play', kind: 'animation' });
+        rowTracks.set('animation', animation.tracks.map((_, t) => t));
+        rowSelections.set('animation', { kind: 'animation', id: animationIds.id });
+        // every key at each time, for the animation row's summary
+        const everything = new Map<number, string[]>();
         // a dragged sequence lands on its splat's sequence track, open for it, or on a row of its own
         const incomingTrack = incoming
             ? animation.tracks.findIndex(
@@ -250,32 +290,50 @@ const TimelinePanel = ({
               )
             : -1;
         let incomingRow: string | null = null;
-        for (const group of groupTracks(animation, doc)) {
+        const groups = groupTracks(animation, doc).filter(
+            (group) =>
+                !only || group.tracks.includes(incomingTrack) || (selectedNode !== undefined && groupNode(doc, group.target) === selectedNode)
+        );
+        for (const group of groups) {
             rowTracks.set(group.key, group.tracks);
+            rowSelections.set(group.key, groupSelection(scene, group.target));
             const open = !closed.has(group.key) || group.tracks.includes(incomingTrack);
             rows.push({
                 key: group.key,
                 depth: 0,
                 label: groupLabel(doc, group.target),
                 icon: groupIcon(group.target),
+                kind: 'group',
                 branch: true,
                 open
             });
             const members = new Map<number, string[]>();
             for (const ti of group.tracks) {
-                const own = animation.tracks[ti];
+                const track = animation.tracks[ti];
                 const { id: trackId, keys: keyIds } = animationIds.tracks[ti];
                 const row = `track:${trackId}`;
                 rowTracks.set(row, [ti]);
+                rowSelections.set(row, { kind: 'track', animation: animationIds.id, id: trackId });
                 if (ti === incomingTrack) incomingRow = row;
-                if (open) rows.push({ key: row, depth: 1, label: trackLabel(own) });
-                // a generated camera path shows the keys the viewer makes, locked: it isn't keyed
-                const generated = !isKeyed(own);
-                const track = isKeyed(own) ? own : (madeTrack(doc, own, bounds)?.[0] ?? null);
-                if (!track) continue;
+                if (open) rows.push({ key: row, depth: 1, label: trackLabel(track), kind: 'track' });
+                if (track.duration < duration - EPSILON) ranges.push({ row, start: 0, end: track.duration });
+                // a generated camera path is a bar the length of its track: the viewer makes its keys
+                if (!isKeyed(track)) {
+                    clips.push({
+                        id: `${row}~path`,
+                        row,
+                        start: 0,
+                        end: Math.min(track.duration, duration),
+                        label: PATH_NAMES[track.generate],
+                        title: 'The viewer makes this path: select the track to choose it, or turn it into keys',
+                        locked: true,
+                        kind: 'path'
+                    });
+                    continue;
+                }
                 const { times } = track.keyframes;
                 // a sequence's clips stand for its keys on its row, the repeats of a shorter track locked
-                const trackClipList = generated ? null : trackClips(track);
+                const trackClipList = trackClips(track);
                 if (trackClipList) {
                     const sequence = 'splat' in track.target ? (sequences[track.target.splat] ?? null) : null;
                     const clip = (c: Clip, id: string, locked?: boolean): TimelineClip => ({
@@ -296,11 +354,6 @@ const TimelinePanel = ({
                 }
                 const shown: number[] = [];
                 times.forEach((t, k) => {
-                    if (generated) {
-                        keys.push({ id: `${row}#${k}`, row, time: t, locked: true });
-                        shown.push(t);
-                        return;
-                    }
                     const id = keyIds[k];
                     const cutOut = k + 1 < times.length && Math.abs(times[k + 1] - t) < EPSILON;
                     const cutIn = k > 0 && Math.abs(times[k - 1] - t) < EPSILON;
@@ -316,11 +369,31 @@ const TimelinePanel = ({
                     shown.push(t);
                     keys.push({ id: `${row}~${r}`, row, time: t, locked: true });
                 });
-                if (track.duration < duration - EPSILON) ranges.push({ row, start: 0, end: track.duration });
             }
             for (const [t, ids] of members) {
                 keys.push({ id: `${group.key}@${t}`, row: group.key, time: t, shape: 'summary', members: ids });
+                const at = [...everything.keys()].find((m) => Math.abs(m - t) < EPSILON) ?? t;
+                everything.set(at, [...(everything.get(at) ?? []), ...ids]);
             }
+        }
+        for (const [t, ids] of everything) {
+            keys.push({ id: `animation@${t}`, row: 'animation', time: t, shape: 'summary', members: ids });
+        }
+        // the selection's node, which the animation doesn't touch yet: a group saying how it would
+        if (selectedNode !== undefined && !groups.some((group) => groupNode(doc, group.target) === selectedNode)) {
+            const cameras = doc.elements?.camera ?? [];
+            const camera = cameras.findIndex((c) => c.node === selectedNode);
+            const target: TrackTarget = camera >= 0 ? { camera } : { node: selectedNode };
+            const key = `empty:${scene.ids.nodes[selectedNode]}`;
+            rowSelections.set(key, { kind: 'node', id: scene.ids.nodes[selectedNode] });
+            rows.push({
+                key,
+                depth: 0,
+                label: groupLabel(doc, target),
+                icon: groupIcon(target),
+                kind: 'group',
+                note: camera >= 0 && !isLocked(cameras[camera]) ? "User controlled: animations can't move it" : 'Key it with ◆ or Enter'
+            });
         }
         if (incoming && incomingTrack < 0) {
             rows.push({ key: 'incoming', depth: 0, label: incoming.label, icon: 'node-splat', branch: true, open: true });
@@ -328,8 +401,24 @@ const TimelinePanel = ({
             incomingRow = 'incoming:track';
         }
         const sorted = [...keyTimes].sort((a, b) => a - b);
-        return { rows, keys, clips, sources, ranges, keyTimes: sorted, rowTracks, incomingRow };
-    }, [doc, animation, animationIds, duration, closed, sequences, incoming, bounds]);
+        return { rows, keys, clips, sources, ranges, keyTimes: sorted, rowTracks, rowSelections, incomingRow };
+    }, [scene, doc, animation, animationIds, index, duration, closed, sequences, incoming, only, selectedNode]);
+
+    // the row the selection is: the animation, a track, or the first group on the selection's node
+    // (or of the element on none)
+    const isSelectedGroup = (key: string) => {
+        const s = rowSelections.get(key);
+        if (selectedNode !== undefined) return s?.kind === 'node' && s.id === scene.ids.nodes[selectedNode];
+        return s?.kind === 'element' && sceneSelection.kind === 'element' && s.id === sceneSelection.id;
+    };
+    const selectedRow =
+        sceneSelection.kind === 'animation'
+            ? sceneSelection.id === animationId
+                ? 'animation'
+                : null
+            : sceneSelection.kind === 'track'
+              ? `track:${sceneSelection.id}`
+              : (rows.find((r) => r.kind === 'group' && isSelectedGroup(r.key))?.key ?? null);
 
     const span = useMemo(() => ({ start: 0, end: duration }), [duration]);
     const limits = useMemo(
@@ -416,7 +505,7 @@ const TimelinePanel = ({
     useTimelineShortcuts({
         onTogglePlay: () => togglePlay(),
         onStep: step,
-        commands: { 'Shift+Enter': () => cut(activeRow), Enter: () => animation && keySelection() }
+        commands: { 'Shift+Enter': () => cut(selectedRow), Enter: () => animation && keySelection() }
     });
 
     const menu = (target: LanesMenuTarget): (ContextMenuItem | null)[] => {
@@ -457,6 +546,27 @@ const TimelinePanel = ({
         ];
     };
 
+    // a row's own menu: a camera's adds a path the viewer makes, a track's deletes it
+    const rowMenu = (key: string): ContextMenuItem[] => {
+        const tracks = rowTracks.get(key);
+        if (key.startsWith('track:') && tracks) {
+            return [
+                {
+                    text: 'Delete track',
+                    icon: 'delete',
+                    shortcut: '⌫',
+                    destructive: true,
+                    onSelect: () => onChange(removeTrack(scene, index, tracks[0]), { kind: 'animation', id: animationId })
+                }
+            ];
+        }
+        const chosen = rowSelections.get(key);
+        const node = chosen?.kind === 'node' ? scene.ids.nodes.indexOf(chosen.id) : -1;
+        const camera = node >= 0 ? (doc.elements?.camera ?? []).findIndex((c) => c.node === node) : -1;
+        if (key === 'animation' || camera < 0) return [];
+        return [{ text: 'Add camera path', icon: 'plus', onSelect: () => onChange(setCameraPath(scene, index, camera, 'auto')) }];
+    };
+
     if (!animation) {
         return (
             <div className="timeline-panel timeline-empty">
@@ -493,65 +603,42 @@ const TimelinePanel = ({
                         start={
                             <>
                                 <span className="timeline-picker">
-                                <SelectInput
-                                    label="Animation"
-                                    value={String(index)}
-                                    options={animations.map((a, i) => ({
-                                        value: String(i),
-                                        label: a.name ?? `Animation ${i}`
-                                    }))}
-                                    onChange={(v) => onAnimationChange(scene.ids.animations[Number(v)].id)}
-                                />
-                            </span>
-                            <TransportButton icon="plus" label="New animation" onClick={create} />
-                                <TransportButton
-                                    icon="copy"
-                                    label="Duplicate the animation"
-                                    onClick={() => {
-                                        const copy = duplicateAnimation(scene, index);
-                                        onChange(copy.scene, { kind: 'animation', id: copy.id });
-                                    }}
-                                />
-                                <TransportButton
-                                    icon="delete"
-                                    label="Delete the animation"
-                                    onClick={() => onChange(deleteAnimation(scene, index))}
+                                    <SelectInput
+                                        label="Animation"
+                                        value={String(index)}
+                                        options={animations.map((a, i) => ({
+                                            value: String(i),
+                                            label: a.name ?? `Animation ${i}`
+                                        }))}
+                                        onChange={(v) => onAnimationChange(scene.ids.animations[Number(v)].id)}
+                                    />
+                                </span>
+                                <MenuButton
+                                    look="icon"
+                                    icon="more"
+                                    label="Animations"
+                                    items={[
+                                        { text: 'New animation', icon: 'plus', onSelect: create },
+                                        {
+                                            text: 'Duplicate',
+                                            icon: 'copy',
+                                            onSelect: () => {
+                                                const copy = duplicateAnimation(scene, index);
+                                                onChange(copy.scene, { kind: 'animation', id: copy.id });
+                                            }
+                                        },
+                                        null,
+                                        {
+                                            text: 'Delete',
+                                            icon: 'delete',
+                                            onSelect: () => onChange(deleteAnimation(scene, index))
+                                        }
+                                    ]}
                                 />
                             </>
                         }
                         end={
                             <>
-                                <MenuButton
-                                    look="small"
-                                    icon="plus"
-                                    label="Add track"
-                                    title="Add a track to this animation"
-                                    items={[
-                                        {
-                                            text: 'Camera path',
-                                            title: 'A path the viewer makes for a locked camera, from where it rests: Auto, as the viewer does for a scene with no animation, or Rotate or Figure 8, chosen in the track\'s section',
-                                            items: lockedCameras.length
-                                                ? lockedCameras.map((c) => {
-                                                      // a path turns about the node the camera looks at
-                                                      const aimed = !!doc.nodes[doc.elements!.camera![c].node]?.lookAt;
-                                                      return {
-                                                          text: elementLabel(doc, 'camera', c),
-                                                          title: aimed
-                                                              ? undefined
-                                                              : 'A path turns about the node a camera looks at: give its node a Look at first',
-                                                          disabled: !aimed,
-                                                          onSelect: () => onChange(setCameraPath(scene, index, c, 'auto'))
-                                                      };
-                                                  })
-                                                : [
-                                                      {
-                                                          text: 'Turn off User controlled on a camera first',
-                                                          disabled: true
-                                                      }
-                                                  ]
-                                        }
-                                    ]}
-                                />
                                 <span className="timeline-facts">
                                     {`${frames(duration)} frames, ${LOOP_WORDS[animation.loopMode]}${animation.tracks.length ? '' : '; Enter keys the selection'}`}
                                 </span>
@@ -576,6 +663,12 @@ const TimelinePanel = ({
                                     }
                                     onClick={() => setThrough(!through)}
                                 />
+                                <TransportButton
+                                    icon="filter"
+                                    label="Only show selected"
+                                    active={only}
+                                    onClick={() => setOnly(!only)}
+                                />
                             </>
                         }
                     />
@@ -595,8 +688,34 @@ const TimelinePanel = ({
                     <TrackList
                         label="Tracks"
                         rows={rows}
-                        selected={activeRow}
-                        onSelect={setActiveRow}
+                        selected={selectedRow}
+                        onSelect={(key) => {
+                            const chosen = rowSelections.get(key);
+                            if (chosen) onSelect(chosen);
+                        }}
+                        onDelete={(key) => {
+                            const tracks = rowTracks.get(key);
+                            if (key.startsWith('track:') && tracks) {
+                                onChange(removeTrack(scene, index, tracks[0]), { kind: 'animation', id: animationId });
+                            }
+                        }}
+                        wrapRow={(row, element) => {
+                            const items = rowMenu(row.key);
+                            return items.length ? (
+                                <ContextMenu
+                                    key={row.key}
+                                    items={items}
+                                    onOpenChange={(opened) => {
+                                        const chosen = rowSelections.get(row.key);
+                                        if (opened && chosen) onSelect(chosen);
+                                    }}
+                                >
+                                    {element}
+                                </ContextMenu>
+                            ) : (
+                                element
+                            );
+                        }}
                         onToggle={(key, open) =>
                             setClosed((set) => {
                                 const next = new Set(set);
@@ -615,7 +734,7 @@ const TimelinePanel = ({
                         ranges={ranges}
                         selection={selected}
                         onSelectionChange={(ids) => setSelection(new Set(ids))}
-                        activeRow={activeRow}
+                        activeRow={selectedRow}
                         snap={snap}
                         constrainDrag={({ ids, delta, copy: copying }) =>
                             constrainMove(scene, index, ids, delta, copying)

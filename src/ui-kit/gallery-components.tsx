@@ -9,6 +9,7 @@ import {
     Menu,
     MenuBar,
     NumericInput,
+    OrderList,
     Panel,
     PanelHeader,
     PanelHeaderButton,
@@ -16,6 +17,7 @@ import {
     PanelSectionBar,
     ProgressBar,
     PropertyRow,
+    Resizable,
     SelectInput,
     TreeView,
     SliderInput,
@@ -23,6 +25,7 @@ import {
     StatusButton,
     StatusSpacer,
     TextInput,
+    Toggle,
     ToggleRow,
     Toolbar,
     ToolbarButton,
@@ -81,6 +84,15 @@ const GalleryComponents = () => {
     const [panel, setPanel] = useState<'overlays' | 'colors' | null>('colors');
     const [needed, setNeeded] = useState(true);
     const [dialog, setDialog] = useState(false);
+    // layers in an order, each with two switches
+    const [layers, setLayers] = useState([
+        { key: 'sky', label: 'Sky', on: true, solo: false },
+        { key: 'house', label: 'House', on: true, solo: true },
+        { key: 'garden', label: 'Garden', on: false, solo: false }
+    ]);
+    const [layer, setLayer] = useState<string | null>('house');
+    const changeLayer = (key: string, change: Partial<(typeof layers)[number]>) =>
+        setLayers((list) => list.map((l) => (l.key === key ? { ...l, ...change } : l)));
     // the rows on show: under a closed group, none
     const shown = TREE.filter((item) => {
         for (let p = item.parent; p; p = TREE.find((t) => t.key === p)?.parent) if (closed.has(p)) return false;
@@ -211,6 +223,17 @@ const GalleryComponents = () => {
                     </p>
                 </Dialog>
             )}
+            {/* a column and a dock its user sizes, by the edge facing the space between */}
+            <div className="flex h-[240px] w-[640px] overflow-hidden rounded-kit-island bg-kit-darkest">
+                <Resizable edge="right" defaultSize={200} min={120} max={360} label="Resize the column">
+                    <Panel className="p-3">Drag my right edge</Panel>
+                </Resizable>
+                <div className="flex min-w-0 flex-1 flex-col justify-end">
+                    <Resizable edge="top" defaultSize={90} min={48} max={200} label="Resize the dock">
+                        <Panel className="p-3">Drag my top edge</Panel>
+                    </Resizable>
+                </div>
+            </div>
             <StatusBar className="rounded-kit-island">
                 <span className="px-2">Saved</span>
                 <StatusSpacer />
@@ -293,6 +316,44 @@ const GalleryComponents = () => {
                         </Button>
                         <Button disabled>Disabled</Button>
                     </ActionRow>
+                </Panel>
+
+                <Panel island className="w-[320px]">
+                    <PanelSection title="Layers" icon="group">
+                        <OrderList
+                            label="Layers"
+                            columns={[{ label: 'Shown' }, { label: 'Solo', title: 'Only this one shows' }]}
+                            selected={layer}
+                            onSelect={setLayer}
+                            onMove={(from, to) =>
+                                setLayers((list) => {
+                                    const next = list.slice();
+                                    next.splice(to, 0, ...next.splice(from, 1));
+                                    return next;
+                                })
+                            }
+                            rows={layers.map((l) => ({
+                                key: l.key,
+                                label: l.label,
+                                icon: 'node-splat',
+                                tone: !l.on && l.solo ? 'warning' : undefined,
+                                cells: [
+                                    <Toggle
+                                        key="on"
+                                        label={`${l.label} shown`}
+                                        value={l.on}
+                                        onChange={(on) => changeLayer(l.key, { on })}
+                                    />,
+                                    <Toggle
+                                        key="solo"
+                                        label={`${l.label} solo`}
+                                        value={l.solo}
+                                        onChange={(solo) => changeLayer(l.key, { solo })}
+                                    />
+                                ]
+                            }))}
+                        />
+                    </PanelSection>
                 </Panel>
 
                 <Panel island className="w-[320px] pb-2">

@@ -16,7 +16,7 @@ import type { CollisionSettings, Compression, StudioState } from '../scene/studi
 import { PanelHeader } from '../ui-kit';
 import type { MenuItem } from '../ui-kit';
 
-import { AnimationInspector } from './animation-inspector';
+import { AnimationInspector, TrackInspector } from './animation-inspector';
 import { AnnotationInspector } from './annotation-inspector';
 import { BackgroundPanel } from './background-panel';
 import { CameraInspector } from './camera-inspector';
@@ -371,6 +371,21 @@ const InspectorBody = ({
         );
     }
 
+    if (selection.kind === 'track') {
+        return (
+            <div className="panel">
+                <TrackInspector
+                    scene={scene}
+                    index={scene.ids.animations.findIndex((a) => a.id === selection.animation)}
+                    track={index}
+                    edit={edit}
+                    apply={apply}
+                    bounds={viewer?.sceneBounds ?? null}
+                />
+            </div>
+        );
+    }
+
     if (selection.kind === 'element' && selection.type === 'effect') {
         return (
             <div className="panel">
@@ -421,7 +436,7 @@ const InspectorBody = ({
             <PanelHeader icon={panel.icon} title={panel.label} />
             <div className="panel">
                 {tab === 'start' ? (
-                    <StartPanel doc={doc} edit={edit} />
+                    <StartPanel scene={scene} edit={edit} apply={apply} onSelect={onSelect} />
                 ) : (
                     <BackgroundPanel doc={doc} edit={edit} onImport={onImportSkybox} />
                 )}

@@ -38,6 +38,8 @@ type TrackRow = {
     actions?: ReactNode;
     /** Shown dimmed, as a track that's muted. */
     dimmed?: boolean;
+    /** A note in its lane, as why it has no keys yet. */
+    note?: string;
 };
 
 type TrackListProps = {
@@ -50,6 +52,8 @@ type TrackListProps = {
     onToggle: (key: string, open: boolean) => void;
     /** A row's diamond clicked. */
     onKeyClick?: (key: string) => void;
+    /** Delete or Backspace on the selected row. */
+    onDelete?: (key: string) => void;
     /** Wraps a row, as in a context menu. */
     wrapRow?: (row: TrackRow, element: ReactElement) => ReactElement;
     className?: string;
@@ -62,12 +66,22 @@ const rowHeight = (row: { height?: number }) => row.height ?? TRACK_ROW_HEIGHT;
 
 /**
  * The rows of a timeline: click selects, the chevron opens and closes, the arrow keys move through
- * them and open and close rows, the diamond keys.
+ * them and open and close rows, Delete removes, the diamond keys.
  *
  * @param props - The rows, the selection, and what happens on each action.
  * @returns The list.
  */
-const TrackList = ({ rows, selected, label, onSelect, onToggle, onKeyClick, wrapRow, className }: TrackListProps) => {
+const TrackList = ({
+    rows,
+    selected,
+    label,
+    onSelect,
+    onToggle,
+    onKeyClick,
+    onDelete,
+    wrapRow,
+    className
+}: TrackListProps) => {
     const list = useRef<HTMLDivElement>(null);
     const index = rows.findIndex((r) => r.key === selected);
 
@@ -103,6 +117,11 @@ const TrackList = ({ rows, selected, label, onSelect, onToggle, onKeyClick, wrap
                         }
                     }
                 }
+                break;
+            case 'Delete':
+            case 'Backspace':
+                if (!row || !onDelete) return;
+                onDelete(row.key);
                 break;
             default:
                 return;

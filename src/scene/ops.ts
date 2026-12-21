@@ -37,12 +37,13 @@ type IdTable = {
 
 type Scene = { doc: ExperienceSettingsV3; ids: IdTable };
 
-/** What the outliner can select: the scene, a node, an element or an animation, by id. */
+/** What can be selected: the scene, a node, an element, an animation, or one of its tracks, by id. */
 type Selection =
     | { kind: 'scene' }
     | { kind: 'node'; id: string }
     | { kind: 'element'; type: string; id: string }
-    | { kind: 'animation'; id: string };
+    | { kind: 'animation'; id: string }
+    | { kind: 'track'; animation: string; id: string };
 
 let counter = 0;
 const newId = () => `e${++counter}`;
@@ -94,11 +95,15 @@ const syncAnimationIds = (ids: IdTable, doc: ExperienceSettingsV3): IdTable => {
         : { ...ids, animations };
 };
 
-/** The index of a node or element id, or -1. */
+/** The index of a node, element, animation or track (in its animation) id, or -1. */
 const indexOf = (ids: IdTable, selection: Selection) => {
     if (selection.kind === 'node') return ids.nodes.indexOf(selection.id);
     if (selection.kind === 'element') return ids.elements[selection.type]?.indexOf(selection.id) ?? -1;
     if (selection.kind === 'animation') return ids.animations.findIndex((a) => a.id === selection.id);
+    if (selection.kind === 'track') {
+        const tracks = ids.animations.find((a) => a.id === selection.animation)?.tracks ?? [];
+        return tracks.findIndex((t) => t.id === selection.id);
+    }
     return -1;
 };
 
