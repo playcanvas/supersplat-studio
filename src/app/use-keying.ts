@@ -7,6 +7,7 @@ import {
     frameRate,
     keyFade,
     keyPose,
+    keyRoll,
     keySound,
     keyTransform,
     keyVisible,
@@ -14,7 +15,15 @@ import {
     valueKeyState
 } from '../scene/anim-ops';
 import type { KeyEdit } from '../scene/anim-ops';
-import { cameraFade, cameraPoses, nodeTransforms, soundValue, splatVisible, timelineIndex } from '../scene/animation';
+import {
+    cameraFade,
+    cameraPoses,
+    nodeRoll,
+    nodeTransforms,
+    soundValue,
+    splatVisible,
+    timelineIndex
+} from '../scene/animation';
 import type { NodeTransform } from '../scene/animation';
 import type { Scene } from '../scene/ops';
 import { nearAngles } from '../scene/transform';
@@ -206,12 +215,7 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
             if (!animation) return 'none';
             // a change not keyed is a pose or transform; a fade is keyed as it changes
             if (name !== 'fade' && current?.kind === target.kind && current.index === target.index) return 'changed';
-            const state = valueKeyState(animation, targetOf(target), name, t);
-            // a node turned toward a point is keyed by it
-            if (state === 'none' && target.kind === 'node' && name === 'rotation') {
-                return valueKeyState(animation, targetOf(target), 'lookAt', t);
-            }
-            return state;
+            return valueKeyState(animation, targetOf(target), name, t);
         },
         /**
          * A previewed camera moved: keyed with auto-key, otherwise pending.
@@ -262,6 +266,33 @@ const useKeying = ({ scene, open, animation: animationId, apply, amend }: Keying
          */
         keyFade: (camera: number, fade: number) => {
             if (scene && animation) coalesce(`camera ${camera}`, (t) => keyFade(scene, index, camera, t, fade));
+        },
+        /**
+         * The roll of a node looking at another at a time.
+         *
+         * @param node - The node's index.
+         * @param t - Seconds.
+         * @returns Degrees: the animation's, or the node's own where the animation doesn't key it.
+         */
+        shownRoll: (node: number, t: number) =>
+            (animation ? nodeRoll(animation, node, t) : undefined) ?? scene?.doc.nodes[node]?.lookAt?.roll ?? 0,
+        /**
+         * Keys the roll of a node looking at another at the playhead. Changes to it at one time in
+         * quick succession, as a slider drags, are one undo step.
+         *
+         * @param node - The node's index.
+         * @param roll - Degrees.
+         */
+        keyRoll: (node: number, roll: number) => {
+            if (scene && animation) coalesce(`roll ${node}`, (t) => keyRoll(scene, index, node, t, roll));
+        },
+        /**
+         * Removes a node's roll key at the playhead.
+         *
+         * @param node - The node's index.
+         */
+        unkeyRoll: (node: number) => {
+            if (scene && animation) commit(unkey(scene, index, { node, name: 'roll' }, at()));
         },
         /**
          * A sound's gain or pitch at a time.

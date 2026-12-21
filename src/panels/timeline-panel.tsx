@@ -163,8 +163,9 @@ const TimelinePanel = ({
     // as it plays: a generated path's tracks made, which preview and the camera looked through follow
     const moving = useMemo(() => animation && played(doc, animation, bounds), [doc, animation, bounds]);
     const posed = moving ? posedCamera(doc, moving) : null;
-    // the camera looked through: the one the animation moves, or else the one selected
-    const camera = posed ?? (keyTarget?.kind === 'camera' ? keyTarget.index : null);
+    // the camera looked through, and keyed from the view: the one selected, or else one the
+    // animation moves
+    const camera = keyTarget?.kind === 'camera' ? keyTarget.index : posed;
     const fps = animation ? frameRate(animation) : DEFAULT_FRAME_RATE;
     const frames = (t: number) => String(Math.round(t * fps));
     const snap = (t: number) => Math.round(t * fps) / fps;
@@ -270,7 +271,7 @@ const TimelinePanel = ({
                 if (open) rows.push({ key: row, depth: 1, label: trackLabel(own) });
                 // a generated camera path shows the keys the viewer makes, locked: it isn't keyed
                 const generated = !isKeyed(own);
-                const track = isKeyed(own) ? own : madeTrack(doc, own, bounds);
+                const track = isKeyed(own) ? own : (madeTrack(doc, own, bounds)?.[0] ?? null);
                 if (!track) continue;
                 const { times } = track.keyframes;
                 // a sequence's clips stand for its keys on its row, the repeats of a shorter track locked
@@ -530,10 +531,18 @@ const TimelinePanel = ({
                                             text: 'Camera path',
                                             title: 'A path the viewer makes for a locked camera, from where it rests: Auto, as the viewer does for a scene with no animation, or Rotate or Figure 8, chosen in the track\'s section',
                                             items: lockedCameras.length
-                                                ? lockedCameras.map((c) => ({
-                                                      text: elementLabel(doc, 'camera', c),
-                                                      onSelect: () => onChange(setCameraPath(scene, index, c, 'auto'))
-                                                  }))
+                                                ? lockedCameras.map((c) => {
+                                                      // a path turns about the node the camera looks at
+                                                      const aimed = !!doc.nodes[doc.elements!.camera![c].node]?.lookAt;
+                                                      return {
+                                                          text: elementLabel(doc, 'camera', c),
+                                                          title: aimed
+                                                              ? undefined
+                                                              : 'A path turns about the node a camera looks at: give its node a Look at first',
+                                                          disabled: !aimed,
+                                                          onSelect: () => onChange(setCameraPath(scene, index, c, 'auto'))
+                                                      };
+                                                  })
                                                 : [
                                                       {
                                                           text: 'Turn off User controlled on a camera first',

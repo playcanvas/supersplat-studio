@@ -5,7 +5,7 @@
 // animate it. Every function returns a new document and table and
 // shares what it didn't change, as applySettings expects.
 
-import { DEFAULT_CAMERA_FOV, isKeyed, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
+import { aimOrder, DEFAULT_CAMERA_FOV, isKeyed, MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 import type {
     Animation,
     CameraPose,
@@ -14,14 +14,14 @@ import type {
     ExperienceSettingsV3,
     GsplatAsset
 } from '@playcanvas/supersplat-viewer/settings';
-import { Mat4 } from 'playcanvas';
+import { Mat4, Vec3 } from 'playcanvas';
 
 import { cameraPose, poseSpace, withCameraPose } from './camera-pose';
 import type { CollisionFile } from './collision-files';
 import { EFFECT_TYPES } from './effect';
 import type { EffectType } from './effect';
 import { elementLabel } from './names';
-import { carryPoint, localTransform, worldMatrix } from './transform';
+import { carryPoint, localTransform, restTransform, worldMatrix } from './transform';
 import { makeVolumeSize, VOLUME_SHAPES, volumeRadius } from './volume';
 import type { ShapeType } from './volume';
 
@@ -272,6 +272,10 @@ const addNode = ({ doc, ids }: Scene, parent: number) => {
  */
 const deleteNode = (scene: Scene, index: number): Scene | string => {
     const gone = new Set(subtree(scene.doc, index));
+    // a node looking at one that goes looks at nothing, keeping its turn
+    scene.doc.nodes.forEach((node, i) => {
+        if (!gone.has(i) && node.lookAt && gone.has(node.lookAt.node)) scene = setLookAt(scene, i, null).scene;
+    });
     const removedByType: Record<string, Set<number>> = {};
     for (const [type, list] of Object.entries(scene.doc.elements ?? {}) as [string, { node?: number }[]][]) {
         removedByType[type] = new Set(list.flatMap((e, i) => (e.node !== undefined && gone.has(e.node) ? [i] : [])));
@@ -349,6 +353,10 @@ const volumeLabel = (doc: ExperienceSettingsV3, index: number) => elementLabel(d
  */
 const moveNode = (scene: Scene, index: number, parent: number, before: number | null = null): Scene | string => {
     const moved = moveNodeOnly(scene, index, parent, before);
+    // a node can't end up below a node looking at it, which turning would move it
+    if (typeof moved !== 'string' && !aimsHold(moved.doc)) {
+        return 'A node looking at it would turn it: it can’t go below a node that looks at it';
+    }
     // the annotations keep the tree's order
     return typeof moved === 'string' ? moved : sortAnnotations(moved);
 };
@@ -1063,10 +1071,167 @@ const deleteElement = (scene: Scene, type: string, index: number): Scene | strin
     return result;
 };
 
+// --- look at ---
+
+// Takes values off a node's tracks, in every animation: a track left writing nothing goes, with its
+// ids. Returns the scene and how many tracks lost a value
+const stripNodeValues = ({ doc, ids }: Scene, node: number, names: readonly string[]) => {
+    let stripped = 0;
+    const gone: boolean[][] = [];
+    const animations = (doc.animations ?? []).map((animation, a) => {
+        gone[a] = [];
+        let changed = false;
+        const tracks = animation.tracks.map((track, t) => {
+            if (!isKeyed(track) || !('node' in track.target) || track.target.node !== node) return track;
+            const entries = Object.entries(track.keyframes.values);
+            const values = Object.fromEntries(entries.filter(([n]) => !names.includes(n)));
+            if (Object.keys(values).length === entries.length) return track;
+            stripped++;
+            changed = true;
+            gone[a][t] = Object.keys(values).length === 0;
+            return { ...track, keyframes: { ...track.keyframes, values } };
+        });
+        return changed ? { ...animation, tracks: tracks.filter((_, t) => !gone[a][t]) } : animation;
+    });
+    if (!stripped) return { scene: { doc, ids }, stripped };
+    const animationIds = ids.animations.map((entry, a) =>
+        gone[a].some(Boolean) ? { ...entry, tracks: entry.tracks.filter((_, t) => !gone[a][t]) } : entry
+    );
+    return { scene: { doc: { ...doc, animations }, ids: { ...ids, animations: animationIds } }, stripped };
+};
+
+const nodeName = (doc: ExperienceSettingsV3, node: number) => doc.nodes[node]?.name ?? `Node ${node}`;
+
+// Whether the nodes looking at others can turn: none looks at itself or below it, and none loops
+const aimsHold = (doc: ExperienceSettingsV3) => {
+    try {
+        aimOrder(doc.nodes);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * The nodes a node can look at, in the document's order: any but itself and those below it, and
+ * none whose turning would loop.
+ *
+ * @param doc - The document.
+ * @param node - The node.
+ * @returns Their indices.
+ */
+const lookAtCandidates = (doc: ExperienceSettingsV3, node: number) =>
+    doc.nodes.flatMap((_, i) => {
+        if (i === node) return [];
+        const nodes = doc.nodes.slice();
+        nodes[node] = { ...nodes[node], lookAt: { ...nodes[node].lookAt, node: i } };
+        return aimsHold({ ...doc, nodes }) ? [i] : [];
+    });
+
+/**
+ * Gives a node a Look at, aimed at the first node it can look at, which the inspector then picks.
+ *
+ * @param scene - The document and its ids.
+ * @param node - The node.
+ * @returns The scene, and what else changed, to say; or why it can't.
+ */
+const addLookAt = (scene: Scene, node: number): { scene: Scene; message?: string } | string => {
+    const [first] = lookAtCandidates(scene.doc, node);
+    return first === undefined ? 'There is no other node for it to look at' : setLookAt(scene, node, first);
+};
+
+/**
+ * Makes a node look at another, or at nothing. Looking at one, the node loses its rotation (and
+ * its rotation keys), and a camera on it its focus, the node looked at being its focus point.
+ * Looking at nothing, it keeps the turn it had (and loses its roll keys), and a camera on it is
+ * focused where it looked.
+ *
+ * @param scene - The document and its ids.
+ * @param node - The node.
+ * @param target - The node it looks at (one {@link lookAtCandidates} gives), or null for none.
+ * @returns The scene, and what else changed, to say.
+ */
+const setLookAt = (scene: Scene, node: number, target: number | null): { scene: Scene; message?: string } => {
+    const { doc } = scene;
+    const own = doc.nodes[node];
+    if (!own || (own.lookAt?.node ?? null) === target) return { scene };
+    const nodes = doc.nodes.slice();
+    const cameras = doc.elements?.camera?.slice();
+    const camera = cameras?.findIndex((c) => c.node === node) ?? -1;
+    if (target === null) {
+        const { lookAt: _lookAt, ...rest } = own;
+        const rotation = restTransform(doc, node)?.rotation ?? [0, 0, 0];
+        nodes[node] = { ...rest, transform: { ...own.transform, rotation } };
+        if (camera >= 0) {
+            const pose = cameraPose(doc, camera)!;
+            const distance = Math.hypot(...pose.lookAt.map((v, i) => v - pose.position[i]));
+            cameras![camera] = { ...cameras![camera], focus: Math.round((distance / (own.transform?.scale ?? 1)) * 1e5) / 1e5 || 1 };
+        }
+    } else {
+        const { rotation: _rotation, ...transform } = own.transform ?? {};
+        nodes[node] = { ...own, transform, lookAt: { ...own.lookAt, node: target } };
+        if (camera >= 0) {
+            const { focus: _focus, ...rest } = cameras![camera];
+            cameras![camera] = rest;
+        }
+    }
+    const next: Scene = {
+        doc: { ...doc, nodes, ...(cameras && { elements: { ...doc.elements, camera: cameras } }) },
+        ids: scene.ids
+    };
+    const name = target === null ? 'roll' : 'rotation';
+    const { scene: stripped, stripped: count } = stripNodeValues(next, node, [name]);
+    return {
+        scene: stripped,
+        message: count
+            ? `Removed ${nodeName(doc, node)}'s ${name} keys: ${target === null ? 'only a node looking at another rolls' : 'the node it looks at turns it'}`
+            : undefined
+    };
+};
+
+/**
+ * Gives a node a node to look at: a new sibling where it looks (a camera's focus point, else a unit
+ * ahead), named for it.
+ *
+ * @param scene - The document and its ids.
+ * @param node - The node.
+ * @returns The scene, the new node's index, and what else changed, to say.
+ */
+const addLookAtTarget = (scene: Scene, node: number): { scene: Scene; target: number; message?: string } => {
+    const { doc, ids } = scene;
+    const camera = doc.elements?.camera?.findIndex((c) => c.node === node) ?? -1;
+    const parent = parents(doc)[node] ?? -1;
+    const point =
+        camera >= 0
+            ? cameraPose(doc, camera)!.lookAt
+            : (() => {
+                  const m = worldMatrix(doc, node, parents(doc));
+                  const local = parent >= 0 ? worldMatrix(doc, parent, parents(doc)).invert() : new Mat4();
+                  return [...local.mul(m).transformPoint(new Vec3(0, 0, -1)).toArray()] as number[];
+              })();
+    const target = doc.nodes.length;
+    // named for it, numbered past the names taken
+    const names = new Set(doc.nodes.map((n) => n.name));
+    const base = `${nodeName(doc, node)} target`;
+    let name = base;
+    for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
+    const nodes = withChild(
+        [...doc.nodes, { name, transform: { position: point.map((v) => Math.round(v * 1e5) / 1e5) as [number, number, number] } }],
+        parent,
+        target
+    );
+    const added: Scene = { doc: { ...doc, nodes }, ids: { ...ids, nodes: [...ids.nodes, newId()] } };
+    return { ...setLookAt(added, node, target), target };
+};
+
 export type { AnimationIds, IdTable, Placement, Scene, Selection };
 export {
     COMPONENT_TYPES,
     ELEMENT_TYPES,
+    addLookAt,
+    addLookAtTarget,
+    lookAtCandidates,
+    setLookAt,
     dropMap,
     newId,
     rewrite,

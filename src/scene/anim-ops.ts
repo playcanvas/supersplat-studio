@@ -23,12 +23,12 @@ import type {
 import { Vec3 } from 'playcanvas';
 
 import { writtenValues } from './animation';
-import { cameraPose, focusPoint, lookRotation, poseSpace } from './camera-pose';
+import { cameraPose, lookRotation, poseSpace } from './camera-pose';
 import { setStarted } from './events';
 import { elementLabel } from './names';
-import { addCameraNode, dropMap, makeAnimationIds, newId, parents, rewrite } from './ops';
+import { addCameraNode, addLookAtTarget, dropMap, makeAnimationIds, newId, parents, rewrite } from './ops';
 import type { Scene } from './ops';
-import { worldMatrix } from './transform';
+import { carryBetween, worldMatrix } from './transform';
 
 /** Frames a second an animation is shown and snapped in, when it doesn't say. */
 const DEFAULT_FRAME_RATE = 30;
@@ -334,11 +334,8 @@ const removeCut = (scene: Scene, index: number, keep: string): Scene =>
 
 // --- keying ---
 
-/** The values a node's transform is keyed as; a camera's node keys `lookAt` for `rotation`. */
-const TRANSFORM_NAMES = ['position', 'rotation', 'lookAt', 'scale'] as const;
-
-/** The node values that move a camera. */
-const PLACE_NAMES = ['position', 'rotation', 'lookAt'];
+/** The values a node's transform is keyed as; a node looking at another has no `rotation`, and its own `roll`. */
+const TRANSFORM_NAMES = ['position', 'rotation', 'scale'] as const;
 
 const sameTarget = (a: TrackTarget, b: TrackTarget) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -437,20 +434,6 @@ const unkeyValues = (scene: Scene, index: number, target: TrackTarget, names: re
     );
 };
 
-// How a camera's node turns in an animation: by the point it looks at, as Studio keys it, unless
-// a track already turns it by rotation keys
-const turnsBy = (animation: Animation, node: number) =>
-    targetTracks(animation, { node }, ['rotation']).length ? ('rotation' as const) : ('lookAt' as const);
-
-// The camera an animation already moves, other than the one on `node`, or undefined
-const otherMoved = (scene: Scene, index: number, node: number) => {
-    const animation = scene.doc.animations![index];
-    const cameras = scene.doc.elements?.camera ?? [];
-    return cameras.findIndex(
-        (c) => c.node !== node && targetTracks(animation, { node: c.node }, PLACE_NAMES).length > 0
-    );
-};
-
 const cameraName = (scene: Scene, camera: number) => elementLabel(scene.doc, 'camera', camera);
 
 // Why a camera the visitor moves can't be keyed: only a locked camera is animated
@@ -479,22 +462,24 @@ const addTourCamera = (scene: Scene, camera: number) => {
     // named by its node, as components are
     camerasNext[tour] = {
         ...made,
-        focus: cam.focus,
         ...(cam.look !== undefined && { look: cam.look }),
         controls: { modes: [], takeover: camera }
     };
     const nodes = doc.nodes.slice();
     nodes[made.node] = { ...nodes[made.node], name };
-    return {
-        scene: { ...added.scene, doc: { ...doc, nodes, elements: { ...doc.elements, camera: camerasNext } } },
-        camera: tour
-    };
+    // looking at a node of its own, where the camera looks, which its path turns about
+    const aimed = addLookAtTarget(
+        { ...added.scene, doc: { ...doc, nodes, elements: { ...doc.elements, camera: camerasNext } } },
+        made.node
+    );
+    return { scene: aimed.scene, camera: tour };
 };
 
 /**
- * Keys a camera's pose at a time: its node's position and the point it looks at (its focus point),
- * and its fov, as their tracks write them, or in new tracks. Refused on a camera the visitor moves,
- * which isn't animated, when the animation moves another camera, or the time is past a track's end.
+ * Keys a camera's pose at a time: its node's position, and its rotation turned to the pose's
+ * look-at point (none for a node looking at another, which turns it), and its fov, as their
+ * tracks write them, or in new tracks. Refused on a camera the visitor moves, which isn't
+ * animated, or when the time is past a track's end. An animation moves any number of cameras.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -515,15 +500,8 @@ const keyPose = (
     if (!scene.doc.elements?.camera?.[camera]) return 'There is no such camera';
     if (!isLocked(scene.doc.elements.camera[camera])) return userControlled(scene, camera);
     const cam = scene.doc.elements.camera[camera];
-    const other = otherMoved(scene, index, cam.node);
-    if (other >= 0) {
-        const name = cameraName(scene, other);
-        return `This animation already moves ${name}`;
-    }
-    const animation = scene.doc.animations![index];
     const values: Record<string, number[]> = { position: [...pose.position] };
-    if (turnsBy(animation, cam.node) === 'lookAt') values.lookAt = [...pose.lookAt];
-    else values.rotation = [...lookRotation(pose.position, pose.lookAt)];
+    if (!scene.doc.nodes[cam.node]?.lookAt) values.rotation = [...lookRotation(pose.position, pose.lookAt)];
     const placed = keyValues(scene, index, { node: cam.node }, values, time, prefer);
     if (typeof placed === 'string') return placed;
     const lens = keyValues(placed.scene, index, { camera }, { fov: [pose.fov] }, time, prefer);
@@ -533,7 +511,9 @@ const keyPose = (
 
 /**
  * Keys a node's transform at a time, as its tracks write it, or in a new track writing position,
- * rotation and scale. Refused when the time is past a track's end.
+ * rotation and scale (no rotation for a node looking at another, which turns it). Refused on a
+ * camera's node, or the node a locked camera looks at, when the visitor moves the camera, or when
+ * a generated path moves it; or when the time is past a track's end.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -551,19 +531,55 @@ const keyTransform = (
     transform: Required<Transform>,
     prefer: ReadonlySet<string> = new Set()
 ): KeyEdit | string => {
-    // a camera the visitor moves isn't animated
-    const held = scene.doc.elements?.camera?.findIndex((c) => c.node === node) ?? -1;
-    if (held >= 0 && !isLocked(scene.doc.elements!.camera![held])) return userControlled(scene, held);
+    const refused = movedCameraRefusal(scene, index, node);
+    if (refused) return refused;
     const values: Record<string, number[]> = { position: [...transform.position], scale: [transform.scale] };
-    // a camera's node is keyed by the point it looks at, unless a track turns it by rotation
-    const camera = scene.doc.elements?.camera?.find((c) => c.node === node);
-    if (camera && turnsBy(scene.doc.animations![index], node) === 'lookAt') {
-        if (otherMoved(scene, index, node) >= 0) return 'This animation already moves another camera';
-        values.lookAt = focusPoint(transform, camera.focus);
-    } else {
-        values.rotation = [...transform.rotation];
-    }
+    if (!scene.doc.nodes[node]?.lookAt) values.rotation = [...transform.rotation];
     return keyValues(scene, index, { node }, values, time, prefer);
+};
+
+// Why keying a node would move a camera it mustn't: one the visitor moves isn't animated, and an
+// animation moves one camera. Undefined when it may
+const movedCameraRefusal = (scene: Scene, index: number, node: number) => {
+    const cameras = scene.doc.elements?.camera ?? [];
+    // the camera on it, and the locked ones looking at it
+    const moved = cameras.flatMap((c, i) =>
+        c.node === node || (isLocked(c) && scene.doc.nodes[c.node]?.lookAt?.node === node) ? [i] : []
+    );
+    const free = moved.find((i) => !isLocked(cameras[i]));
+    if (free !== undefined) return userControlled(scene, free);
+    // a generated path moves both the camera's node and the node it looks at
+    const tracks = scene.doc.animations![index].tracks;
+    if (moved.some((i) => tracks.some((t) => !isKeyed(t) && t.target.node === cameras[i].node))) {
+        return 'Its camera path is generated: turn it into keys in the animation to key it';
+    }
+    return undefined;
+};
+
+/**
+ * Keys the roll of a node looking at another at a time, in its roll track or a new one. Refused
+ * as keying the node's transform is.
+ *
+ * @param scene - The document and its ids.
+ * @param index - The animation.
+ * @param node - The node's index.
+ * @param time - Seconds.
+ * @param roll - Degrees.
+ * @param prefer - Keys to replace first, as the selection.
+ * @returns The scene with the key set selected, or why it can't be done.
+ */
+const keyRoll = (
+    scene: Scene,
+    index: number,
+    node: number,
+    time: number,
+    roll: number,
+    prefer: ReadonlySet<string> = new Set()
+): KeyEdit | string => {
+    if (!scene.doc.nodes[node]?.lookAt) return 'Only a node looking at another rolls';
+    const refused = movedCameraRefusal(scene, index, node);
+    if (refused) return refused;
+    return keyValues(scene, index, { node }, { roll: [roll] }, time, prefer);
 };
 
 /**
@@ -616,8 +632,8 @@ const keyVisible = (scene: Scene, index: number, splat: number, time: number, vi
     keyValues(scene, index, { splat }, { visible: [visible ? 1 : 0] }, time, new Set(), 'step');
 
 /**
- * Removes a camera's pose keys (its node's place and its fov) or its fade keys, a node's
- * transform keys, a splat's visible keys, or a sound's gain or pitch keys, at a time.
+ * Removes a camera's pose keys (its node's place and its fov) or its fade keys, a node's transform keys or its roll keys, a splat's visible keys, or a sound's
+ * gain or pitch keys, at a time.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -629,17 +645,24 @@ const keyVisible = (scene: Scene, index: number, splat: number, time: number, vi
 const unkey = (
     scene: Scene,
     index: number,
-    target: { camera: number } | { node: number } | { splat: number } | { sound: number; name: string },
+    target:
+        | { camera: number }
+        | { node: number; name?: 'roll' }
+        | { splat: number }
+        | { sound: number; name: string },
     time: number,
     fade = false
 ) => {
     if ('sound' in target) return unkeyValues(scene, index, { sound: target.sound }, [target.name], time);
     if ('splat' in target) return unkeyValues(scene, index, target, ['visible'], time);
-    if ('node' in target) return unkeyValues(scene, index, target, TRANSFORM_NAMES, time);
+    if ('node' in target) {
+        return unkeyValues(scene, index, { node: target.node }, target.name ? [target.name] : TRANSFORM_NAMES, time);
+    }
     if (fade) return unkeyValues(scene, index, target, ['fade'], time);
     const node = scene.doc.elements?.camera?.[target.camera]?.node;
     const lens = unkeyValues(scene, index, target, ['fov'], time);
-    return node === undefined ? lens : unkeyValues(lens, index, { node }, PLACE_NAMES, time);
+    if (node === undefined) return lens;
+    return unkeyValues(lens, index, { node }, ['position', 'rotation', 'roll'], time);
 };
 
 // --- animations ---
@@ -868,7 +891,11 @@ const restsInside = (doc: ExperienceSettingsV3, node: number, bounds: Readonly<S
  * @returns The keyed track, or null when its node places no camera.
  */
 const madeTrack = (doc: ExperienceSettingsV3, track: GeneratedTrack, bounds: Readonly<SceneBounds> | null) =>
-    generatedTrack(doc, track, () => restsInside(doc, track.target.node, bounds));
+    generatedTrack(doc, track, () => restsInside(doc, track.target.node, bounds), carry(doc));
+
+// carries a point between the spaces two nodes are placed in, as they rest, for a generated path
+const carry = (doc: ExperienceSettingsV3) => (point: number[], from: number, to: number) =>
+    carryBetween(doc, point, from, to);
 
 /**
  * An animation as it plays: each generated track made, keyed.
@@ -882,7 +909,7 @@ const played = (
     doc: ExperienceSettingsV3,
     animation: Animation,
     bounds: Readonly<SceneBounds> | null
-): PlayedAnimation => playedAnimation(doc, animation, (node) => restsInside(doc, node, bounds));
+): PlayedAnimation => playedAnimation(doc, animation, (node) => restsInside(doc, node, bounds), carry(doc));
 
 /**
  * Makes a camera one the visitor moves, or locks it, and fixes what else that needs, in one step:
@@ -906,9 +933,12 @@ const setUserControlled = (scene: Scene, camera: number, on: boolean): { scene: 
     let animationIds = ids.animations;
     let message: string | undefined;
     if (on) {
-        // the tracks moving its node, in every animation
+        // the tracks moving its node, in every animation; the node it looks at may move, which
+        // only turns where it rests
         const moves = (t: Animation['tracks'][number]) =>
-            'node' in t.target && t.target.node === cam.node && writtenValues(t).some((n) => PLACE_NAMES.includes(n));
+            'node' in t.target &&
+            t.target.node === cam.node &&
+            writtenValues(t).some((n) => n === 'position' || n === 'rotation' || n === 'roll');
         const removed = (doc.animations ?? []).reduce((n, a) => n + a.tracks.filter(moves).length, 0);
         if (removed) {
             animations = doc.animations!.map((a) => ({ ...a, tracks: a.tracks.filter((t) => !moves(t)) }));
@@ -963,9 +993,11 @@ const removeTrack = ({ doc, ids }: Scene, index: number, track: number): Scene =
 };
 
 /**
- * Gives an animation a camera path the viewer generates, or changes its path or camera. Refused on a camera the visitor moves, which isn't animated, and while the
- * animation moves a camera with keys, as one animation moves one camera. An animation with
- * nothing in it yet takes the path's length, 20 seconds, and loops.
+ * Gives an animation a camera path the viewer generates, or changes its path or camera. Refused on
+ * a camera the visitor moves, which isn't animated, on one whose node looks at no node (the path
+ * turns about it), and while the animation keys where the camera or the node it looks at is, which
+ * the path writes. Other cameras' paths and keys stay. An animation with nothing in it yet takes
+ * the path's length, 20 seconds, and loops.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -982,16 +1014,22 @@ const setCameraPath = (
     const animation = scene.doc.animations?.[index];
     const cameras = scene.doc.elements?.camera ?? [];
     if (!animation || !cameras[camera]) return scene;
-    const at = animation.tracks.findIndex((t) => !isKeyed(t));
     if (!isLocked(cameras[camera])) return userControlled(scene, camera);
     const next = scene;
     const node = cameras[camera].node;
-    const keyed = animation.tracks.find(
-        (t) => isKeyed(t) && 'node' in t.target && writtenValues(t).some((n) => PLACE_NAMES.includes(n))
+    const looked = scene.doc.nodes[node]?.lookAt?.node;
+    if (looked === undefined) return `${cameraName(scene, camera)} looks at no node: a path turns about one`;
+    // its own path, which this one replaces
+    const at = animation.tracks.findIndex((t) => !isKeyed(t) && t.target.node === node);
+    const placed = animation.tracks.some(
+        (t) =>
+            isKeyed(t) &&
+            'node' in t.target &&
+            (t.target.node === node || t.target.node === looked) &&
+            writtenValues(t).includes('position')
     );
-    if (keyed) {
-        const by = cameras.findIndex((c) => 'node' in keyed.target && c.node === keyed.target.node);
-        return `It moves ${by >= 0 ? cameraName(scene, by) : 'a camera'} with keys already: one animation moves one camera`;
+    if (placed) {
+        return `${cameraName(scene, camera)} or the node it looks at is keyed in this animation: a path takes the place of those keys`;
     }
     const fresh = animation.tracks.length === 0;
     const duration = fresh ? PATH_DURATION : animation.duration;
@@ -1010,7 +1048,8 @@ const setCameraPath = (
 };
 
 /**
- * Turns a generated camera path into keys, as the viewer makes it, to edit them.
+ * Turns a generated camera path into keys, as the viewer makes it, to edit them: a position track
+ * on the camera's node, and one on the node it looks at.
  *
  * @param scene - The document and its ids.
  * @param index - The animation.
@@ -1029,11 +1068,19 @@ const keyCameraPath = (
     if (!animation || !generated || isKeyed(generated)) return { doc, ids };
     const made = madeTrack(doc, generated, bounds);
     if (!made) return { doc, ids };
+    const [placed, looked] = made;
     const animations = doc.animations!.slice();
-    animations[index] = { ...animation, tracks: animation.tracks.map((t, i) => (i === track ? made : t)) };
+    const tracks = animation.tracks.flatMap((t, i) => (i === track ? [placed, looked] : [t]));
+    animations[index] = { ...animation, tracks };
     const idList = ids.animations.slice();
-    const trackIds = idList[index].tracks.slice();
-    trackIds[track] = { id: trackIds[track].id, keys: made.keyframes.times.map(newId) };
+    const trackIds = idList[index].tracks.flatMap((entry, i) =>
+        i === track
+            ? [
+                  { id: entry.id, keys: placed.keyframes.times.map(newId) },
+                  { id: newId(), keys: looked.keyframes.times.map(newId) }
+              ]
+            : [entry]
+    );
     idList[index] = { ...idList[index], tracks: trackIds };
     return { doc: { ...doc, animations }, ids: { ...ids, animations: idList } };
 };
@@ -1066,6 +1113,7 @@ export {
     addSequence,
     keyFade,
     keyPose,
+    keyRoll,
     keySound,
     keyTransform,
     keyVisible,

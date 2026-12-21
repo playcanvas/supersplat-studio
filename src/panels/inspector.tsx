@@ -9,7 +9,7 @@ import type { CollisionState } from '../scene/collision';
 import type { CollisionFile } from '../scene/collision-files';
 import type { Path } from '../scene/edit';
 import { duplicateLook } from '../scene/looks';
-import { addEffect, COMPONENT_TYPES, deleteElement, shapeOn } from '../scene/ops';
+import { addEffect, COMPONENT_TYPES, deleteElement, setLookAt, shapeOn } from '../scene/ops';
 import type { Scene, Selection } from '../scene/ops';
 import { selectionOf } from '../scene/select';
 import type { CollisionSettings, Compression, StudioState } from '../scene/studio-file';
@@ -326,7 +326,18 @@ const InspectorBody = ({
         );
         return (
             <div className="panel">
-                <NodeInspector doc={doc} index={node} edit={edit} keying={keying} componentItems={componentItems(node)}>
+                <NodeInspector
+                    doc={doc}
+                    index={node}
+                    edit={edit}
+                    keying={keying}
+                    componentItems={componentItems(node)}
+                    onLookAt={(target) => {
+                        const done = setLookAt(scene, node, target);
+                        apply(done.scene);
+                        if (done.message) apply(done.message);
+                    }}
+                >
                     {placed && shape && (
                         <ShapeSection
                             shape={shape}

@@ -7,7 +7,7 @@
 
 import type { Action, ExperienceSettingsV3, TrackTarget } from '@playcanvas/supersplat-viewer/settings';
 
-import { posedCamera } from './animation';
+import { movedCameras } from './animation';
 import { setIn } from './edit';
 import { elementLabel } from './names';
 
@@ -189,15 +189,16 @@ const parseWhenKey = (key: string): When => {
  */
 const unseenCamera = (doc: ExperienceSettingsV3, when: When, animation: number) => {
     const played = doc.animations?.[animation];
-    const camera = played ? posedCamera(doc, played) : null;
-    if (camera === null || kindOf(when.source) === 'animation') return null;
+    const moved = played ? movedCameras(doc, played) : [];
+    if (!moved.length || kindOf(when.source) === 'animation') return null;
     const list = sourceEntry(doc, when.source)?.on?.[when.event] ?? [];
-    return list.some((a) => a.action === 'setCamera' && a.camera === camera) ? null : camera;
+    return list.some((a) => a.action === 'setCamera' && moved.includes(a.camera)) ? null : moved[0];
 };
 
 /**
- * Starts an animation with the scene, or stops starting it. One that moves a camera opens the
- * experience on that camera, since animations never make a camera live themselves.
+ * Starts an animation with the scene, or stops starting it. One that moves cameras opens the
+ * experience on the first, unless it opens on one of them already, since animations never make a
+ * camera live themselves.
  *
  * @param doc - The document.
  * @param animation - The animation.
@@ -211,8 +212,8 @@ const setStarted = (doc: ExperienceSettingsV3, animation: number, on: boolean): 
     if (list.length) start.animations = list;
     else delete start.animations;
     const played = doc.animations?.[animation];
-    const camera = on && played ? posedCamera(doc, played) : null;
-    if (camera !== null) start.camera = camera;
+    const moved = on && played ? movedCameras(doc, played) : [];
+    if (moved.length && !moved.includes(start.camera ?? -1)) start.camera = moved[0];
     return { ...doc, start };
 };
 

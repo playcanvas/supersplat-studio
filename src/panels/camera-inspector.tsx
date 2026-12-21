@@ -11,7 +11,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import { writtenValues } from '../scene/animation';
+import { movesCamera } from '../scene/animation';
 import { cameraPose, poseSpace, withCameraPose } from '../scene/camera-pose';
 import type { Path } from '../scene/edit';
 import { lookName } from '../scene/looks';
@@ -61,8 +61,6 @@ const RANGE_TITLES: Record<RangeKey, string> = {
 
 const MODE_LABELS: Record<CameraMode, string> = { orbit: 'Orbit', fly: 'Fly', walk: 'Walk' };
 
-// values that move a node; an animation writing them on a camera's node keeps it locked
-const PLACE = ['position', 'rotation', 'lookAt'];
 
 type Arrival = 'cut' | 'auto' | 'blend' | 'fade';
 
@@ -148,15 +146,8 @@ const CameraInspector = ({
     const offered = controls.modes ?? MODES;
     const setControls = (next: CameraControls) => edit(cp('controls'), Object.keys(next).length ? next : undefined);
 
-    // an animation moving its node keeps it locked; a camera handing the view to it keeps it free
-    const animated = (doc.animations ?? []).some((a) =>
-        a.tracks.some(
-            (t) =>
-                'node' in t.target &&
-                t.target.node === camera.node &&
-                writtenValues(t).some((n) => PLACE.includes(n))
-        )
-    );
+    // an animation moving it keeps it locked; a camera handing the view to it keeps it free
+    const animated = (doc.animations ?? []).some((a) => a.tracks.some((t) => movesCamera(doc, t, camera.node)));
     const handedTo = cameras.some((c) => c.controls?.takeover === index);
     const cameraLabel = (i: number) => elementLabel(doc, 'camera', i);
     const takeovers = cameras.flatMap((c, i) => (i !== index && !isLocked(c) ? [i] : []));
@@ -230,18 +221,20 @@ const CameraInspector = ({
                     }
                     onChange={setFov}
                 />
-                <PropertyRow
-                    label="Focus"
-                    title="How far ahead the point it looks at and orbits is, in its node's units: the far end of its frustum in the view, which you can drag"
-                >
-                    <NumericInput
-                        value={camera.focus}
-                        min={0.01}
-                        precision={2}
-                        step={0.1}
-                        onChange={(v) => edit(cp('focus'), v)}
-                    />
-                </PropertyRow>
+                {camera.focus !== undefined && (
+                    <PropertyRow
+                        label="Focus"
+                        title="How far ahead the point it looks at and orbits is, in its node's units: the far end of its frustum in the view, which you can drag. A node it looks at is its focus point instead"
+                    >
+                        <NumericInput
+                            value={camera.focus}
+                            min={0.01}
+                            precision={2}
+                            step={0.1}
+                            onChange={(v) => edit(cp('focus'), v)}
+                        />
+                    </PropertyRow>
+                )}
                 <SelectRow
                     label="Look"
                     title="Its tone mapping and post effects, which the scene's Look tab edits. New look… copies this one for this camera, to change it"

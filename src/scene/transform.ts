@@ -15,6 +15,70 @@ const localMatrix = (transform: Transform | undefined) => {
     );
 };
 
+// each node's parent, -1 at the top level
+const parentsOf = (doc: ExperienceSettingsV3) => {
+    const parent = new Array<number>(doc.nodes.length).fill(-1);
+    doc.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => (parent[c] = i)));
+    return parent;
+};
+
+/**
+ * A point in the space one node is placed in (its parent's) carried into another's, as the nodes
+ * rest; the same point for two nodes with one parent.
+ *
+ * @param doc - The document.
+ * @param point - The point, in the space `from` is placed in.
+ * @param from - The node.
+ * @param to - The other node.
+ * @returns The point, in the space `to` is placed in.
+ */
+const carryBetween = (
+    doc: ExperienceSettingsV3,
+    point: readonly number[],
+    from: number,
+    to: number
+): [number, number, number] => {
+    const parent = parentsOf(doc);
+    if (parent[from] === parent[to]) return [point[0], point[1], point[2]];
+    return carryPoint(point, worldMatrix(doc, parent[from], parent), worldMatrix(doc, parent[to], parent));
+};
+
+/**
+ * A node's transform as it rests: one looking at another turned to it, then by its roll.
+ *
+ * @param doc - The document.
+ * @param index - The node.
+ * @returns The transform.
+ */
+const restTransform = (doc: ExperienceSettingsV3, index: number): Transform | undefined => {
+    const node = doc.nodes[index];
+    const looked = node?.lookAt?.node;
+    if (looked === undefined) return node?.transform;
+    const from = node.transform?.position ?? [0, 0, 0];
+    const to = carryBetween(doc, doc.nodes[looked]?.transform?.position ?? [0, 0, 0], looked, index);
+    return { ...node.transform, rotation: lookRotation(from, to, node.lookAt?.roll ?? 0) };
+};
+
+/**
+ * The node rotation, Euler degrees in the viewer's order, that turns its -Z from one point toward
+ * another, +Y up, then by a roll about its own Z, as the viewer turns a node toward the node it
+ * looks at.
+ *
+ * @param from - The node's position.
+ * @param to - The point it looks at.
+ * @param roll - Degrees about its Z, after.
+ * @returns Euler degrees.
+ */
+const lookRotation = (from: readonly number[], to: readonly number[], roll = 0): [number, number, number] => {
+    const eye = new Vec3(from[0], from[1], from[2]);
+    const target = new Vec3(to[0], to[1], to[2]);
+    const q = eye.equalsApprox(target, 1e-9)
+        ? new Quat()
+        : new Quat().setFromMat4(new Mat4().setLookAt(eye, target, Vec3.UP));
+    if (roll !== 0) q.mul(new Quat().setFromEulerAngles(0, 0, roll));
+    return toEuler([q.x, q.y, q.z, q.w]);
+};
+
 /**
  * A node's world matrix: its transform through its parents'. Identity for -1, the top level.
  *
@@ -25,7 +89,7 @@ const localMatrix = (transform: Transform | undefined) => {
  */
 const worldMatrix = (doc: ExperienceSettingsV3, index: number, parent: number[]): Mat4 => {
     const m = new Mat4();
-    for (let i = index; i >= 0; i = parent[i]) m.mul2(localMatrix(doc.nodes[i]?.transform), m);
+    for (let i = index; i >= 0; i = parent[i]) m.mul2(localMatrix(restTransform(doc, i)), m);
     return m;
 };
 
@@ -94,4 +158,4 @@ const toEuler = (q: readonly number[]): [number, number, number] => {
     return [tidy(euler.x), tidy(euler.y), tidy(euler.z)];
 };
 
-export { carryPoint, localTransform, nearAngles, toEuler, worldMatrix };
+export { carryBetween, carryPoint, localTransform, lookRotation, nearAngles, restTransform, toEuler, worldMatrix };

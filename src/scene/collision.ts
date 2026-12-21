@@ -16,7 +16,7 @@ import { worldMatrix } from './transform';
 /** Where a generated collision stands: built from things as they are, out of date, never built. */
 type CollisionState = 'current' | 'stale' | 'unbuilt';
 
-const TRANSFORM_VALUES = ['position', 'rotation', 'lookAt', 'scale'];
+const TRANSFORM_VALUES = ['position', 'rotation', 'roll', 'scale'];
 
 /**
  * Why a splat can't be built into collision, or null when it can: voxels are baked once, so a splat

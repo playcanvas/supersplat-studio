@@ -1238,6 +1238,8 @@ class Editor {
     private focusAt(e: PointerEvent) {
         const index = this.selection?.kind === 'camera' ? this.selection.index : -1;
         if (index < 0 || !this.proxies[index] || !this.cameraShown(index)) return -1;
+        // a camera looking at a node focuses on it, which moves by its own gizmo
+        if (this.doc?.nodes[this.doc.elements!.camera![index].node]?.lookAt) return -1;
         const view = this.scene.camera.camera!;
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
@@ -1769,6 +1771,9 @@ class Editor {
             const at = this.scene.toWorld(space, pose.lookAt);
             entity.setPosition(eye);
             if (!eye.equalsApprox(at, 1e-6)) entity.lookAt(at);
+            // a camera looking at a node turns as the viewer turns its node, its roll with it
+            const node = this.doc!.elements!.camera![i].node;
+            if (this.doc!.nodes[node]?.lookAt) entity.setRotation(this.scene.nodeEntity(node).getRotation());
             const component = entity.camera!;
             component.fov = pose.fov;
             component.horizontalFov = horizontal;
@@ -1988,15 +1993,32 @@ class Editor {
                     [-1.5, 1]
                 ].map(([x, y]) => new Vec3(x * half, y * half, -size));
                 const look = new Mat4();
+                // the node its node looks at, where this animation has it at each key
+                const looked = doc!.nodes[moved]?.lookAt?.node;
+                const lookedTrack =
+                    looked === undefined
+                        ? undefined
+                        : animation.tracks.find(
+                              (t) => 'node' in t.target && t.target.node === looked && t.keyframes.values.position
+                          );
+                // where it is in the world, through the node it's placed in
+                const lookedSpace = looked === undefined ? undefined : doc!.nodes.findIndex((n) => n.children?.includes(looked));
+                const lookedAt = (time: number) =>
+                    this.scene.toWorld(
+                        lookedSpace !== undefined && lookedSpace >= 0 ? lookedSpace : undefined,
+                        lookedTrack
+                            ? sampleTrack(lookedTrack, [time])[0].position
+                            : (doc!.nodes[looked!]?.transform?.position ?? [0, 0, 0])
+                    );
                 sampleTrack(track, track.keyframes.times).forEach((values, k) => {
                     const eye = this.scene.toWorld(node, values.position);
-                    if (values.lookAt) {
-                        look.setLookAt(eye, this.scene.toWorld(node, values.lookAt), Vec3.UP);
+                    if (looked !== undefined) {
+                        look.setLookAt(eye, lookedAt(track.keyframes.times[k]), Vec3.UP);
                     } else {
-                        // a rotation key, or the node's own turn
+                        // a rotation key, Euler degrees, or the node's own turn
                         const entity = this.scene.nodeEntity(moved);
                         const rotation = values.rotation
-                            ? new Quat(values.rotation[0], values.rotation[1], values.rotation[2], values.rotation[3])
+                            ? new Quat().setFromEulerAngles(values.rotation[0], values.rotation[1], values.rotation[2])
                             : entity.getLocalRotation();
                         const parentRotation = entity.parent?.getRotation() ?? Quat.IDENTITY;
                         look.setTRS(eye, new Quat().mul2(parentRotation, rotation), Vec3.ONE);

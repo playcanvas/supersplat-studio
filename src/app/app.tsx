@@ -33,6 +33,7 @@ import {
     addAnnotation,
     addCamera,
     addCameraNode,
+    addLookAt,
     addNode,
     addShape,
     addSound,
@@ -1095,6 +1096,12 @@ const App = () => {
         collisionFile: opened
             ? (place) => void project.pickCollisionFile().then((f) => pointCollision(f, place))
             : undefined,
+        lookAtOn: (node) => {
+            const done = addLookAt(scene, node);
+            if (typeof done === 'string') return apply(done);
+            apply(done.scene);
+            if (done.message) apply(done.message);
+        },
         cameraOn:
             loaded && viewer
                 ? (node) => {

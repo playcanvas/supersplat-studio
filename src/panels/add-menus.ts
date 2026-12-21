@@ -2,7 +2,7 @@ import type { ExperienceSettingsV3 } from '@playcanvas/supersplat-viewer/setting
 import { MAX_VOLUME_SHAPES } from '@playcanvas/supersplat-viewer/settings';
 
 import type { Placement } from '../scene/ops';
-import { shapeOn } from '../scene/ops';
+import { lookAtCandidates, shapeOn } from '../scene/ops';
 import { VOLUME_SHAPES } from '../scene/volume';
 import type { ShapeType } from '../scene/volume';
 import type { MenuItem } from '../ui-kit';
@@ -36,6 +36,8 @@ type Adders = {
     collision?: (place: Placement) => void;
     /** A collision from a file, on a new node under a parent or on a node. */
     collisionFile?: (place: Placement) => void;
+    /** A node to look at, made beside a node where it looks, which the node then looks at. */
+    lookAtOn?: (node: number) => void;
 };
 
 // what the Sound rows say: what they add, or why they can't
@@ -186,6 +188,13 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             icon: 'camera-panel',
             disabled: !cameraOn || hasCamera,
             onSelect: () => cameraOn?.(node)
+        },
+        {
+            text: 'Look at',
+            icon: 'crosshair',
+            title: 'Keeps it facing another node, the first in the scene until its Target picks one; a camera aims at it',
+            disabled: !adders.lookAtOn || !!doc.nodes[node]?.lookAt || !lookAtCandidates(doc, node).length,
+            onSelect: () => adders.lookAtOn?.(node)
         },
         {
             text: 'Volume',

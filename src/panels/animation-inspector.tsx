@@ -7,7 +7,7 @@ import type {
 } from '@playcanvas/supersplat-viewer/settings';
 
 import { frameRate, keyCameraPath, removeTrack, setDuration, setTrackDuration } from '../scene/anim-ops';
-import { PATH_NAMES, posedCamera, trackLabel } from '../scene/animation';
+import { movedCameras, PATH_NAMES, trackLabel } from '../scene/animation';
 import type { Path } from '../scene/edit';
 import { setStarted, unseenCamera } from '../scene/events';
 import { elementLabel } from '../scene/names';
@@ -68,11 +68,11 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
     const placeholder = `Animation ${index}`;
     const started = doc.start?.animations ?? [];
     const toggleStarted = (on: boolean) => edit(['start'], setStarted(doc, index, on).start);
-    // the camera it moves, which the experience must open on for it to be seen from the start
-    const moved = posedCamera(doc, animation);
+    // the cameras it moves, one of which the experience must open on for it to be seen from the start
+    const moved = movedCameras(doc, animation);
     const startWarning =
-        moved !== null && doc.start?.camera !== moved
-            ? `It moves ${elementLabel(doc, 'camera', moved)}, which isn't the start camera, so it plays unseen until something makes that camera live`
+        moved.length && !moved.includes(doc.start?.camera ?? -1)
+            ? `It moves ${moved.map((c) => elementLabel(doc, 'camera', c)).join(', ')}, none of which is the start camera, so it plays unseen until something makes one live`
             : undefined;
 
     return (
@@ -133,7 +133,7 @@ const AnimationInspector = ({ scene, index, edit, apply, bounds }: AnimationInsp
                     title="Plays when"
                     matches={(a) => a.action === 'playAnimation' && a.animation === index}
                     action={{ action: 'playAnimation', animation: index }}
-                    also={moved === null ? undefined : { action: 'setCamera', camera: moved }}
+                    also={moved.length ? { action: 'setCamera', camera: moved[0] } : undefined}
                     warning={(when) => {
                         const unseen = unseenCamera(doc, when, index);
                         return unseen === null
