@@ -9,8 +9,6 @@ import type { ActionTarget } from '../scene/events';
 import { elementLabel } from '../scene/names';
 import { ActionRow, MenuButton, NumericInput, PanelSection, PropertyRow, TextRow } from '../ui-kit';
 
-import { PlaceButton } from './place-button';
-
 type Edit = (path: Path, value: unknown) => void;
 
 /** Something a volume's "Used by" line names, for the inspector to select. */
@@ -21,10 +19,6 @@ type VolumeInspectorProps = {
     /** The volume's index in `elements.volume`. */
     index: number;
     edit: Edit;
-    /** Whether Place is armed on this volume. */
-    placing: boolean;
-    /** Arms Place, or disarms it; absent until the scene has loaded. */
-    onPlace?: () => void;
     /** Selects what a "Used by" line or an effect's line names. */
     onSelect: (target: UsedTarget) => void;
     /** Adds an effect of a type acting in it, and selects it. */
@@ -45,16 +39,7 @@ const EVENT_LABELS: Record<string, string> = {
  * Its shapes are its node's children in the tree. Its position and rotation are its node's, moved
  * in the viewport.
  */
-const VolumeInspector = ({
-    doc,
-    index,
-    edit,
-    placing,
-    onPlace,
-    onSelect,
-    onAddEffect,
-    actions
-}: VolumeInspectorProps) => {
+const VolumeInspector = ({ doc, index, edit, onSelect, onAddEffect, actions }: VolumeInspectorProps) => {
     const volume = doc.elements?.volume?.[index];
     if (!volume) return null;
     const vp = (...keys: (string | number)[]) => ['elements', 'volume', index, ...keys];
@@ -95,7 +80,6 @@ const VolumeInspector = ({
                         }}
                     />
                 </PropertyRow>
-                <PlaceButton placing={placing} onPlace={onPlace} />
             </PanelSection>
 
             <PanelSection title="Effects" icon="effect">

@@ -67,11 +67,14 @@ type EditorTarget =
 
 type Point = [number, number, number];
 
-/** What placing an annotation puts down: a new one, or one that exists (its node). */
-type AnnotationPlace = { parent: number } | { index: number };
+/** A new annotation to put down: the node it goes under (-1 for the top level). */
+type AnnotationPlace = { parent: number };
 
-/** The transform tool on the selection: move, rotate or (uniform) scale. */
-type Tool = 'translate' | 'rotate' | 'scale';
+/**
+ * The tool on the selection: move, rotate or (uniform) scale by the gizmo, or place, which puts it
+ * on the splats where the pointer presses (a volume or a shape sized as the press drags out).
+ */
+type Tool = 'translate' | 'rotate' | 'scale' | 'place';
 
 /** What the edit view shows, by kind; none of it is the experience's. */
 type Shown = {
@@ -402,8 +405,11 @@ class Editor {
 
     private placing: Placing | null = null;
 
-    // placing an annotation, while armed, and how many times it has been, so a pick from an earlier
-    // arming lands in none later
+    // the node the Place tool puts down, when it isn't a volume's or a shape's, which `placing` sizes
+    private placingNode: number | null = null;
+
+    // a new annotation to put down, while armed, and how many times it has been, so a pick from an
+    // earlier arming lands in none later
     private placingAnnotation: AnnotationPlace | null = null;
 
     private placings = 0;
@@ -596,11 +602,8 @@ class Editor {
         if (this.placing && (!placed || (this.placing.shape !== null && !placed.shapes[this.placing.shape]))) {
             this.endPlace(false);
         }
-        const placingAnnotation = this.placingAnnotation;
-        if (placingAnnotation && 'index' in placingAnnotation && !doc.elements?.annotation?.[placingAnnotation.index]) {
-            this.endPlaceAnnotation();
-        }
         this.syncProxies();
+        this.syncPlace();
         this.attachGizmo();
         this.buildLines();
         this.app.renderNextFrame = true;
@@ -611,8 +614,8 @@ class Editor {
         const same = selection?.kind === this.selection?.kind && selection?.index === this.selection?.index;
         if (same) return;
         this.selection = selection;
-        // placing ends when what it places isn't the selection any more: the volume, or the shape's node
-        if (this.placing && !this.placedSelected(selection)) this.endPlace(true);
+        // the Place tool moves to the new selection
+        this.syncPlace();
         this.attachProxies(true);
         this.attachGizmo();
         this.buildLines();
@@ -625,6 +628,7 @@ class Editor {
 
     setTool(tool: Tool | null) {
         this.tool = tool;
+        this.syncPlace();
         this.attachGizmo();
     }
 
@@ -635,10 +639,8 @@ class Editor {
         this.layer.enabled = editing && !this.visitorView;
         this.transformLayer.enabled = this.layer.enabled;
         this.proxyRoot.enabled = editing;
-        if (!editing) {
-            this.endPlace(true);
-            this.endPlaceAnnotation();
-        }
+        if (!editing) this.endPlaceAnnotation();
+        this.syncPlace();
         this.attachGizmo();
         this.app.renderNextFrame = true;
     }
@@ -692,6 +694,7 @@ class Editor {
         this.layer.enabled = this.editing && !preview;
         this.transformLayer.enabled = this.layer.enabled;
         this.attachProxies(true);
+        this.syncPlace();
         this.attachGizmo();
         this.app.renderNextFrame = true;
     }
@@ -706,14 +709,56 @@ class Editor {
         return this.placing?.shape ?? null;
     }
 
-    // Whether a selection is what Place puts down: its volume, or its shape's node
-    private placedSelected(selection: EditorTarget | null) {
-        const placing = this.placing;
-        if (!placing || !selection) return false;
-        if (placing.shape === null) return selection.kind === 'volume' && selection.index === placing.index;
-        const node = this.doc?.elements?.volume?.[placing.index]?.shapes[placing.shape]?.node;
-        return selection.kind === 'node' && selection.index === node;
+    // The Place tool on the selection, while editing with widgets: a volume, or a shape's node, put
+    // down and sized as the press drags out; any other node put down where it presses. Not a camera
+    private syncPlace() {
+        const s = this.selection;
+        const doc = this.doc;
+        const on = this.tool === 'place' && this.editing && !this.visitorView && !!doc && !!s && s.kind !== 'camera';
+        const shaped = on && s.kind === 'node' ? shapeOn(doc!, s.index) : null;
+        const volume = on && s.kind === 'volume' ? { volume: s.index, shape: null } : shaped;
+        if (!volume) this.endPlace(true);
+        else if (this.placing?.index !== volume.volume || this.placing.shape !== volume.shape) this.place(volume.volume, volume.shape);
+        const node = on && !volume ? s!.index : null;
+        if (node === this.placingNode) return;
+        if (this.placingNode === null) window.addEventListener('pointerdown', this.onPlaceNodeDown, true);
+        if (node === null) window.removeEventListener('pointerdown', this.onPlaceNodeDown, true);
+        this.placingNode = node;
+        this.syncCursor();
     }
+
+    // Crosshair while a press puts something down
+    private syncCursor() {
+        this.canvas.style.cursor = this.placing || this.placingNode !== null || this.placingAnnotation ? 'crosshair' : '';
+    }
+
+    // The Place tool on a node: a press on a splat puts it there, an annotation's a little in front
+    // of the surface so its hotspot isn't buried in it, keeping its turn and scale. Taken before the
+    // view's controls see it; a press on no splat leaves it be. A new annotation to put down first
+    private onPlaceNodeDown = (e: PointerEvent) => {
+        const node = this.placingNode;
+        if (node === null || this.placingAnnotation || e.target !== this.canvas || e.button !== 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void this.pickAt(e).then((hit) => {
+            if (this.placingNode !== node || !hit || !this.doc) return;
+            const annotated = this.doc.elements?.annotation?.some((a) => a.node === node);
+            const eye = this.view.eye.clone();
+            const point = annotated ? hit.clone().sub(eye).mulScalar(1 - SURFACE_OFFSET).add(eye) : hit;
+            const entity = this.scene.nodeEntity(node);
+            entity.setPosition(point);
+            this.callbacks.commit({
+                kind: 'node',
+                index: node,
+                transform: {
+                    position: array(entity.getLocalPosition()),
+                    rotation: array(entity.getLocalEulerAngles(), 3),
+                    scale: round(entity.getLocalScale().x)
+                },
+                previewed: this.previewNodes?.has(node)
+            });
+        });
+    };
 
     // The node Place moves: the volume's, or the shape's
     private placedNode() {
@@ -741,52 +786,45 @@ class Editor {
         return { position: array(point), radius: Math.max((this.view.distance * 0.15) / scale, 0.01) };
     }
 
-    /**
-     * Arms Place on a volume, or one of its shapes: a click in the view puts its centre (its node)
-     * on the splats under the pointer (or, over none, as far away as the view's focus), and
-     * dragging out from there sizes it, keeping its proportions (a volume's shapes all together);
-     * letting go commits it. Escape, or null, leaves it as it was.
-     *
-     * @param index - The volume, or null to disarm.
-     * @param shape - One of its shapes, to place only that; the whole volume when omitted.
-     */
-    place(index: number | null, shape: number | null = null) {
+    // The Place tool on a volume, or one of its shapes: a press in the view puts its centre (its
+    // node) on the splats under the pointer (or, over none, as far away as the view's focus), and
+    // dragging out from there sizes it, keeping its proportions (a volume's shapes all together);
+    // letting go commits it. Escape during the drag leaves it as it was
+    private place(index: number, shape: number | null) {
         this.endPlace(true);
-        this.endPlaceAnnotation();
-        const volume = index === null ? undefined : this.doc?.elements?.volume?.[index];
-        if (index === null || !volume || (shape !== null && !volume.shapes[shape]) || !this.editing) return;
+        const volume = this.doc?.elements?.volume?.[index];
+        if (!volume || (shape !== null && !volume.shapes[shape])) return;
         this.placing = { index, shape, volume, drag: null };
         window.addEventListener('pointerdown', this.onPlaceDown, true);
         window.addEventListener('pointermove', this.onPlaceMove, true);
         window.addEventListener('pointerup', this.onPlaceUp, true);
         window.addEventListener('keydown', this.onPlaceKey, true);
-        this.canvas.style.cursor = 'crosshair';
+        this.syncCursor();
         this.callbacks.placing?.({ volume: index, shape });
         // the shape shows its gizmo while it's placed
         this.syncShape();
     }
 
     /**
-     * Arms placing an annotation: a click on a splat in the view puts it there (its node), a little
-     * in front of the surface; a new one goes under the parent it was asked for, seen from the view
-     * as it is. Escape, or null, disarms it.
+     * Arms putting down a new annotation: a click on a splat in the view puts it there, a little in
+     * front of the surface, under the parent it was asked for, seen from the view as it is. Taken
+     * before the Place tool's own press. Escape, or null, disarms it.
      *
      * @param place - What it puts down, or null to disarm.
      */
     placeAnnotation(place: AnnotationPlace | null) {
-        this.endPlace(true);
         this.endPlaceAnnotation();
         if (!place || !this.editing) return;
         this.placingAnnotation = place;
         this.placings++;
         window.addEventListener('pointerdown', this.onPlaceAnnotationDown, true);
         window.addEventListener('keydown', this.onPlaceAnnotationKey, true);
-        this.canvas.style.cursor = 'crosshair';
+        this.syncCursor();
         this.callbacks.placingAnnotation?.(place);
     }
 
-    // Placing an annotation: a press on the canvas, taken before the view's controls and the gizmos
-    // see it. A press on no splat leaves it armed
+    // Putting down a new annotation: a press on the canvas, taken before the view's controls and the
+    // gizmos see it. A press on no splat leaves it armed
     private onPlaceAnnotationDown = (e: PointerEvent) => {
         const place = this.placingAnnotation;
         if (!place || e.target !== this.canvas || e.button !== 0) return;
@@ -797,32 +835,15 @@ class Editor {
             if (this.placingAnnotation !== place || this.placings !== armed || !hit || !this.doc) return;
             const eye = this.view.eye.clone();
             const point = hit.clone().sub(eye).mulScalar(1 - SURFACE_OFFSET).add(eye);
-            if ('parent' in place) {
-                // seen as the view sees it, orbiting at the annotation's depth
-                const forward = this.view.target.clone().sub(eye).normalize();
-                const target = forward.clone().mulScalar(forward.dot(point.clone().sub(eye))).add(eye);
-                this.callbacks.commit({
-                    kind: 'annotation-placed',
-                    parent: place.parent,
-                    position: array(point),
-                    view: { position: array(eye), target: array(target) }
-                });
-            } else {
-                // its node moves there, keeping its turn and scale
-                const node = this.doc.elements?.annotation?.[place.index]?.node;
-                if (node === undefined) return;
-                const entity = this.scene.nodeEntity(node);
-                entity.setPosition(point);
-                this.callbacks.commit({
-                    kind: 'node',
-                    index: node,
-                    transform: {
-                        position: array(entity.getLocalPosition()),
-                        rotation: array(entity.getLocalEulerAngles(), 3),
-                        scale: round(entity.getLocalScale().x)
-                    }
-                });
-            }
+            // seen as the view sees it, orbiting at the annotation's depth
+            const forward = this.view.target.clone().sub(eye).normalize();
+            const target = forward.clone().mulScalar(forward.dot(point.clone().sub(eye))).add(eye);
+            this.callbacks.commit({
+                kind: 'annotation-placed',
+                parent: place.parent,
+                position: array(point),
+                view: { position: array(eye), target: array(target) }
+            });
             this.endPlaceAnnotation();
         });
     };
@@ -839,7 +860,7 @@ class Editor {
         this.placingAnnotation = null;
         window.removeEventListener('pointerdown', this.onPlaceAnnotationDown, true);
         window.removeEventListener('keydown', this.onPlaceAnnotationKey, true);
-        this.canvas.style.cursor = '';
+        this.syncCursor();
         this.callbacks.placingAnnotation?.(null);
     }
 
@@ -1003,6 +1024,7 @@ class Editor {
         window.removeEventListener('pointerup', this.onFocusUp, true);
         this.endPlace(true);
         this.endPlaceAnnotation();
+        window.removeEventListener('pointerdown', this.onPlaceNodeDown, true);
         for (const gizmo of this.gizmos()) gizmo.destroy();
         this.proxyRoot.destroy();
         this.app.scene.layers.remove(this.layer);
@@ -1523,10 +1545,11 @@ class Editor {
         this.callbacks.commit({ kind: 'shape', volume: sized.volume, shape: sized.shape, size, position });
     }
 
-    // Place: a press on the canvas, taken before the view's controls and the gizmos see it
+    // Place: a press on the canvas, taken before the view's controls and the gizmos see it. A new
+    // annotation to put down first
     private onPlaceDown = (e: PointerEvent) => {
         const placing = this.placing;
-        if (!placing || placing.drag || e.target !== this.canvas || e.button !== 0) return;
+        if (!placing || placing.drag || this.placingAnnotation || e.target !== this.canvas || e.button !== 0) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         const rect = this.canvas.getBoundingClientRect();
@@ -1567,11 +1590,14 @@ class Editor {
         if (drag.centre) this.finishPlace();
     };
 
+    // Escape during a drag leaves the volume as it was, the tool still on it; otherwise it's the
+    // keyboard's, which puts the tool down
     private onPlaceKey = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape') return;
+        if (e.key !== 'Escape' || !this.placing?.drag) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         this.endPlace(true);
+        this.syncPlace();
     };
 
     // The placed node at the centre, and the size from how far the pointer has been dragged out,
@@ -1630,6 +1656,8 @@ class Editor {
             });
         }
         this.endPlace(false);
+        // the tool stays on it, for another press
+        this.syncPlace();
     }
 
     // Place disarmed; `revert` puts the volume's node back where the document has it
@@ -1642,7 +1670,7 @@ class Editor {
         window.removeEventListener('pointermove', this.onPlaceMove, true);
         window.removeEventListener('pointerup', this.onPlaceUp, true);
         window.removeEventListener('keydown', this.onPlaceKey, true);
-        this.canvas.style.cursor = '';
+        this.syncCursor();
         if (revert && node !== undefined && placing.drag?.centre) {
             const { position = [0, 0, 0] } = this.previewNodes?.get(node) ?? this.doc?.nodes[node]?.transform ?? {};
             this.scene.nodeEntity(node).setLocalPosition(position[0], position[1], position[2]);

@@ -538,8 +538,8 @@ const keyTransform = (
     return keyValues(scene, index, { node }, values, time, prefer);
 };
 
-// Why keying a node would move a camera it mustn't: one the visitor moves isn't animated, and an
-// animation moves one camera. Undefined when it may
+// Why keying a node would move a camera it mustn't: one the visitor moves isn't animated, and one
+// a generated path moves takes no keys. Undefined when it may
 const movedCameraRefusal = (scene: Scene, index: number, node: number) => {
     const cameras = scene.doc.elements?.camera ?? [];
     // the camera on it, and the locked ones looking at it

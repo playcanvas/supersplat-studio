@@ -89,7 +89,7 @@ const ShowButton = ({ shown, onShown, disabled }: { shown: Shown; onShown: (show
 
 /**
  * The tools, floating at the foot of the viewport as the editor's bottom toolbar: undo and redo,
- * move, rotate and scale, orbit or fly, what the view shows, preview, and play.
+ * move, rotate, scale and place, orbit or fly, what the view shows, preview, and play.
  *
  * @param props - What can be done, the tool chosen, and what each does.
  * @returns The toolbar.
@@ -135,6 +135,13 @@ const EditToolbar = ({
                 title="Scale (3)"
                 active={tool === 'scale'}
                 onClick={() => onTool('scale')}
+            />
+            <ToolbarTool
+                icon="place"
+                label="Place"
+                title="Place: put the selection on the splats where you press, a volume sized as you drag out (4)"
+                active={tool === 'place'}
+                onClick={() => onTool('place')}
             />
         </ToolbarWell>
         <ToolbarSeparator />

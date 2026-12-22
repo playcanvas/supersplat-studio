@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Keying } from '../app/use-keying';
-import type { AnnotationPlace, Editor, PlaceTarget } from '../editor/editor';
+import type { Editor } from '../editor/editor';
 import { setUserControlled } from '../scene/anim-ops';
 import type { CollisionState } from '../scene/collision';
 import type { CollisionFile } from '../scene/collision-files';
@@ -87,10 +87,6 @@ type InspectorProps = {
     collisionState: CollisionState | null;
     /** Selects something the inspector names. */
     onSelect: (selection: Selection) => void;
-    /** What Place is armed on, or null. */
-    placing: PlaceTarget | null;
-    /** What placing an annotation puts down, while armed, or null. */
-    placingAnnotation: AnnotationPlace | null;
     /** A component's drag from its header started (what it is) or ended (null). */
     onDragComponent: (target: Selection | null) => void;
     /** The menu of components to add to a node. */
@@ -142,8 +138,6 @@ const InspectorBody = ({
     onSeedAtView,
     collisionState,
     onSelect,
-    placing,
-    placingAnnotation,
     onDragComponent,
     componentItems,
     assetUrl,
@@ -224,10 +218,9 @@ const InspectorBody = ({
 
     if (node !== undefined) {
         const nodeSelection: Selection = { kind: 'node', id: scene.ids.nodes[node] };
-        // a node placing one of a volume's shapes shows the shape
+        // a node holding one of a volume's shapes shows the shape
         const placed = shapeOn(doc, node);
         const shape = placed && doc.elements!.volume![placed.volume].shapes[placed.shape];
-        const placingShape = !!placed && placing?.volume === placed.volume && placing.shape === placed.shape;
         // each component on the node, in the outliner's order of types, the selected one marked
         const components = COMPONENT_TYPES.flatMap((type) =>
             (lists?.[type] ?? []).flatMap((element, i) => {
@@ -284,7 +277,6 @@ const InspectorBody = ({
                             edit={edit}
                             onChange={(next) => apply({ ...scene, doc: next })}
                             editor={editor && loaded ? editor : null}
-                            placing={placingAnnotation !== null && 'index' in placingAnnotation && placingAnnotation.index === i}
                             actions={actions}
                         />
                     );
@@ -294,12 +286,6 @@ const InspectorBody = ({
                             doc={doc}
                             index={i}
                             edit={edit}
-                            placing={placing?.volume === i && placing.shape === null}
-                            onPlace={
-                                editor && loaded
-                                    ? () => editor.place(placing?.volume === i && placing.shape === null ? null : i)
-                                    : undefined
-                            }
                             onSelect={(target) => {
                                 const found = selectionOf(scene, target);
                                 if (found) onSelect(found);
@@ -345,12 +331,6 @@ const InspectorBody = ({
                             shape={shape}
                             path={['elements', 'volume', placed.volume, 'shapes', placed.shape]}
                             edit={edit}
-                            placing={placingShape}
-                            onPlace={
-                                editor && loaded
-                                    ? () => editor.place(placingShape ? null : placed.volume, placed.shape)
-                                    : undefined
-                            }
                         />
                     )}
                     {components}

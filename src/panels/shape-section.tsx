@@ -5,17 +5,11 @@ import { changeShape, VOLUME_SHAPES } from '../scene/volume';
 import type { ShapeType } from '../scene/volume';
 import { NumericInput, PanelSection, PropertyRow, SelectRow } from '../ui-kit';
 
-import { PlaceButton } from './place-button';
-
 type ShapeSectionProps = {
     shape: VolumeShape;
     /** Where the shape is in the document. */
     path: Path;
     edit: (path: Path, value: unknown) => void;
-    /** Whether Place is armed on it. */
-    placing: boolean;
-    /** Arms Place on it, or disarms it; absent until the scene has loaded. */
-    onPlace?: () => void;
 };
 
 /**
@@ -23,7 +17,7 @@ type ShapeSectionProps = {
  * the size, as the SuperSplat editor does. Its place is its node's, moved in the viewport or put
  * down with Place.
  */
-const ShapeSection = ({ shape, path, edit, placing, onPlace }: ShapeSectionProps) => {
+const ShapeSection = ({ shape, path, edit }: ShapeSectionProps) => {
     const size = (key: string, label: string, value: number, onChange: (v: number) => void) => (
         <PropertyRow key={key} label={label}>
             <NumericInput
@@ -56,7 +50,6 @@ const ShapeSection = ({ shape, path, edit, placing, onPlace }: ShapeSectionProps
             {shape.shape !== 'box' &&
                 shape.shape !== 'sphere' &&
                 size('height', 'Height', shape.height, (v) => edit([...path, 'height'], v))}
-            <PlaceButton placing={placing} onPlace={onPlace} />
         </PanelSection>
     );
 };

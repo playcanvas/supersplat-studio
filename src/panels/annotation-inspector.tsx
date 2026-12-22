@@ -20,10 +20,8 @@ type AnnotationInspectorProps = {
     edit: (path: Path, value: unknown) => void;
     /** The document with its "Opens when" rows changed, as one edit. */
     onChange: (doc: ExperienceSettingsV3) => void;
-    /** The editor, once the scene has loaded, to place it and look from its view. */
+    /** The editor, once the scene has loaded, to set its view from the view and go to it. */
     editor: Editor | null;
-    /** Whether placing is armed on it. */
-    placing: boolean;
     /** Buttons in its header bar. */
     actions?: ReactNode;
 };
@@ -53,7 +51,6 @@ const AnnotationInspector = ({
     edit,
     onChange,
     editor,
-    placing,
     actions
 }: AnnotationInspectorProps) => {
     const { doc } = scene;
@@ -102,21 +99,6 @@ const AnnotationInspector = ({
                     multiline
                     onChange={(v) => edit(ep('text'), v)}
                 />
-                <ActionRow>
-                    <Button
-                        icon="place"
-                        variant={placing ? 'primary' : undefined}
-                        disabled={!editor}
-                        title={
-                            placing
-                                ? 'Click a splat in the view to put it there. Escape leaves it where it is.'
-                                : 'Put it where you click on a splat in the view; the move gizmo moves it too'
-                        }
-                        onClick={() => editor?.placeAnnotation(placing ? null : { index })}
-                    >
-                        {placing ? 'Placing…' : 'Place'}
-                    </Button>
-                </ActionRow>
                 <TextRow
                     label="Name"
                     title="What a host page calls it, to open it by name"

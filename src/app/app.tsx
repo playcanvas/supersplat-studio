@@ -105,16 +105,13 @@ const App = () => {
     // a tool chosen again is put down
     const toggleTool = useCallback((next: Tool) => setTool((was) => (was === next ? null : next)), []);
     const putDownTool = useCallback(() => setTool(null), []);
-    // what the view shows, by kind, and the volume Place is armed on
+    // what the view shows, by kind
     const [shown, setShown] = useState<Shown>(SHOW_ALL);
     const [preview, setPreview] = useState(false);
-    const [placing, setPlacing] = useState<PlaceTarget | null>(null);
-    // placing an annotation, while armed
+    // a new annotation to put down, while armed
     const [placingAnnotation, setPlacingAnnotation] = useState<AnnotationPlace | null>(null);
     // a volume, or a shape's node, just added (by id), whose Place joins the step that added it
     const justAdded = useRef<string | null>(null);
-    // what Place arms on next, once the viewport has it: a volume or a shape (by its node) just added
-    const placeNext = useRef<{ volume: string } | { shapeNode: string } | null>(null);
     // the bottom dock's tab: the timeline, the events, the log, or closed
     const [dock, setDock] = useState<'timeline' | 'events' | 'log' | null>(null);
     const timeline = dock === 'timeline';
@@ -990,26 +987,8 @@ const App = () => {
 
     // Place armed or ended: once it ends, a later Place is a step of its own
     const onPlacing = useCallback((placed: PlaceTarget | null) => {
-        setPlacing(placed);
         if (placed === null) justAdded.current = null;
     }, []);
-
-    // A volume or shape added arms Place as soon as the viewport has it and its selection
-    useEffect(() => {
-        const next = placeNext.current;
-        if (!editor || !scene || !next) return;
-        if ('volume' in next) {
-            const i = scene.ids.elements.volume?.indexOf(next.volume) ?? -1;
-            if (i < 0) return;
-            placeNext.current = null;
-            editor.place(i);
-        } else {
-            const placed = shapeOn(scene.doc, scene.ids.nodes.indexOf(next.shapeNode));
-            if (!placed) return;
-            placeNext.current = null;
-            editor.place(placed.volume, placed.shape);
-        }
-    }, [scene, editor]);
 
     // A camera key's frustum clicked in the view: the timeline opens on its animation, at the key,
     // once it shows that animation
@@ -1080,15 +1059,19 @@ const App = () => {
                 ? (parent, shape) => {
                       const { position, radius } = editor.focusIn(parent);
                       const added = addVolume(scene, shape, radius, { parent, position });
-                      // placed at once, joining the step that added it
+                      // placed with the Place tool at once, joining the step that added it
                       justAdded.current = added.id;
-                      placeNext.current = { volume: added.id };
+                      setTool('place');
                       apply(added.scene, { kind: 'element', type: 'volume', id: added.id });
                   }
                 : undefined,
         annotation:
             loaded && editor && (scene.doc.elements?.annotation?.length ?? 0) < ANNOTATION_LIMITS.maxCount
-                ? (parent) => editor.placeAnnotation({ parent })
+                ? (parent) => {
+                      // put down where clicked, then the Place tool on it
+                      setTool('place');
+                      editor.placeAnnotation({ parent });
+                  }
                 : undefined,
         shape: (volume, shape) => {
             const added = addShape(scene, volume, shape);
@@ -1096,9 +1079,9 @@ const App = () => {
                 apply(added);
                 return;
             }
-            // placed at once, joining the step that added it
+            // placed with the Place tool at once, joining the step that added it
             justAdded.current = added.id;
-            placeNext.current = { shapeNode: added.id };
+            setTool('place');
             apply(added.scene, { kind: 'node', id: added.id });
         },
         splat: (place) => void project.pickAndAdd(place),
@@ -1421,7 +1404,7 @@ const App = () => {
                                 onResumeConversion={onResumeConversion}
                             />
                         )}
-                        {placingAnnotation && 'parent' in placingAnnotation && (
+                        {placingAnnotation && (
                             <div className="place-hint">Click a splat to put the annotation there. Escape cancels.</div>
                         )}
                         {emptyScene && !playing && (
@@ -1491,8 +1474,6 @@ const App = () => {
                                         setSelection({ kind: 'scene' });
                                         setTab('look');
                                     }}
-                                    placing={placing}
-                                    placingAnnotation={placingAnnotation}
                                     onDragComponent={setDraggingRow}
                                     componentItems={(node) => componentItems(scene.doc, adders(scene), node)}
                                     assetUrl={
