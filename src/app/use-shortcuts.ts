@@ -34,7 +34,7 @@ const typingIn = (target: EventTarget | null) =>
 /**
  * Studio's keyboard, as SuperSplat's editor has it: ⌘Z undo, ⇧⌘Z (or ⌘Y) redo, and while editing
  * 1 move, 2 rotate, 3 scale, 4 place (each again, or Escape, puts the tool down), V orbit or fly, F frame the selection,
- * ⇧F back to the first view, T show or hide the timeline and P preview. W A S D, Q E and the arrows
+ * ⇧F frame it with what's below it, R reset the camera to the origin, T show or hide the timeline and P preview. W A S D, Q E and the arrows
  * are the view's own, as the visitor's. None while typing, or with Alt held.
  *
  * @param shortcuts - Whether a dialog is up or editing, and what the keys do.
@@ -81,10 +81,10 @@ const useShortcuts = ({
                 putDownTool();
             } else if (key === 'v') {
                 toggleCameraMode();
-            } else if (key === 'f' && e.shiftKey) {
-                editor?.resetView();
             } else if (key === 'f') {
-                editor?.focus(splat ?? undefined);
+                editor?.focus(splat ?? undefined, e.shiftKey);
+            } else if (key === 'r') {
+                editor?.resetCamera();
             } else if (key === 't') {
                 toggleTimeline();
             } else if (key === 'p') {

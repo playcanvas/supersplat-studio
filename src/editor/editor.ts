@@ -976,11 +976,12 @@ class Editor {
      *
      * @param splat - A splat element to frame instead, by its bounds: the viewport doesn't select
      * those, the outliner does.
+     * @param below - A node's children too: what's on the nodes below it, not just on it.
      */
-    focus(splat?: number) {
+    focus(splat?: number, below = false) {
         const bounds = this.viewer.sceneBounds;
         const selected = this.selectedEntity();
-        const held = splat !== undefined ? this.splatBoxes()[splat] : this.selectionBounds();
+        const held = splat !== undefined ? this.splatBoxes()[splat] : this.selectionBounds(below);
         if (held) {
             this.frame(held.center, held.halfExtents.length());
         } else if (this.selection?.kind === 'camera') {
@@ -1133,10 +1134,10 @@ class Editor {
         });
     }
 
-    // What the selection holds, in world space: a volume's shape; for a node, everything on it and
-    // below it (its splats, volumes' shapes, cameras' widgets and annotations' hotspots). Null for
-    // a camera, or a node holding none of them
-    private selectionBounds(): BoundingBox | null {
+    // What the selection holds, in world space: a volume's shape; for a node, everything on it, and
+    // below it too when asked (its splats, volumes' shapes, cameras' widgets and annotations'
+    // hotspots). Null for a camera, or a node holding none of them
+    private selectionBounds(below: boolean): BoundingBox | null {
         const s = this.selection;
         const doc = this.doc;
         if (!s || !doc || s.kind === 'camera') return null;
@@ -1147,7 +1148,7 @@ class Editor {
         if (s.kind === 'volume') {
             points = (shapes[s.index] ?? []).flatMap(outline);
         } else {
-            const nodes = new Set(subtree(doc, s.index));
+            const nodes = new Set(below ? subtree(doc, s.index) : [s.index]);
             const on = (list: readonly { node: number }[] | undefined) =>
                 (list ?? []).flatMap((e, i) => (nodes.has(e.node) ? [i] : []));
             points = [
@@ -1748,19 +1749,21 @@ class Editor {
         this.sceneRadius = radius;
         this.syncProxies();
         this.buildLines();
-        this.startView(center, radius, false);
+        this.startView(center, radius);
     }
 
-    /** Goes back to the first view: through the start camera, else gliding to frame the scene. */
-    resetView() {
-        const bounds = this.viewer.sceneBounds;
-        if (!this.framed || !bounds) return;
-        this.startView(new Vec3(bounds.center[0], bounds.center[1], bounds.center[2]), Math.hypot(...bounds.halfExtents), true);
+    /** Glides the view back to orbit the origin, as SuperSplat's editor resets its camera: from a unit away, 45° round and 10° up. */
+    resetCamera() {
+        const azimuth = (-45 * Math.PI) / 180;
+        const elevation = (-10 * Math.PI) / 180;
+        const eye = new Vec3(Math.sin(azimuth) * Math.cos(elevation), -Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
+        this.viewer.state.cameraMode = 'orbit';
+        setEditView(this.viewer, array(eye, 6), [0, 0, 0], this.view.fov, true);
     }
 
     // The first view: through the start camera, else framing the scene, about its center and radius,
     // as the viewer would
-    private startView(center: Vec3, radius: number, glide: boolean) {
+    private startView(center: Vec3, radius: number) {
         const start = this.doc?.start?.camera;
         if (start !== undefined && this.doc?.elements?.camera?.[start]) {
             this.lookThrough(start);
@@ -1770,12 +1773,7 @@ class Editor {
             .normalize()
             .mulScalar(radius / Math.sin((85 * Math.PI) / 360))
             .add(center);
-        if (!glide) {
-            this.look(eye, center, 85);
-            return;
-        }
-        this.viewer.state.cameraMode = 'orbit';
-        setEditView(this.viewer, array(eye, 6), array(center, 6), 85, true);
+        this.look(eye, center, 85);
     }
 
     // A proxy entity per document camera, at its pose in world space
