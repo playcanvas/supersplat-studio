@@ -1,12 +1,15 @@
 {
   "name": "@playcanvas/supersplat-studio",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0-beta.0",
   "author": "PlayCanvas <support@playcanvas.com>",
   "homepage": "https://github.com/playcanvas/supersplat-studio#readme",
   "description": "Set up gaussian splat experiences for the SuperSplat viewer",
   "license": "MIT",
   "type": "module",
+  "files": [
+    "dist",
+    "!dist/samples"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/playcanvas/supersplat-studio.git"
@@ -28,7 +31,7 @@
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@fontsource/ibm-plex-sans": "5.3.1",
     "@playcanvas/splat-transform": "3.13.1",
-    "@playcanvas/supersplat-viewer": "file:../supersplat-viewer-v3",
+    "@playcanvas/supersplat-viewer": "2.0.0-beta.0",
     "@radix-ui/react-context-menu": "2.4.3",
     "@radix-ui/react-menubar": "1.2.4",
     "@radix-ui/react-select": "2.4.3",

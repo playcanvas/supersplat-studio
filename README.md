@@ -27,13 +27,7 @@ Opening a folder uses the File System Access API, so it needs a Chromium-based b
 
 ## Development
 
-Studio depends on the viewer's v3 work, which is not released yet. During development it links a sibling checkout of [supersplat-viewer](https://github.com/playcanvas/supersplat-viewer) on its `v3` branch, built with `npm run build`:
-
-```
-playcanvas/
-├── supersplat-viewer-v3/   # supersplat-viewer, v3 branch
-└── supersplat-studio/      # this repo
-```
+Studio depends on the viewer's v3 work, published as a beta of [supersplat-viewer](https://github.com/playcanvas/supersplat-viewer) (`@playcanvas/supersplat-viewer@2.0.0-beta.0`, from its `v3` branch). To work on the viewer alongside Studio, build a checkout of its `v3` branch with `npm run build` and `npm link` it into Studio.
 
 ```bash
 npm install
@@ -46,6 +40,10 @@ npm run develop
 | `npm run build`   | Type-check and build to `dist/` |
 | `npm run lint`    | ESLint                          |
 | `npm run fmt`     | Prettier check                  |
+
+## Publishing
+
+Pushing a version tag publishes the built app (`dist/`) to npm as `@playcanvas/supersplat-studio`, from the Publish workflow by npm's trusted publishing: `v0.1.0-beta.0` under the `beta` tag, `v0.1.0` under `latest`. The app is a static site; host it at the root of a domain, serving `index.html` for every path.
 
 ## License
 
