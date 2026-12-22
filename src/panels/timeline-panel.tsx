@@ -385,11 +385,6 @@ const TimelinePanel = ({
             const camera = cameras.findIndex((c) => c.node === selectedNode);
             const target: TrackTarget = camera >= 0 ? { camera } : { node: selectedNode };
             const key = `empty:${scene.ids.nodes[selectedNode]}`;
-            // the node a generated camera path's camera looks at, which the path moves as it plays
-            const path = animation?.tracks.find(
-                (t) => !isKeyed(t) && doc.nodes[t.target.node]?.lookAt?.node === selectedNode
-            );
-            const pathCamera = path && !isKeyed(path) ? cameras.findIndex((c) => c.node === path.target.node) : -1;
             rowSelections.set(key, { kind: 'node', id: scene.ids.nodes[selectedNode] });
             rows.push({
                 key,
@@ -397,12 +392,7 @@ const TimelinePanel = ({
                 label: groupLabel(doc, target),
                 icon: groupIcon(target),
                 kind: 'group',
-                note:
-                    camera >= 0 && !isLocked(cameras[camera])
-                        ? "User controlled: animations can't move it"
-                        : pathCamera >= 0
-                          ? `${elementLabel(doc, 'camera', pathCamera)}'s camera path moves it`
-                          : 'Key it with ◆ or Enter'
+                note: camera >= 0 && !isLocked(cameras[camera]) ? "User controlled: animations can't move it" : 'Key it with ◆ or Enter'
             });
         }
         if (incoming && incomingTrack < 0) {

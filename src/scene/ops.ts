@@ -382,7 +382,9 @@ const moveNodeOnly = ({ doc, ids }: Scene, index: number, parent: number, before
     const nodes = doc.nodes.slice();
     if (old !== parent) {
         const transform = localTransform(worldMatrix(doc, index, parentOf), worldMatrix(doc, parent, parentOf));
-        nodes[index] = { ...nodes[index], transform };
+        // a node looking at another is turned by it, so it keeps no rotation of its own
+        const { rotation: _rotation, ...placed } = transform;
+        nodes[index] = { ...nodes[index], transform: nodes[index].lookAt ? placed : transform };
     }
     if (old >= 0) {
         const { children = [], ...rest } = nodes[old];
