@@ -7,7 +7,7 @@ import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
 import { cameraPoseIn } from '../scene/ops';
 import type { Scene } from '../scene/ops';
-import { ActionRow, Button, PanelSection, PropertyRow, SelectRow, TextRow } from '../ui-kit';
+import { ActionRow, Button, PanelSection, SelectRow, TextRow } from '../ui-kit';
 
 import { KIND_ICONS } from './outliner';
 import { WhenRows } from './when-rows';
@@ -125,46 +125,35 @@ const AnnotationInspector = ({
                     onChange={(v) => setCamera(v === '' ? undefined : Number(v))}
                 />
                 {!(camera && isLocked(camera)) && (
-                    <>
-                        <PropertyRow label="Seen from">
-                            <span className="truncate text-kit-secondary">
-                                {annotation.view
-                                    ? 'Its own view'
-                                    : camera
-                                      ? "The camera's home"
-                                      : 'Where the visitor is'}
-                            </span>
-                        </PropertyRow>
-                        <ActionRow>
-                            <Button
-                                icon="crosshair"
-                                disabled={!editor}
-                                title="See it from the current view, orbiting it"
-                                onClick={() => {
-                                    if (!editor) return;
-                                    const pose = editor.viewPose(annotation.node);
-                                    edit(ep('view'), viewAt(pose.position, pose.lookAt));
-                                }}
-                            >
-                                Set from view
-                            </Button>
-                            <Button
-                                icon="shown"
-                                disabled={!editor || (!annotation.view && framing === undefined)}
-                                onClick={() =>
-                                    annotation.view
-                                        ? editor?.lookFrom(
-                                              annotation.node,
-                                              annotation.view,
-                                              annotation.view.fov ?? camera?.fov ?? DEFAULT_CAMERA_FOV
-                                          )
-                                        : framing !== undefined && editor?.lookThrough(framing)
-                                }
-                            >
-                                Go to view
-                            </Button>
-                        </ActionRow>
-                    </>
+                    <ActionRow>
+                        <Button
+                            icon="crosshair"
+                            disabled={!editor}
+                            title="See it from the current view, orbiting it"
+                            onClick={() => {
+                                if (!editor) return;
+                                const pose = editor.viewPose(annotation.node);
+                                edit(ep('view'), viewAt(pose.position, pose.lookAt));
+                            }}
+                        >
+                            Set from view
+                        </Button>
+                        <Button
+                            icon="shown"
+                            disabled={!editor || (!annotation.view && framing === undefined)}
+                            onClick={() =>
+                                annotation.view
+                                    ? editor?.lookFrom(
+                                          annotation.node,
+                                          annotation.view,
+                                          annotation.view.fov ?? camera?.fov ?? DEFAULT_CAMERA_FOV
+                                      )
+                                    : framing !== undefined && editor?.lookThrough(framing)
+                            }
+                        >
+                            Go to view
+                        </Button>
+                    </ActionRow>
                 )}
             </PanelSection>
             <PanelSection title="Events" icon="trigger">

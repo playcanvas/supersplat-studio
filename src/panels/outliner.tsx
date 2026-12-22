@@ -127,15 +127,28 @@ const Outliner = ({
     };
     const startRename = (key: string) => setRenaming(key);
 
-    // the selection's node (a component's is the node it's on), and the nodes above it, stay open
-    // so it is in view
+    // a track's target: the node, or the element, it animates (none for a setting)
+    const trackTarget = () => {
+        if (selection.kind !== 'track') return undefined;
+        const a = ids.animations.findIndex((x) => x.id === selection.animation);
+        const t = ids.animations[a]?.tracks.findIndex((x) => x.id === selection.id) ?? -1;
+        const target = doc.animations?.[a]?.tracks[t]?.target;
+        return target && !('setting' in target) ? (Object.entries(target)[0] as [string, number]) : undefined;
+    };
+    const tracked = trackTarget();
+    // the selection's node (a component's is the node it's on, a track's the node it animates), and
+    // the nodes above it, stay open so it is in view
     const open = new Set<string>();
     const selectedNode =
         selection.kind === 'node'
             ? ids.nodes.indexOf(selection.id)
             : selection.kind === 'element'
               ? (nodeOf(selection.type, ids.elements[selection.type]?.indexOf(selection.id) ?? -1) ?? -1)
-              : -1;
+              : tracked
+                ? tracked[0] === 'node'
+                    ? tracked[1]
+                    : (nodeOf(tracked[0], tracked[1]) ?? -1)
+                : -1;
     for (let i = parent[selectedNode] ?? -1; i >= 0; i = parent[i]) {
         open.add(ids.nodes[i]);
     }
@@ -213,11 +226,13 @@ const Outliner = ({
     elementRows((n) => n === undefined, 1);
     doc.nodes.forEach((_, i) => parent[i] === -1 && nodeRows(i, 0));
 
-    // a component selected elsewhere marks the node it's on
+    // a component selected elsewhere marks the node it's on, a track the node it animates
     const selectedRow =
-        selection.kind === 'element' && selectedNode >= 0
+        (selection.kind === 'element' || selection.kind === 'track') && selectedNode >= 0
             ? rows.find((r) => r.node === selectedNode)
-            : rows.find((r) => same(selection, r.target));
+            : tracked
+              ? rows.find((r) => r.element?.type === tracked[0] && r.element.index === tracked[1])
+              : rows.find((r) => same(selection, r.target));
     const byKey = new Map(rows.map((r) => [r.key, r]));
 
     const toggle = (row: Row, opened: boolean) => {
