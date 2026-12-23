@@ -33,6 +33,7 @@ import type {
 } from '@playcanvas/supersplat-viewer/settings';
 import type { ViewerHandle } from '@playcanvas/supersplat-viewer/viewer';
 import {
+    ASPECT_MANUAL,
     BoundingBox,
     BoxGizmo,
     CameraGizmo,
@@ -1783,12 +1784,12 @@ class Editor {
         const radius = this.sceneRadius;
         while (this.proxies.length < cameras.length) {
             const entity = new Entity(`camera ${this.proxies.length}`);
-            entity.addComponent('camera', { enabled: false });
+            // drawn 16:9, its fov across, as a landscape screen shows it: not the edit viewport's shape
+            entity.addComponent('camera', { enabled: false, aspectRatioMode: ASPECT_MANUAL, aspectRatio: 16 / 9, horizontalFov: true });
             this.proxyRoot.addChild(entity);
             this.proxies.push(entity);
         }
         for (const removed of this.proxies.splice(cameras.length)) removed.destroy();
-        const horizontal = this.app.graphicsDevice.width > this.app.graphicsDevice.height;
         cameras.forEach((_, i) => {
             const entity = this.proxies[i];
             const pose = this.preview?.get(i) ?? cameraPose(this.doc!, i)!;
@@ -1802,7 +1803,6 @@ class Editor {
             if (this.doc!.nodes[node]?.lookAt) entity.setRotation(this.scene.nodeEntity(node).getRotation());
             const component = entity.camera!;
             component.fov = pose.fov;
-            component.horizontalFov = horizontal;
             // a small frustum of its own size; the focus, the point it looks at and orbits, apart
             // the near plane well out, so the up triangle on its top edge shows, and takes a press
             component.nearClip = depth * 0.4;
