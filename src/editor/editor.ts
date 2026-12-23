@@ -46,13 +46,14 @@ import {
     Gizmo,
     Mat4,
     Quat,
+    Ray,
     RotateGizmo,
     ScaleGizmo,
     SphereGizmo,
     TranslateGizmo,
     Vec3
 } from 'playcanvas';
-import type { AppBase, CameraComponent, EventHandle, Layer, TransformGizmo } from 'playcanvas';
+import type { AppBase, CameraComponent, EventHandle, Layer, RenderComponent, TransformGizmo } from 'playcanvas';
 
 import { madeTrack, played } from '../scene/anim-ops';
 import { cameraPose, poseSpace } from '../scene/camera-pose';
@@ -1044,7 +1045,7 @@ class Editor {
     }
 
     // A click chooses a camera whose frustum it is on, a shape or sound whose outline it is on,
-    // else the node of the splat under the pointer, else nothing
+    // else the node of the mesh or splat under the pointer, the nearer, else nothing
     private async click(e: MouseEvent) {
         const clicked = ++this.clicks;
         const key = this.keyAt(e);
@@ -1067,8 +1068,14 @@ class Editor {
             this.callbacks.select({ kind: 'sound', index: sound });
             return;
         }
+        const mesh = this.meshAt(e);
         const point = await this.pickAt(e);
         if (clicked !== this.clicks || !this.editing) return;
+        const eye = this.scene.camera.getPosition();
+        if (mesh && (!point || mesh.distance < point.distance(eye))) {
+            this.callbacks.select({ kind: 'node', index: mesh.node });
+            return;
+        }
         const splat = point ? this.splatAt(point) : -1;
         const node = splat >= 0 ? this.doc?.elements?.splat?.[splat]?.node : undefined;
         this.callbacks.select(node !== undefined ? { kind: 'node', index: node } : null);
@@ -1123,6 +1130,37 @@ class Editor {
         return best;
     }
 
+    // The node of the shown mesh whose drawn parts' bounds the pointer's ray meets first, and how
+    // far along the ray, or null
+    private meshAt(e: MouseEvent) {
+        const view = this.scene.camera.camera!;
+        const rect = this.canvas.getBoundingClientRect();
+        const near = view.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, view.nearClip, new Vec3());
+        const far = view.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, view.farClip, new Vec3());
+        const ray = new Ray(near, far.sub(near).normalize());
+        const eye = this.scene.camera.getPosition();
+        const hit = new Vec3();
+        let best: { node: number; distance: number } | null = null;
+        (this.doc?.elements?.mesh ?? []).forEach(({ node }, index) => {
+            if (!this.nodeShown(node)) return;
+            for (const box of this.meshBoxes(index)) {
+                if (!box.intersectsRay(ray, hit)) continue;
+                const distance = hit.distance(eye);
+                if (!best || distance < best.distance) best = { node, distance };
+            }
+        });
+        return best as { node: number; distance: number } | null;
+    }
+
+    // A mesh element's drawn parts' bounds in world space, none while it loads
+    private meshBoxes(index: number): BoundingBox[] {
+        const entity = this.scene.meshEntity(index);
+        if (!entity) return [];
+        return entity.findComponents('render').flatMap((render) =>
+            (render as RenderComponent).meshInstances.map((instance) => instance.aabb.clone())
+        );
+    }
+
     // Each splat element's bounds in world space, or null while it loads
     private splatBoxes(): (BoundingBox | null)[] {
         return (this.doc?.elements?.splat ?? []).map((_, index) => {
@@ -1136,7 +1174,7 @@ class Editor {
     }
 
     // What the selection holds, in world space: a volume's shape; for a node, everything on it, and
-    // below it too when asked (its splats, volumes' shapes, cameras' widgets and annotations'
+    // below it too when asked (its splats, meshes, volumes' shapes, cameras' widgets and annotations'
     // hotspots). Null for a camera, or a node holding none of them
     private selectionBounds(below: boolean): BoundingBox | null {
         const s = this.selection;
@@ -1157,6 +1195,7 @@ class Editor {
                     const box = this.splatBoxes()[i];
                     return box ? [box.getMin(), box.getMax()] : [];
                 }),
+                ...on(doc.elements?.mesh).flatMap((i) => this.meshBoxes(i).flatMap((box) => [box.getMin(), box.getMax()])),
                 ...shapes.flat().flatMap((shape) => (nodes.has(shape.node) ? outline(shape) : [])),
                 ...on(doc.elements?.camera).flatMap((i) => {
                     const around = this.cameraAround(i);

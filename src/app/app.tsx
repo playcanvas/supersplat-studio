@@ -25,6 +25,7 @@ import { isAudio } from '../scene/audio-files';
 import { withCameraPose } from '../scene/camera-pose';
 import { startingSettings } from '../scene/collision';
 import { isCollision } from '../scene/collision-files';
+import { isMesh } from '../scene/mesh-files';
 import type { CollisionFile } from '../scene/collision-files';
 import { setIn } from '../scene/edit';
 import { importScene } from '../scene/import';
@@ -37,6 +38,7 @@ import {
     addNode,
     addShape,
     addSound,
+    addMesh,
     setCollision,
     setSkybox,
     addBoxVolume,
@@ -600,6 +602,23 @@ const App = () => {
         if (next && id) apply(next, { kind: 'element', type: 'sound', id });
     };
 
+    // Meshes from files copied into the project, each on a node of its own or on a node, the last
+    // selected, as one step
+    const addMeshes = (
+        files: { url: string; name: string }[],
+        place: { parent: number; position: [number, number, number] } | { node: number }
+    ) => {
+        let next = sceneRef.current;
+        let id: string | null = null;
+        for (const file of files) {
+            if (!next) return;
+            const added = addMesh(next, file, place);
+            next = added.scene;
+            id = added.id;
+        }
+        if (next && id) apply(next, { kind: 'element', type: 'mesh', id });
+    };
+
     // The scene's skybox showing an image in the project
     const pointSkybox = (url: string | null) => {
         const current = sceneRef.current;
@@ -670,7 +689,7 @@ const App = () => {
         project.updateCollision({ seed: position.map((v) => Math.round(v * 1000) / 1000) as [number, number, number] });
     };
 
-    // Splat, audio, collision and skybox files dropped on the window go to the project, or splats to Convert, which keeps their
+    // Splat, audio, mesh, collision and skybox files dropped on the window go to the project, or splats to Convert, which keeps their
     // handles so a streamed SOG can resume after a reload. While they're dragged over it, a hint
     // says what a drop will do, or why it can't
     const dropRefusal = converting
@@ -686,19 +705,29 @@ const App = () => {
         dropRefusal,
         (files) => {
             if (!converting) {
-                // audio becomes sounds where the view looks; collision files, the collision; an image, the
-                // skybox (the last, as a scene shows one); the rest, splats
+                // audio becomes sounds and a .glb meshes, where the view looks; a voxel pair, the
+                // collision (a .glb is collision from + only); an image, the skybox (the last, as a
+                // scene shows one); the rest, splats
                 const audio = files.filter(({ file }) => isAudio(file.name));
-                const collision = files.filter(({ file }) => isCollision(file.name));
+                const meshes = files.filter(({ file }) => isMesh(file.name));
+                const collision = files.filter(({ file }) => isCollision(file.name) && !isMesh(file.name));
                 const sky = files.filter(({ file }) => isSkybox(file.name));
-                const rest = files.filter((f) => !audio.includes(f) && !collision.includes(f) && !sky.includes(f));
+                const rest = files.filter(
+                    (f) => !audio.includes(f) && !meshes.includes(f) && !collision.includes(f) && !sky.includes(f)
+                );
                 if (collision.length) void project.copyCollision(collision.map((f) => f.file)).then((f) => pointCollision(f));
                 if (sky.length) void project.copySkybox(sky[sky.length - 1].file).then(pointSkybox);
                 if (audio.length && editor) {
                     const { position, radius } = editor.focusIn(-1);
                     void project
-                        .copyAudio(audio.map((f) => f.handle ?? f.file))
+                        .copyFiles(audio.map((f) => f.handle ?? f.file))
                         .then((copied) => addSounds(copied, radius, { parent: -1, position }));
+                }
+                if (meshes.length && editor) {
+                    const { position } = editor.focusIn(-1);
+                    void project
+                        .copyFiles(meshes.map((f) => f.handle ?? f.file))
+                        .then((copied) => addMeshes(copied, { parent: -1, position }));
                 }
                 if (rest.length) void project.addFiles(rest);
                 return;
@@ -782,6 +811,13 @@ const App = () => {
         const camera = started.doc.elements!.camera!.length - 1;
         amend(started.doc.animations?.length ? started : addIdle(started, camera));
     }, [awaitingStart, loaded, viewer, editor, amend]);
+
+    // The document turning invalid, as the status bar says it (not while the splat loads), logged
+    // once for each reason, so the reason is kept after it's put right
+    const invalid = error && !awaitingStart && !project.migrating ? error : null;
+    useEffect(() => {
+        if (invalid) fail(new Error(`Invalid, not saved: ${invalid}`));
+    }, [invalid, fail]);
 
     // An imported v1 or v2 scene finishes migrating once the splat has loaded, with its bounds and
     // an animated sequence's length, played on an animation of its own as the v2 viewer did
@@ -1098,6 +1134,14 @@ const App = () => {
                   void project.pickAudioFiles().then((files) => addSounds(files, radius, { node }));
               }
             : undefined,
+        mesh: editor
+            ? (parent) => {
+                  // where the view looks
+                  const { position } = editor.focusIn(parent);
+                  void project.pickMeshFiles().then((files) => addMeshes(files, { parent, position }));
+              }
+            : undefined,
+        meshOn: editor ? (node) => void project.pickMeshFiles().then((files) => addMeshes(files, { node })) : undefined,
         collision: opened && loaded ? (place) => void generateCollision(place) : undefined,
         collisionFile: opened
             ? (place) => void project.pickCollisionFile().then((f) => pointCollision(f, place))
@@ -1556,7 +1600,8 @@ const App = () => {
                         log={dock === 'log'}
                         onLog={toggleLog}
                         unread={log.unread}
-                        notice={notice}
+                        // not the invalid document's entry, which the save status beside it says
+                        notice={notice?.text === `Invalid, not saved: ${invalid}` ? null : notice}
                     />
                 )}
             </div>

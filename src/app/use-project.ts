@@ -13,6 +13,7 @@ import type { CollisionState } from '../scene/collision';
 import { collisionFiles, copyVoxelsIn, pickCollision, voxelBin } from '../scene/collision-files';
 import type { CollisionFile } from '../scene/collision-files';
 import { entryBytes, listFiles, removeEntry, writeText } from '../scene/folder';
+import { pickMeshes } from '../scene/mesh-files';
 import { addSplat, makeIds } from '../scene/ops';
 import type { Placement, Scene } from '../scene/ops';
 import {
@@ -421,9 +422,9 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         }
     };
 
-    // Audio files copied into build/ under free names, for sounds: each's url and a name for its
-    // node. None when Studio couldn't (it says why)
-    const copyAudio = async (files: (FileSystemFileHandle | File)[]) => {
+    // Files copied into build/ under free names, for sounds and meshes: each's url and a name for
+    // its node. None when Studio couldn't (it says why)
+    const copyFiles = async (files: (FileSystemFileHandle | File)[]) => {
         const source = opened?.source;
         if (!source) return [];
         const copied: { url: string; name: string }[] = [];
@@ -439,10 +440,20 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         return copied;
     };
 
-    // Audio files picked, copied in as copyAudio does
+    // Audio files picked, copied in as copyFiles does
     const pickAudioFiles = async () => {
         try {
-            return await copyAudio(await pickAudio());
+            return await copyFiles(await pickAudio());
+        } catch (err) {
+            fail(err);
+            return [];
+        }
+    };
+
+    // Mesh files picked, copied in as copyFiles does
+    const pickMeshFiles = async () => {
+        try {
+            return await copyFiles(await pickMeshes());
         } catch (err) {
             fail(err);
             return [];
@@ -831,8 +842,9 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
         updateView,
         addFiles,
         pickAndAdd,
-        copyAudio,
+        copyFiles,
         pickAudioFiles,
+        pickMeshFiles,
         copyCollision,
         pickCollisionFile,
         copySkybox,

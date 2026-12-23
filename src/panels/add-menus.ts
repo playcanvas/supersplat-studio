@@ -32,6 +32,10 @@ type Adders = {
     sound?: (parent: number) => void;
     /** Sounds from files, on a node. */
     soundOn?: (node: number) => void;
+    /** Meshes from .glb files, each on a new node under a parent where the view looks. */
+    mesh?: (parent: number) => void;
+    /** Meshes from .glb files, on a node. */
+    meshOn?: (node: number) => void;
     /** A collision generated from the splats, on a new node under a parent or on a node. */
     collision?: (place: Placement) => void;
     /** A collision from a file, on a new node under a parent or on a node. */
@@ -45,6 +49,12 @@ const soundTitle = (can: boolean) =>
     can
         ? 'Audio files copied into the project, each a sound heard around its node'
         : 'A project opened from a folder can add sounds';
+
+// what the Mesh rows say: what they add, or why they can't
+const meshTitle = (can: boolean) =>
+    can
+        ? '.glb files copied into the project, each a mesh drawn at its node'
+        : 'A project opened from a folder can add meshes';
 
 // the Collision rows, generated (among what Studio makes) and from a file (among the files): what
 // each adds, or why it can't
@@ -89,7 +99,7 @@ const shapeRows = (onSelect: (shape: ShapeType) => void): MenuItem[] =>
 
 /**
  * The menu of new nodes: a node, a camera, a shape for the volume in hand or else a volume, an
- * annotation and a generated collision; then splats, sounds and a collision from files. Each goes
+ * annotation and a generated collision; then splats, meshes, sounds and a collision from files. Each goes
  * under `parent`.
  *
  * @param doc - The document.
@@ -157,6 +167,13 @@ const newItems = (
             onSelect: () => splat?.({ parent })
         },
         {
+            text: 'Mesh from file…',
+            icon: 'mesh',
+            title: meshTitle(!!adders.mesh),
+            disabled: !adders.mesh,
+            onSelect: () => adders.mesh?.(parent)
+        },
+        {
             text: 'Sound from file…',
             icon: 'sound',
             title: soundTitle(!!adders.sound),
@@ -169,8 +186,8 @@ const newItems = (
 
 /**
  * The menu of components to add to a node: a camera at the node's transform (unless it has one), a
- * volume (unless it has one, or places a volume's shape), a generated collision, then splats, sounds
- * and a collision from files.
+ * volume (unless it has one, or places a volume's shape), a generated collision, then splats, meshes,
+ * sounds and a collision from files.
  *
  * @param doc - The document.
  * @param adders - What adding does.
@@ -208,6 +225,13 @@ const componentItems = (doc: ExperienceSettingsV3, adders: Adders, node: number)
             icon: 'import',
             disabled: !splat,
             onSelect: () => splat?.({ node })
+        },
+        {
+            text: 'Mesh from file…',
+            icon: 'mesh',
+            title: meshTitle(!!adders.meshOn),
+            disabled: !adders.meshOn,
+            onSelect: () => adders.meshOn?.(node)
         },
         {
             text: 'Sound from file…',

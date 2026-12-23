@@ -40,7 +40,8 @@ const REMOVE_TITLES: Record<string, string> = {
     volume: 'Remove the volume, with the effects acting in it and its shapes’ nodes',
     splat: 'Remove the splat, with the tracks animating it',
     camera: 'Remove the camera, with the tracks animating it',
-    sound: 'Remove the sound, with the tracks animating it and the actions playing it'
+    sound: 'Remove the sound, with the tracks animating it and the actions playing it',
+    mesh: 'Remove the mesh'
 };
 
 /** The scene's side panels, opened from the right toolbar into the inspector column. */

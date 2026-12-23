@@ -39,6 +39,7 @@ const ELEMENT_LABELS: Record<string, string> = {
     camera: 'Camera',
     annotation: 'Annotation',
     sound: 'Sound',
+    mesh: 'Mesh',
     collision: 'Collision',
     volume: 'Volume',
     effect: 'Effect'
@@ -52,6 +53,7 @@ const KIND_ICONS: Record<string, string> = {
     camera: 'camera-panel',
     annotation: 'annotation',
     sound: 'sound',
+    mesh: 'mesh',
     collision: 'collision',
     volume: 'volume',
     effect: 'effect'

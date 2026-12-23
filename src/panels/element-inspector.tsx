@@ -152,13 +152,15 @@ const TransitionRows = ({ doc, transition, onChange }: TransitionRowsProps) => {
 const TITLES: Record<string, string> = {
     splat: 'Splat',
     sound: 'Sound',
+    mesh: 'Mesh',
     volume: 'Volume',
     effect: 'Effect'
 };
 
 /**
  * An element Studio has no editor for yet: its name. The splat also shows the file it draws, or
- * in a project the source it is built from and how it is compressed. Its node is set in the tree.
+ * in a project the source it is built from and how it is compressed; a mesh, the .glb it draws. Its
+ * node is set in the tree.
  */
 const ElementInspector = ({
     doc,
@@ -178,6 +180,7 @@ const ElementInspector = ({
                 name?: string;
                 node?: number;
                 gsplat?: number;
+                mesh?: number;
                 visible?: boolean;
                 transition?: SplatTransition;
             }[]
@@ -186,6 +189,7 @@ const ElementInspector = ({
     if (!element) return null;
     const ep = (...keys: (string | number)[]) => ['elements', type, index, ...keys];
     const asset = type === 'splat' && element.gsplat !== undefined ? doc.assets.gsplat?.[element.gsplat] : undefined;
+    const mesh = type === 'mesh' && element.mesh !== undefined ? doc.assets.mesh?.[element.mesh] : undefined;
 
     return (
         <>
@@ -271,7 +275,14 @@ const ElementInspector = ({
                         </span>
                     </PropertyRow>
                 )}
-                {type !== 'splat' && <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>}
+                {mesh && (
+                    <PropertyRow label="File">
+                        <span className="truncate text-kit-secondary">{mesh.url}</span>
+                    </PropertyRow>
+                )}
+                {type !== 'splat' && type !== 'mesh' && (
+                    <p className="text-kit-secondary">Studio can&apos;t edit {type} elements yet.</p>
+                )}
             </PanelSection>
         </>
     );

@@ -49,7 +49,7 @@ let counter = 0;
 const newId = () => `e${++counter}`;
 
 // the element types with a node, which the outliner shows under it
-const ELEMENT_TYPES = ['splat', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect'] as const;
+const ELEMENT_TYPES = ['splat', 'mesh', 'camera', 'annotation', 'sound', 'collision', 'volume', 'effect'] as const;
 
 /** The element types placed by a node, its components, in the order the inspector lists them. */
 const COMPONENT_TYPES = ELEMENT_TYPES.filter((type) => type !== 'effect');
@@ -599,6 +599,52 @@ const addSound = (
                 ...ids,
                 nodes: onNode ? ids.nodes : [...ids.nodes, newId()],
                 elements: { ...ids.elements, sound: [...(ids.elements.sound ?? []), id] }
+            }
+        },
+        id
+    };
+};
+
+/**
+ * Adds a mesh drawing a .glb: on a new node named after the file, under a parent at a position in
+ * the parent's space, or on an existing node. An asset with the same file is shared.
+ *
+ * @param scene - The document and its ids.
+ * @param asset - The file, and the name of a new node.
+ * @param place - Where it goes: under a parent at a position, or on a node.
+ * @returns The scene and the new mesh's id.
+ */
+const addMesh = (
+    { doc, ids }: Scene,
+    asset: { url: string; name: string },
+    place: { parent: number; position: [number, number, number] } | { node: number }
+) => {
+    const meshes = doc.assets.mesh ?? [];
+    const found = meshes.findIndex((a) => a.url === asset.url);
+    const onNode = 'node' in place;
+    const node = onNode ? place.node : doc.nodes.length;
+    const id = newId();
+    return {
+        scene: {
+            doc: {
+                ...doc,
+                assets: found >= 0 ? doc.assets : { ...doc.assets, mesh: [...meshes, { url: asset.url }] },
+                nodes: onNode
+                    ? doc.nodes
+                    : withChild(
+                          [...doc.nodes, { name: asset.name, transform: { position: place.position } }],
+                          place.parent,
+                          node
+                      ),
+                elements: {
+                    ...doc.elements,
+                    mesh: [...(doc.elements?.mesh ?? []), { node, mesh: found >= 0 ? found : meshes.length }]
+                }
+            },
+            ids: {
+                ...ids,
+                nodes: onNode ? ids.nodes : [...ids.nodes, newId()],
+                elements: { ...ids.elements, mesh: [...(ids.elements.mesh ?? []), id] }
             }
         },
         id
@@ -1181,6 +1227,7 @@ export {
     addNode,
     addShape,
     addSound,
+    addMesh,
     addSplat,
     addVolume,
     addBoxVolume,
