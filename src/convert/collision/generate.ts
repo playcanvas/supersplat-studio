@@ -1,8 +1,16 @@
 // A generated collision's voxels, as the monorepo's job makes them: the splats' gaussians in the
 // collision node's space, kept inside the include volume and outside the exclude, then the cluster
-// connected to the seed, voxelised, filled and carved for the kind of scene from the seed.
+// connected to the seed, voxelised, filled and carved for the kind of scene from the seed. Its
+// lighting (format v2) is the colour of what's voxelised, and a distant map of all the splats show.
 
-import { createChunkDataPool, materializeToDataTable, processDataTable, writeVoxel } from '@playcanvas/splat-transform';
+import {
+    createChunkDataPool,
+    dataTableToChunkSource,
+    materializeToDataTable,
+    processDataTable,
+    processSourceBridged,
+    writeVoxel
+} from '@playcanvas/splat-transform';
 import type {
     ChunkSource,
     DataTable,
@@ -80,7 +88,7 @@ const withinVolumes = (table: DataTable, include?: ShapeIn[], exclude?: ShapeIn[
  *
  * @param fileSystem - The project folder, read from and written to.
  * @param generation - What it's generated from.
- * @param filename - The .voxel.json's path in the folder; the .voxel.bin goes beside it.
+ * @param filename - The .voxel.json's path in the folder; the .voxel.bin and .voxel.light.bin go beside it.
  * @param createDevice - Makes the GPU device the cluster filter and voxelising run on.
  * @param onStep - Called with each of its own steps, in words; splat-transform's steps log.
  */
@@ -97,8 +105,11 @@ const generateVoxels = async (
         onStep('Reading the splats');
         const all = await readSplats(fileSystem, generation.splats, GENERATE_MAX_GAUSSIANS, pool, opened);
         if (!all) throw new Error('it has no splats to be generated from');
-        // voxelising reads only positions, rotations, scales and opacities
-        let table = await materializeToDataTable(all, pool, new Set(['position', 'geometric']));
+        // voxelising reads positions, rotations, scales and opacities, and the lighting only the
+        // colour's first band, so the rest go before reading
+        const shown = await processSourceBridged(all, [{ kind: 'filterBands', value: 0 }], pool);
+        opened.push(shown);
+        let table = await materializeToDataTable(shown, pool, new Set(['position', 'geometric', 'color']));
         if (generation.include || generation.exclude) onStep('Keeping what’s inside its volumes');
         table = withinVolumes(table, generation.include, generation.exclude);
         if (!table.numRows) throw new Error('no gaussians are inside its include volume and outside its exclude');
@@ -108,7 +119,13 @@ const generateVoxels = async (
         await writeVoxel(
             {
                 filename,
+                format: '2',
                 dataTable: table,
+                // the lighting's colour from the gaussians voxelised, row for row
+                lightingSource: { source: dataTableToChunkSource(table), pool },
+                // and its distant map from all the splats show, not only what the volumes and the
+                // cluster filter keep
+                distantSource: shown,
                 voxelResolution: VOXEL_RESOLUTION,
                 opacityCutoff: OPACITY_CUTOFF,
                 createDevice,

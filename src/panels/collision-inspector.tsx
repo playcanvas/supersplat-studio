@@ -8,7 +8,18 @@ import type { Path } from '../scene/edit';
 import { elementLabel } from '../scene/names';
 import type { IdTable } from '../scene/ops';
 import type { CollisionBuild, CollisionSettings, SceneType } from '../scene/studio-file';
-import { Button, PanelSection, PropertyRow, SelectInput, SelectRow, TextRow, ToggleRow, VectorInput } from '../ui-kit';
+import {
+    Button,
+    NumericInput,
+    PanelSection,
+    PropertyRow,
+    SelectInput,
+    SelectRow,
+    SliderRow,
+    TextRow,
+    ToggleRow,
+    VectorInput
+} from '../ui-kit';
 
 type CollisionInspectorProps = {
     doc: ExperienceSettingsV3;
@@ -35,6 +46,10 @@ type CollisionInspectorProps = {
 };
 
 const GENERATED = 'generated';
+
+// the viewer's defaults for the lighting's highlight expansion
+const HIGHLIGHT_CUTOFF = 0.8;
+const HIGHLIGHT_MAX = 64;
 
 const STATES: Record<CollisionState, string> = {
     current: 'Generated from the splats and its settings as they are.',
@@ -146,6 +161,33 @@ const CollisionInspector = ({
                         : 'It sits where its file puts it in the scene: moving its node doesn’t move it yet.'}
                 </p>
             </PanelSection>
+
+            {'voxel' in collision && (
+                <PanelSection title="Lighting">
+                    <SliderRow
+                        label="Cutoff"
+                        title="Most captures clip their brightest colours at 1: from this brightness up, the voxels' colours are expanded to light the scene's meshes"
+                        value={collision.lighting?.cutoff ?? HIGHLIGHT_CUTOFF}
+                        min={0}
+                        max={0.99}
+                        step={0.01}
+                        onChange={(v) => edit(['elements', 'collision', index, 'lighting', 'cutoff'], v)}
+                    />
+                    <PropertyRow
+                        label="Max"
+                        title="What a colour at full brightness becomes as light, with no upper limit; 1 expands nothing"
+                    >
+                        <NumericInput
+                            label="Max"
+                            value={collision.lighting?.max ?? HIGHLIGHT_MAX}
+                            min={1}
+                            precision={0}
+                            step={1}
+                            onChange={(v) => edit(['elements', 'collision', index, 'lighting', 'max'], v)}
+                        />
+                    </PropertyRow>
+                </PanelSection>
+            )}
 
             {generated && (
                 <PanelSection title="Generated from">

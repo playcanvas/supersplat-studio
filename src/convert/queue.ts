@@ -6,6 +6,8 @@
 
 import webpWasmUrl from '@playcanvas/splat-transform/lib/webp.wasm?url';
 
+import { voxelFiles } from '../scene/collision-files';
+
 import { BrowserFileSystem } from './browser-file-system';
 import type { Generation } from './collision/generate';
 import { runGenerate } from './collision/run-collision';
@@ -452,16 +454,17 @@ class ConvertQueue {
             onProgress: ({ step, fraction }) => this.update(id, { activity: step, fraction })
         });
         const fs = new DirectoryFileSystem(folder);
-        const sizes = await Promise.all(
-            [filename, filename.replace('.voxel.json', '.voxel.bin')].map(async (path) => (await fs.getFile(path)).size)
-        );
+        // the lighting's .light.bin is left out when nothing inside the grid lights it
+        const [json, bin, light] = voxelFiles(filename);
+        const written = (await fs.exists(light)) ? [json, bin, light] : [json, bin];
+        const sizes = await Promise.all(written.map(async (path) => (await fs.getFile(path)).size));
         const ms = performance.now() - (this.item(id)?.startedAt ?? 0);
         this.update(id, {
             status: 'done',
             activity: 'Done',
             fraction: 1,
             finishAt: null,
-            result: { name: 'collision', path: filename, bytes: sizes[0] + sizes[1], ms }
+            result: { name: 'collision', path: filename, bytes: sizes.reduce((a, b) => a + b, 0), ms }
         });
     }
 

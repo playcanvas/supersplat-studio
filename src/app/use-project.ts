@@ -10,7 +10,7 @@ import type { ConvertKind } from '../convert/queue';
 import { pickAudio } from '../scene/audio-files';
 import { fingerprintOf, fitSplats, generationOf } from '../scene/collision';
 import type { CollisionState } from '../scene/collision';
-import { collisionFiles, copyVoxelsIn, pickCollision, voxelBin } from '../scene/collision-files';
+import { collisionFiles, copyVoxelsIn, pickCollision, voxelFiles } from '../scene/collision-files';
 import type { CollisionFile } from '../scene/collision-files';
 import { entryBytes, listFiles, removeEntry, writeText } from '../scene/folder';
 import { pickMeshes } from '../scene/mesh-files';
@@ -57,15 +57,13 @@ const serialize = (doc: ExperienceSettingsV3) => `${JSON.stringify(doc, null, 4)
 const AUTOSAVE_MS = 500;
 
 // The files and folders directly in the build folder that a document uses: the first part of each
-// asset's url, and of a voxel asset's .bin beside it
+// asset's url, and of a voxel asset's .bin and .light.bin beside it
 const usedEntries = (doc: ExperienceSettingsV3 | null) =>
     new Set(
         Object.entries(doc?.assets ?? {}).flatMap(([table, list]) =>
             (Array.isArray(list) ? list : []).flatMap((asset: { url?: unknown }) =>
                 typeof asset?.url === 'string'
-                    ? (table === 'voxel' ? [asset.url, voxelBin(asset.url)] : [asset.url]).map(
-                          (url) => url.split('/')[0]
-                      )
+                    ? (table === 'voxel' ? voxelFiles(asset.url) : [asset.url]).map((url) => url.split('/')[0])
                     : []
             )
         )
@@ -236,7 +234,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 : s;
         });
 
-    // A url in build/ for a generated collision's voxel pair that no file or asset has yet
+    // A url in build/ for a generated collision's voxel files that no file or asset has yet
     const freeCollisionUrl = async () => {
         const build = opened?.source.handle;
         const taken = new Set([
@@ -244,7 +242,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
             ...(doc?.assets.voxel ?? []).map((a) => a.url)
         ]);
         let stem = 'collision';
-        for (let n = 2; taken.has(`${stem}.voxel.json`) || taken.has(`${stem}.voxel.bin`); n++) stem = `collision-${n}`;
+        for (let n = 2; voxelFiles(`${stem}.voxel.json`).some((f) => taken.has(f)); n++) stem = `collision-${n}`;
         return `${stem}.voxel.json`;
     };
 
@@ -474,7 +472,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
             const names =
                 found.kind === 'mesh'
                     ? [await copyIn(source.handle, found.file)]
-                    : await copyVoxelsIn(source.handle, found.json, found.bin);
+                    : await copyVoxelsIn(source.handle, found.json, found.bin, found.light);
             setSession((s) => s && { ...s, created: [...s.created, ...names] });
             return { kind: found.kind, url: names[0] };
         } catch (err) {
@@ -781,7 +779,7 @@ const useProject = ({ store, fail, say, onAdded }: ProjectHost) => {
                 ...project,
                 builds: { ...project.builds, collision: { ...project.builds.collision, built: { settings, inputs } } }
             };
-            created = [...created, url, voxelBin(url)];
+            created = [...created, ...voxelFiles(url)];
             built.push('the collision');
         }
         await writeStudio(back.handle, project);
